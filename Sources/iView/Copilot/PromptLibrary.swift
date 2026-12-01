@@ -1,0 +1,89 @@
+import Foundation
+
+/// Prompt building blocks shared by prep, live answers, screen analysis and reports.
+enum PromptLibrary {
+    static let inventedOpen = "⟦", inventedClose = "⟧"
+    static let sourcedOpen = "⟪", sourcedClose = "⟫"
+
+    static let markerRules = """
+    MARKING FACTS (the candidate sees these as colors; the markers are never spoken):
+    - Wrap specific facts taken from the candidate's resume, documents or Story Bank in ⟪ ⟫, e.g. ⟪led the migration to Kafka at Acme⟫.
+    - Wrap any specific detail you invented (project, metric, team size, tool, outcome, anecdote) in ⟦ ⟧, e.g. ⟦cut p99 latency by 40%⟧.
+    - Leave general statements and opinions unmarked. Never put markers inside code blocks.
+    """
+
+    static func creativityRules(_ c: Creativity) -> String {
+        """
+        GOING BEYOND THE RESUME (\(c.label)):
+        \(c.guidance)
+        Invented details must fit the candidate's real employers, dates, seniority and tech stack, must never contradict the STORY LEDGER, and should sound like lived experience: concrete, modest, specific.
+        """
+    }
+
+    static func styleRules(_ a: AnswerSettings) -> String {
+        var s = "STYLE: tone \(a.tone.label.lowercased()); spoken length \(a.length.guidance). "
+        switch a.format {
+        case .keyPoints: s += "Format as 3–5 terse key points the candidate can glance at and expand on aloud."
+        case .bullets: s += "Format as short first-person bullets, each a sentence the candidate can say as-is."
+        case .fullScript: s += "Format as a natural first-person spoken script in short paragraphs."
+        }
+        if !a.customInstructions.isEmpty { s += "\nCANDIDATE'S STANDING INSTRUCTIONS: \(a.customInstructions)" }
+        return s
+    }
+
+    static func ledgerBlock(_ facts: [LedgerFact]) -> String {
+        guard !facts.isEmpty else { return "## STORY LEDGER\n(empty)" }
+        let lines = facts.suffix(80).map { "- [\($0.invented ? "invented" : "real")] \($0.topic): \($0.detail)" }
+        return "## STORY LEDGER (facts already claimed; stay consistent with them)\n" + lines.joined(separator: "\n")
+    }
+
+    static func storiesBlock(_ stories: [Story]) -> String {
+        guard !stories.isEmpty else { return "" }
+        return "## STORY BANK\n" + stories.map { "- " + $0.asText }.joined(separator: "\n")
+    }
+
+    static func docsBlock(_ docs: [ContextDoc], maxChars: Int = 12_000) -> String {
+        guard !docs.isEmpty else { return "" }
+        var out = "## EXTRA DOCUMENTS\n"
+        for d in docs {
+            guard out.count < maxChars else { break }
+            out += "### \(d.name)\n\(d.text.prefix(maxChars - out.count))\n"
+        }
+        return out
+    }
+
+    static func languageRule(_ code: String) -> String {
+        code.hasPrefix("en") ? "" : "Answer in \(InterviewLanguage.name(code)), the language of the interview."
+    }
+}
+
+/// Converts model text with ⟦invented⟧ / ⟪sourced⟫ markers into segments for colored display.
+enum MarkedText {
+    enum Kind: Equatable { case plain, invented, sourced }
+    struct Segment: Equatable { var kind: Kind; var text: String }
+
+    static func segments(_ text: String) -> [Segment] {
+        var out: [Segment] = []
+        var current = ""
+        var kind = Kind.plain
+        func flush() {
+            if !current.isEmpty { out.append(Segment(kind: kind, text: current)) }
+            current = ""
+        }
+        for ch in text {
+            switch ch {
+            case "⟦": flush(); kind = .invented
+            case "⟪": flush(); kind = .sourced
+            case "⟧", "⟫": flush(); kind = .plain
+            default: current.append(ch)
+            }
+        }
+        flush()
+        return out
+    }
+
+    /// Text with markers removed (for copying, speech tracking and TTS).
+    static func plain(_ text: String) -> String {
+        text.filter { !"⟦⟧⟪⟫".contains($0) }
+    }
+}
