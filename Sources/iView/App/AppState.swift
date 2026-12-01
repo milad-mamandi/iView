@@ -377,6 +377,8 @@ final class AppState {
         var data: [String: TraceValue] = [
             "version": .string(BuildInfo.version), "commit": .string(BuildInfo.gitCommit),
             "settings": .string(settingsJSON), "language": .string(settings.language), "mock": .bool(isMockSession),
+            "promptVersion": .string(PromptRegistry.version),
+            "prompts": .object(PromptRegistry.fingerprints().mapValues { .string($0) }),
             "profileID": .id(p?.id), "profileName": .s(p?.name), "role": .s(p?.targetRole), "company": .s(p?.company),
         ]
         if let p, let json = try? Store.encoder.encode(p) { data["profile"] = .string(t.blob(String(decoding: json, as: UTF8.self))) }
@@ -426,6 +428,7 @@ final class AppState {
         r.appVersion = BuildInfo.version
         r.gitCommit = BuildInfo.gitCommit
         r.settingsSnapshot = settingsJSON
+        r.promptVersion = PromptRegistry.version
         r.endReason = endReason
         r.hasAudio = recordedAudio || audioRecorder != nil
         // Keep anything edited in Session History while the session runs.

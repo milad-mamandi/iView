@@ -213,6 +213,7 @@ struct TraceTimeline {
             r.appVersion = p["version"]?.string ?? r.appVersion
             r.gitCommit = p["commit"]?.string ?? r.gitCommit
             r.settingsSnapshot = p["settings"]?.string ?? r.settingsSnapshot
+            r.promptVersion = p["promptVersion"]?.string ?? r.promptVersion
         }
         // The trace is written continuously; the record only every few seconds.
         if traced.count >= r.utterances.count { r.utterances = traced }

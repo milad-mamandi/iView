@@ -2,14 +2,18 @@ import Foundation
 
 /// Post-interview coaching: what was asked, how the candidate actually answered, how to do better.
 struct ReportGenerator {
+    static let systemIntro = """
+    You are a candid, specific interview coach reviewing a real interview transcript. Speech-to-text errors are possible; read through them. \
+    Judge what the candidate (Me) actually said, not the copilot's suggestions. Be concrete and actionable; no generic advice.
+    """
+
     var llm: any LLMClient
     var profile: Profile?
     var language: String
 
     func generate(for session: SessionRecord) async throws -> SessionReport {
         let system = """
-        You are a candid, specific interview coach reviewing a real interview transcript. Speech-to-text errors are possible; read through them. \
-        Judge what the candidate (Me) actually said, not the copilot's suggestions. Be concrete and actionable; no generic advice.
+        \(Self.systemIntro)
 
         \(profile?.brief(maxResumeChars: 10_000, maxJDChars: 6_000) ?? "## CANDIDATE PROFILE\n(not available)")
         \(PromptLibrary.languageRule(language))

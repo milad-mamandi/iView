@@ -71,9 +71,14 @@ final class Transcript {
 
     /// The last `maxChars` characters of conversation, formatted for prompts.
     func formatted(maxChars: Int = 6000, includeInterim: Bool = true) -> String {
+        Self.format(utterances, interim: includeInterim ? interim : [:], maxChars: maxChars)
+    }
+
+    /// Prompt formatting of a conversation (also used by replay to rebuild a past moment).
+    nonisolated static func format(_ utterances: [Utterance], interim: [Speaker: String] = [:], maxChars: Int = 6000) -> String {
         var lines = utterances.map { "\($0.speaker == .me ? "CANDIDATE" : "INTERVIEWER"): \($0.text)" }
-        if includeInterim {
-            for (speaker, text) in interim where !text.isEmpty {
+        for speaker in [Speaker.me, .interviewer] {
+            if let text = interim[speaker], !text.isEmpty {
                 lines.append("\(speaker == .me ? "CANDIDATE" : "INTERVIEWER") (still speaking): \(text)")
             }
         }

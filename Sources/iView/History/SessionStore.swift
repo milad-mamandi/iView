@@ -75,6 +75,10 @@ struct SessionRecord: Codable, Hashable, Identifiable {
     /// nil while the session is still running.
     var endReason: EndReason? = .completed
     var hasAudio = false
+    /// `PromptRegistry.version` when the session ran.
+    var promptVersion: String = ""
+    /// Copilot QA review (how the copilot did), generated on demand.
+    var qa: CopilotQAReport?
 
     enum EndReason: String, Codable { case completed, interrupted }
 
@@ -136,7 +140,7 @@ struct SessionRecord: Codable, Hashable, Identifiable {
 extension SessionRecord {
     private enum CodingKeys: String, CodingKey {
         case id, startedAt, endedAt, profileID, profileName, role, company, language, isMock, utterances, answers, ledger
-        case report, notes, flags, ratings, appVersion, gitCommit, settingsSnapshot, endReason, hasAudio
+        case report, notes, flags, ratings, appVersion, gitCommit, settingsSnapshot, endReason, hasAudio, promptVersion, qa
     }
 
     /// Tolerant: files from older versions (or hand-edited ones) still load.
@@ -168,6 +172,8 @@ extension SessionRecord {
             endReason = .completed
         }
         hasAudio = (try? c.decode(Bool.self, forKey: .hasAudio)) ?? false
+        promptVersion = (try? c.decode(String.self, forKey: .promptVersion)) ?? ""
+        qa = try? c.decode(CopilotQAReport.self, forKey: .qa)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -193,6 +199,8 @@ extension SessionRecord {
         try c.encode(settingsSnapshot, forKey: .settingsSnapshot)
         if let endReason { try c.encode(endReason, forKey: .endReason) } else { try c.encodeNil(forKey: .endReason) }
         try c.encode(hasAudio, forKey: .hasAudio)
+        try c.encode(promptVersion, forKey: .promptVersion)
+        try c.encodeIfPresent(qa, forKey: .qa)
     }
 }
 
