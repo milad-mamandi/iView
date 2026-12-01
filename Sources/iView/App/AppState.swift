@@ -66,9 +66,6 @@ final class AppState {
     var stealthChecking = false
     @ObservationIgnored var stealthCheckedThisLaunch = false
 
-    // Phone Mode
-    @ObservationIgnored var phone: PhoneServer?
-    var phoneURL: URL?
 
     // Screen analysis
     static let maxScreenshots = 10
@@ -112,7 +109,6 @@ final class AppState {
             show(.warning, recovered == 1 ? "Recovered an interrupted session. It's in Session History."
                                           : "Recovered \(recovered) interrupted sessions. They're in Session History.")
         }
-        if settings.phoneModeEnabled { setPhoneMode(true) }
         startWatchingData()
     }
 

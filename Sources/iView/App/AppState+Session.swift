@@ -2,7 +2,7 @@ import Foundation
 
 /// Session lifecycle: start and stop, recording (trace, autosave, audio), flags, reports and QA.
 extension AppState {
-    /// Called when an answer finishes streaming (phone mode and session saving hook in here).
+    /// Called when an answer finishes streaming.
     func answerDidFinish(_ answer: CopilotAnswer) {}
 
     func toggleSession() {

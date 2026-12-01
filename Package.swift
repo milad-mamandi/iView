@@ -17,7 +17,6 @@ let package = Package(
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AVFAudio"),
                 .linkedFramework("PDFKit"),
-                .linkedFramework("Network"),
             ]
         ),
         .testTarget(

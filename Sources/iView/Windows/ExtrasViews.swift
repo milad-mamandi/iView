@@ -43,32 +43,3 @@ struct MockSetupView: View {
         .onAppear { stage = state.activeProfile?.stage ?? .general }
     }
 }
-
-struct PhoneModeView: View {
-    @Environment(AppState.self) private var state
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Toggle("Phone Mode", isOn: Binding(get: { state.settings.phoneModeEnabled }, set: { state.setPhoneMode($0) }))
-                .toggleStyle(.switch)
-                .font(.headline)
-            if state.settings.phoneModeEnabled, let url = state.phoneURL {
-                if let qr = PhoneServer.qrCode(for: url.absoluteString) {
-                    Image(nsImage: qr).interpolation(.none).resizable().frame(width: 240, height: 240)
-                        .padding(10).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                Text(url.absoluteString).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                Text("Scan with your phone's camera while on the same Wi-Fi. Answers stream to the phone live, and its buttons trigger Answer, Screen and Recap here, so nothing needs to be on your shared screen.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            } else if state.settings.phoneModeEnabled {
-                Text("Couldn't find this Mac's network address. Connect to Wi-Fi and toggle Phone Mode again.")
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Shows your answers on your phone instead of (or as well as) the overlay. The link contains a secret token and only works on your local network.")
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-            Spacer()
-        }
-        .padding(20)
-    }
-}

@@ -222,7 +222,6 @@ struct AppSettings: Codable, Equatable {
     var overlayOpacity: Double = 0.92
     var hotkeys: [HotkeyAction: KeyCombo] = AppSettings.defaultHotkeys
     var activeProfileID: UUID?
-    var phoneModeEnabled: Bool = false
     /// Display to capture for screen analysis; nil = the display the overlay is on.
     var captureDisplayID: UInt32?
     /// When problems are flagged automatically after a session (Settings → Answers → Automatic flags).
@@ -271,7 +270,6 @@ struct AppSettings: Codable, Equatable {
         }
         for action in HotkeyAction.allCases where hotkeys[action] == nil { hotkeys[action] = d.hotkeys[action] }
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
-        phoneModeEnabled = (try? c.decode(Bool.self, forKey: .phoneModeEnabled)) ?? d.phoneModeEnabled
         captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
     }

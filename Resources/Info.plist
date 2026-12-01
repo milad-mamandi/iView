@@ -30,7 +30,5 @@
     <string>iView reads coding problems and diagrams on your screen when you press Analyze.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>iView can transcribe speech on-device.</string>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>Phone Mode shows answers on your phone over your local network.</string>
 </dict>
 </plist>

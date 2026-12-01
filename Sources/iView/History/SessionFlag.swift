@@ -1,8 +1,9 @@
 import Foundation
 
-/// A moment marked as "something went wrong here": by you (hotkey, overlay, phone, later in review)
+/// A moment marked as "something went wrong here": by you (hotkey, overlay, later in review)
 /// or automatically from signals in the trace (slow answer, answer-now after a skip, STT drop…).
 struct SessionFlag: Codable, Hashable, Identifiable {
+    /// `phone` is only read from sessions recorded while Phone Mode existed.
     enum Source: String, Codable, CaseIterable { case hotkey, overlay, phone, review, auto }
 
     enum Category: String, Codable, CaseIterable, Identifiable {

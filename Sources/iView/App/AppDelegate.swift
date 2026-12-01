@@ -59,7 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(item("Profiles & Prep…", #selector(openProfiles), "p"))
         menu.addItem(item("Mock Interview…", #selector(openMock), "m"))
-        menu.addItem(item("Phone Mode…", #selector(openPhone), ""))
         menu.addItem(item("Session History…", #selector(openHistory), "y"))
         menu.addItem(item("Settings…", #selector(openSettings), ","))
         menu.addItem(.separator())
@@ -78,7 +77,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openProfiles() { windows.showProfiles() }
     @objc private func openHistory() { windows.showHistory() }
     @objc private func openMock() { windows.showMock() }
-    @objc private func openPhone() { windows.showPhone() }
     @objc private func openSettings() { windows.showSettings() }
     @objc private func quit() {
         state.stopSession()
@@ -95,7 +93,6 @@ final class WindowManager {
     private var profilesWindow: AppWindow?
     private var historyWindow: AppWindow?
     private var mockWindow: AppWindow?
-    private var phoneWindow: AppWindow?
 
     init(state: AppState) { self.state = state }
 
@@ -129,14 +126,6 @@ final class WindowManager {
                                    rootView: MockSetupView().environment(state))
         }
         present(mockWindow!)
-    }
-
-    func showPhone() {
-        if phoneWindow == nil {
-            phoneWindow = AppWindow(title: "Phone Mode", size: NSSize(width: 420, height: 520),
-                                    rootView: PhoneModeView().environment(state))
-        }
-        present(phoneWindow!)
     }
 
     func closeMock() { mockWindow?.close() }
