@@ -79,7 +79,7 @@ final class Copilot {
     @ObservationIgnored private var tracker: TeleprompterTracker?
     @ObservationIgnored private var trackedPoints: [ScriptPoint] = []
     @ObservationIgnored private var retriever = Retriever(profile: nil)
-    @ObservationIgnored private var retrieverProfile: (id: UUID, updated: Date)?
+    @ObservationIgnored private var retrieverProfile: Profile.Version?
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
 
     init(host: any CopilotHost) { self.host = host }
@@ -111,14 +111,12 @@ final class Copilot {
     /// Starts using a profile (or a newer edit of it) for retrieval, and records it in the trace so
     /// replay rebuilds later answers from the same profile.
     private func adopt(_ p: Profile?, force: Bool = false, trace: Bool = true) {
-        let key = p.map { (id: $0.id, updated: $0.updatedAt) }
-        guard force || key?.id != retrieverProfile?.id || key?.updated != retrieverProfile?.updated else { return }
+        guard force || p?.version != retrieverProfile else { return }
         retriever = Retriever(profile: p)
-        retrieverProfile = key
+        retrieverProfile = p?.version
         guard trace else { return }
-        let json = p.flatMap { try? Store.encoder.encode($0) }.map { String(decoding: $0, as: UTF8.self) }
         Trace.log(TraceType.contextProfile, ["profileID": .id(p?.id), "profileName": .s(p?.name),
-                                             "profile": json.map { Trace.blob($0) } ?? .null])
+                                             "profile": p?.json.map { Trace.blob($0) } ?? .null])
     }
 
     // MARK: Triggers
@@ -175,11 +173,10 @@ final class Copilot {
     }
 
     private func logDetection(_ d: Detection, turn: Utterance?, answerNow: Bool, _ extra: [String: TraceValue] = [:]) {
-        let (type, data) = d.trace
+        let (type, data) = d.trace(turn: turn?.text)
         var fields = data.merging(extra) { _, new in new }
         fields["utterance"] = .id(turn?.id)
         fields["force"] = .bool(answerNow)
-        if type == TraceType.detectSkip, let turn { fields["score"] = .n(QuestionDetector.heuristicScore(turn.text)) }
         Trace.log(type, fields)
     }
 
@@ -192,7 +189,7 @@ final class Copilot {
         detecting = true
         let detector = QuestionDetector(llm: host.llm)
         Task {
-            let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, force: true)
+            let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, answerNow: true)
             detecting = false
             startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: "typed")
         }
@@ -244,6 +241,7 @@ final class Copilot {
 
     /// Rewrites the current answer following an instruction ("shorter", "add a metric"…).
     func refine(_ instruction: String) {
+        // Every answer of this session was started by `startAnswer`, which stored its plan.
         guard let i = currentIndex, answers.indices.contains(i), let plan = plans[answers[i].id] else { return }
         let id = answers[i].id
         let previous = answers[i].full
@@ -372,7 +370,7 @@ final class Copilot {
     /// The live context for answer prompts (see `AnswerPrompt`, shared with replay).
     func answerPrompt(_ s: AppSettings) -> AnswerPrompt {
         let context = host.sessionContext
-        return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: host.transcript.formatted(maxChars: 5000),
+        return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: host.transcript.formatted(maxChars: AnswerPrompt.conversationChars),
                      lastInterviewerLine: host.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever,
                      rightNow: context.localFacts?.promptBlock() ?? "")
     }

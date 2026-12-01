@@ -40,7 +40,7 @@ IVIEW_DATA_DIR=/tmp/iview-demo IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 build/iView.app
 
 ## Tests
 
-There are about 100 swift-testing tests in `Tests/iViewTests/`:
+There are about 160 swift-testing tests in `Tests/iViewTests/`:
 
 | File | Covers |
 |---|---|
@@ -53,6 +53,12 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 | `MCPTests` | MCP protocol, profile tools, connector installer, data watcher |
 | `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
 | `AppFlowTests` | A whole session through the real `AppState` with `FakeLLM` and no audio |
+| `DetectionTests` | Every `Detection` outcome of `QuestionDetector.decide`, its input rules, trace round-trips (old traces too), and live/replay parity |
+| `ProvidersRoutingTests` (`AnswerPlanTests`) | `AnswerPrompt.plan`: tiers, the instant-line rule, refine on the answer's own model, replayed follow-up tiers |
+| `InterviewSessionTests` | A session's single ending: saved once with its flags, or deleted after a failed start |
+| `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState` |
+| `RecordedSessionTests` | The record + trace merge rule, and the conversation as live saw it at a moment |
+| `TranscriberTests`, `SilenceWatchTests` | Engine fallback at start and mid-session, a missing Deepgram key, silence tracing, and a mock whose start fails |
 | `TuningTests` | Prompt registry, QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
 
 **Rules for tests that touch global state.**
@@ -72,7 +78,7 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 - Tests that only need a trace on disk can use `tempTracer()` (`TraceTests.swift`), which writes to a temp folder and needs no global state.
 - Build traces in memory with `TraceBuilder` (`SessionTraceTests.swift`). It provides `utterance`, `answer`, `add`, `blob` and `timeline`.
 - Use `FakeLLM(delay: .zero, responder:)` or `scriptedLLM(judge:answer:)` (`TuningTests.swift`) for deterministic model output. In `AppState` tests, set `app.llmOverride` and `app.transcriber.audioEnabled = false`.
-- Test transcription without audio through fake engines: `LiveTranscriber.engines` with `FakeEngines` and `captureAudio = false` (`TranscriberTests.swift`).
+- Test transcription without audio through fake engines: `LiveTranscriber.engines` with `FakeEngines` and `useAudioDevices = false` (`TranscriberTests.swift`).
 - Test copilot behaviour without the app through `TestHost` (`CopilotHostTests.swift`), the second `CopilotHost` adapter: set its settings, model, transcript and `SessionContext`, and call `host.copilot()`.
 - Unit-test logging never writes files; `Log.mirrorFiles` is off under tests.
 

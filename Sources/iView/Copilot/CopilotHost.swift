@@ -10,7 +10,7 @@ protocol CopilotHost: AnyObject {
     var transcript: Transcript { get }
     /// What answers are tailored to right now.
     var sessionContext: SessionContext { get }
-    func show(_ kind: AppState.Notice.Kind, _ text: String)
+    func show(_ kind: NoticeKind, _ text: String)
     /// A new answer is about to take over the panel.
     func answerWillShow()
 }

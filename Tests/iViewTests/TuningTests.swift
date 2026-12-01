@@ -40,7 +40,7 @@ struct CopilotQATests {
         b.add(TraceType.detectSkip, at: 4, ["utterance": .id(u), "reason": "lowScore", "score": 0.2])
         b.add(TraceType.uiAction, at: 9, ["action": "answerNow"])
         let a = b.answer(at: 10, question: "How would you design a rate limiter?", trigger: "answerNow", full: "I'd start with a token bucket…")
-        var r = b.timeline.record(base: nil)
+        var r = RecordedSession(record: nil, timeline: b.timeline).record
         r.flags = [SessionFlag(at: b.at(12), source: .hotkey, category: .missedQuestion, note: "it ignored the question")]
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "clarifying questions first")]
         return (DebriefModel(RecordedSession(record: r, timeline: b.timeline)), a)
@@ -49,7 +49,7 @@ struct CopilotQATests {
     @Test func digestTellsTheStory() {
         let d = CopilotQA.digest(model().0)
         #expect(d.contains("INTERVIEWER: \"How would you design a rate limiter?\""))
-        #expect(d.contains("skipped before the model (lowScore"))
+        #expect(d.contains("Skipped without asking the model: didn't look like a question"))
         #expect(d.contains("COPILOT ANSWER [answerNow"))
         #expect(d.contains("CANDIDATE FLAG (hotkey): Missed question — it ignored the question"))
         #expect(d.contains("needed instead: clarifying questions first"))
@@ -78,12 +78,12 @@ struct InsightsTests {
         b1.add(TraceType.llmCall, at: 1, answer: a, ["call": "i", "purpose": "instant", "model": "haiku"])
         b1.add(TraceType.llmDone, at: 2, answer: a, ["call": "i", "ttftMs": 700, "totalMs": 900, "inputTokens": 100, "outputTokens": 10])
         b1.add(TraceType.uiAction, at: 5, ["action": "answerNow"])
-        var r1 = b1.timeline.record(base: nil)
+        var r1 = RecordedSession(record: nil, timeline: b1.timeline).record
         r1.gitCommit = "abc"; r1.promptVersion = "p1"
         r1.flags = [SessionFlag(at: Date(), source: .hotkey, category: .missedQuestion)]
         var b2 = TraceBuilder()
         _ = b2.answer(at: 1)
-        var r2 = b2.timeline.record(base: nil)
+        var r2 = RecordedSession(record: nil, timeline: b2.timeline).record
         r2.gitCommit = "def"; r2.promptVersion = "p2"
         r2.startedAt = r1.startedAt.addingTimeInterval(86_400)
         let timelines = [r1.id: b1.timeline, r2.id: b2.timeline]
@@ -116,7 +116,7 @@ struct ReplayerTests {
         b.add(TraceType.detectResult, at: 5, ["utterance": .id(u), "action": "noQuestion", "needsAnswer": false, "ms": 700])
         b.utterance(.me, "Sure, so…", from: 8, to: 20)
         b.utterance(.interviewer, "Okay great.", from: 21, to: 22)
-        var r = b.timeline.record(base: nil)
+        var r = RecordedSession(record: nil, timeline: b.timeline).record
         r.flags = [SessionFlag(at: b.at(9), source: .hotkey, category: .missedQuestion)]
         return (b, r, u)
     }
@@ -154,7 +154,7 @@ struct ReplayerTests {
         b.utterance(.interviewer, "Why are you leaving?", from: 1, to: 3)
         let a = b.answer(at: 4, question: "Why are you leaving?", full: "Old answer")
         b.utterance(.interviewer, "Later question that must not leak", from: 30, to: 32)
-        var r = b.timeline.record(base: nil)
+        var r = RecordedSession(record: nil, timeline: b.timeline).record
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "be positive about my current team")]
         let cases = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: true)
         #expect(cases.count == 1)
@@ -163,7 +163,7 @@ struct ReplayerTests {
         let results = await Replayer(llm: scriptedLLM(answer: "New answer")).replayAnswers(cases)
         #expect(results[0].newAnswer == "New answer")
         #expect(results[0].winner != nil) // B wins; which side that is depends on the random order
-        #expect(Replayer.answerCases(RecordedSession(record: b.timeline.record(base: nil), timeline: b.timeline), flaggedOnly: true).isEmpty)
+        #expect(Replayer.answerCases(RecordedSession(record: RecordedSession(record: nil, timeline: b.timeline).record, timeline: b.timeline), flaggedOnly: true).isEmpty)
     }
 
     @Test func judgeOrderIsUndone() async throws {
@@ -187,7 +187,7 @@ struct EvalTests {
         var b = TraceBuilder()
         b.utterance(.interviewer, "Why are you leaving?", from: 1, to: 3)
         let a = b.answer(at: 4, question: "Why are you leaving?")
-        var r = b.timeline.record(base: nil)
+        var r = RecordedSession(record: nil, timeline: b.timeline).record
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "mention growth")]
         let ac = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: true)[0]
         var c = EvalCase.answer(ac, wanted: "mention growth", record: r)
@@ -229,7 +229,7 @@ extension DataFolderTests {
         t.log(TraceType.answerStart, answerID: a, ["kind": "answer", "mode": "systemDesign", "question": "Walk me through your design?"])
         t.log(TraceType.answerDone, answerID: a, ["full": .string(t.blob("Weak answer"))])
         t.close()
-        var r = TraceTimeline.load(id).record(base: nil)
+        var r = RecordedSession(record: nil, timeline: TraceTimeline.load(id)).record
         r.flags = [SessionFlag(at: Date(), source: .hotkey, category: .missedQuestion, utteranceID: u)]
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "start with requirements")]
         #expect(EvalStore.promoteLabels(sessions: [r]) == 2)
@@ -269,7 +269,7 @@ extension DataFolderTests {
         t.log(TraceType.llmDone, at: start.addingTimeInterval(66), ["call": "c1", "purpose": "detect", "ttftMs": 400, "totalMs": 800])
         t.log(TraceType.sessionStop, at: start.addingTimeInterval(120))
         t.close()
-        var r = TraceTimeline.load(id).record(base: nil)
+        var r = RecordedSession(record: nil, timeline: TraceTimeline.load(id)).record
         r.flags = [SessionFlag(at: start.addingTimeInterval(70), source: .hotkey, category: .missedQuestion, note: "ignored my question")]
         r.gitCommit = "abc"
         SessionStore().save(r)
@@ -285,7 +285,7 @@ extension DataFolderTests {
         (text, _) = try call(server, "list_flags", ["source": "auto"])
         #expect(text == "No matching flags.")
         (text, err) = try call(server, "get_session_trace", ["session_id": "last"])
-        #expect(!err && text.contains("model said no answer needed") && text.contains("shard the database"))
+        #expect(!err && text.contains("Model said no answer was needed") && text.contains("shard the database"))
         (text, _) = try call(server, "get_session_trace", ["session_id": r.id.uuidString, "around": "01:05", "window_seconds": 10, "include_prompts": true])
         #expect(text.contains("DETECTOR SYSTEM PROMPT") && text.contains("CANDIDATE FLAG"))
         (text, _) = try call(server, "get_prompt")

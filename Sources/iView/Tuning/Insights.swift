@@ -61,8 +61,8 @@ enum Insights {
                 case TraceType.uiAction where e["action"]?.string == "answerNow": g.answerNow += 1
                 case TraceType.answerRefine: g.refines += 1
                 case TraceType.answerFailed: g.failures += 1
-                case TraceType.detectResult where e["action"]?.string == "answered":
-                    if let ms = e["ms"]?.int { g.detectMs.append(ms) }
+                case TraceType.detectResult:
+                    if case .answered? = Detection(event: e), let ms = e["ms"]?.int { g.detectMs.append(ms) }
                 default: break
                 }
             }

@@ -30,11 +30,12 @@ final class FakeEngines {
     var deepgramFails = false
 
     var engines: STTEngines {
-        STTEngines(deepgramKey: { [unowned self] in MainActor.assumeIsolated { deepgramKey } }, make: { [unowned self] kind, _ in
+        // Strong captures: a transcriber keeps its fakes alive (they don't hold it back).
+        STTEngines(deepgramKey: { MainActor.assumeIsolated { self.deepgramKey } }, make: { kind, _ in
             MainActor.assumeIsolated {
                 let e = kind == .onDevice ? FakeSTTEngine(name: "On-device")
-                                          : FakeSTTEngine(name: "Deepgram", startError: deepgramFails ? FakeEngineError() : nil)
-                made.append(e)
+                                          : FakeSTTEngine(name: "Deepgram", startError: self.deepgramFails ? FakeEngineError() : nil)
+                self.made.append(e)
                 return e
             }
         })
@@ -61,7 +62,7 @@ extension DataFolderTests {
 @Suite struct TranscriberTests {
     func transcriber(_ fakes: FakeEngines, stt: STTChoice = .auto) -> (LiveTranscriber, AppSettings, [String]) {
         let t = LiveTranscriber(transcript: Transcript())
-        t.captureAudio = false
+        t.useAudioDevices = false
         t.engines = fakes.engines
         var s = AppSettings()
         s.stt = stt
@@ -123,6 +124,22 @@ extension DataFolderTests {
         await auto.stop()
     }
 
+    @Test func aChannelThatNeverCarriesSoundIsTraced() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil }
+        let (t, s, _) = transcriber(FakeEngines(), stt: .onDevice)
+        try await t.start(settings: s)
+        let start = Date()
+        t.noteLevels([.me: 0.2], at: start.addingTimeInterval(10)) // you talk; the interviewer's channel stays quiet
+        t.noteLevels([.me: 0.2], at: start.addingTimeInterval(50))
+        tracer.flush()
+        let silent = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
+            .filter { $0.type == TraceType.audioSilent && $0["state"]?.string == "silent" }
+        #expect(silent.count == 1 && silent[0]["speaker"]?.string == Speaker.interviewer.traceName && silent[0]["neverHeard"]?.bool == true)
+        await t.stop()
+    }
+
     /// A mock interview whose start really fails: nothing is left running or changed.
     @Test func aMockThatFailsToStartLeavesNothingBehind() async throws {
         useFreshDataDir()
@@ -134,7 +151,7 @@ extension DataFolderTests {
         })
         let fakes = FakeEngines()
         fakes.deepgramKey = nil
-        app.transcriber.captureAudio = false
+        app.transcriber.useAudioDevices = false
         app.transcriber.engines = fakes.engines
         app.settings.stt = .deepgram // selected, but no key: the start fails
 

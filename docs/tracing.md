@@ -55,12 +55,12 @@ Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "
 | `detect.result` | `action` (`answered`, `noQuestion`, `similarToLast`, `emptyTranscript`, `superseded`), `force`, `utterance`, `ms`, `needsAnswer`, `question`, `mode`, `isFollowUp`, `answer` | `Copilot.detect` |
 | `detect.error` | `error`, `force`, `utterance`, `ms`, `answer` and `question` (the fallback answer, if any) | `Copilot.detect` |
 
-The three `detect.*` decision events are written and read by one type, `Detection` (`Detection.trace` and `Detection(event:)`). Readers (`Replayer`, `SignalDetector`, `CopilotQA`, the debrief) decode through it, never by matching `action` strings. `superseded` is not a decision and decodes to nil. A `detect.error` with an `answer` decodes as a fallback answer, including in traces written before the `question` field existed.
+The three `detect.*` decision events are written and read by one type, `Detection` (`Detection.trace` and `Detection(event:)`). Readers (`Replayer`, `SignalDetector`, `Insights`, `CopilotQA`, the debrief) decode through it, never by matching `action` strings, and `Detection.describe` gives the one human-readable sentence for a recorded decision. A fallback is recognised by its `question` (or, in older traces, its `answer`). `superseded` is not a decision and decodes to nil. A `detect.error` with an `answer` decodes as a fallback answer, including in traces written before the `question` field existed.
 | `llm.call` | `call`, `purpose`, `role`, `provider`, `model`, `system` (blob), `messages` (blob), `images`, `maxTokens`, `effort`, `minimalLatency` | `LLMClient.stream` |
 | `llm.first` | `call`, `ttftMs` | `LLMClient.stream` |
 | `llm.done` | `call`, `purpose`, `model`, `ttftMs`, `totalMs`, `chars`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `stopReason`, `servedModel`, `response` (blob) | `LLMClient.stream` |
 | `llm.error` / `llm.cancelled` | As `llm.done`, plus `error`; no `response` | `LLMClient.stream` |
-| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked` | `Copilot.startAnswer` |
+| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model` | `Copilot.startAnswer` |
 | `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
 | `answer.failed` | `error` | Full-answer stream |
 | `answer.cancelled` | `supersededBy`, `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming` |

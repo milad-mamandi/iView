@@ -12,7 +12,7 @@ final class TestHost: CopilotHost {
     var notices: [String] = []
     var answersShown = 0
 
-    func show(_ kind: AppState.Notice.Kind, _ text: String) { notices.append(text) }
+    func show(_ kind: NoticeKind, _ text: String) { notices.append(text) }
     func answerWillShow() { answersShown += 1 }
 
     /// A copilot wired to this host, listening to its transcript.
@@ -34,6 +34,11 @@ extension DataFolderTests {
 /// copilot traces to the process-wide `Trace.current`.)
 @MainActor
 @Suite struct CopilotHostTests {
+    init() {
+        useFreshDataDir()
+        Trace.current = nil // no session open: nothing an earlier test left behind
+    }
+
     @Test func answersAClearQuestionAndSkipsChatter() async throws {
         let host = TestHost()
         let copilot = host.copilot()

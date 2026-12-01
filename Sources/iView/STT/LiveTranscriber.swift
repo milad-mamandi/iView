@@ -33,7 +33,7 @@ final class LiveTranscriber {
     private(set) var systemAudioOK = false
     private(set) var micOK = false
 
-    @ObservationIgnored var onNotice: ((AppState.Notice.Kind, String) -> Void)?
+    @ObservationIgnored var onNotice: ((NoticeKind, String) -> Void)?
 
     @ObservationIgnored private var mic: MicCapture?
     @ObservationIgnored private var system: SystemAudioTap?
@@ -54,8 +54,9 @@ final class LiveTranscriber {
 
     /// Off with `IVIEW_NO_AUDIO=1` (tests and scripted runs): sessions run on typed input only.
     @ObservationIgnored var audioEnabled = ProcessInfo.processInfo.environment["IVIEW_NO_AUDIO"] != "1"
-    /// Off in tests that drive fake engines: no microphone or system audio, engines still run.
-    @ObservationIgnored var captureAudio = true
+    /// Whether to open the microphone and the system audio tap. `audioEnabled` turns transcription off
+    /// altogether; this one only skips the devices (tests drive fake engines with it off).
+    @ObservationIgnored var useAudioDevices = true
     @ObservationIgnored var engines = STTEngines.live
     /// Whether the running engines are Deepgram (on-device is the fallback).
     @ObservationIgnored private var onDeepgram = false
@@ -71,11 +72,11 @@ final class LiveTranscriber {
             Trace.log(TraceType.sttEngine, ["state": "started", "engine": "none", "mic": false, "systemAudio": false])
             return
         }
-        if captureAudio {
+        if useAudioDevices {
             guard await MicCapture.requestPermission() else { throw AudioError.micDenied }
         }
         try await startEngines(useDeepgram: wantsDeepgram)
-        if captureAudio { try startCapture() }
+        if useAudioDevices { try startCapture() }
         Trace.log(TraceType.sttEngine, ["state": "started", "engine": .string(engineName), "mic": .bool(micOK),
                                         "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue)])
         Log.info(.stt, "Transcription started with \(engineName)")
@@ -240,9 +241,13 @@ final class LiveTranscriber {
             rawLevels = [:]
             return s
         }
-        let now = Date()
+        noteLevels(snapshot, at: Date())
+    }
+
+    /// Takes one level sample per channel (raw RMS): updates the meters and the silence watch.
+    func noteLevels(_ raw: [Speaker: Float], at now: Date) {
         for speaker in [Speaker.me, .interviewer] {
-            let target = min(1, (snapshot[speaker] ?? 0) * 6)
+            let target = min(1, (raw[speaker] ?? 0) * 6)
             levels[speaker] = max(target, (levels[speaker] ?? 0) * 0.6)
             noteSilence(silence.observe(speaker, level: target, at: now))
         }

@@ -47,8 +47,15 @@ enum Detection: Equatable, Sendable {
 // MARK: Trace encoding
 
 extension Detection {
-    /// The event that records this decision. Callers add `utterance`, `force` (Answer now), `ms` and `answer`.
-    var trace: (type: String, data: [String: TraceValue]) {
+    /// The event that records this decision for `turn` (a skip also records the turn's heuristic score).
+    /// Callers add `utterance`, `force` (Answer now), `ms` and `answer`.
+    func trace(turn: String?) -> (type: String, data: [String: TraceValue]) {
+        var (type, data) = traceFields
+        if type == TraceType.detectSkip, let turn { data["score"] = .n(QuestionDetector.heuristicScore(turn)) }
+        return (type, data)
+    }
+
+    private var traceFields: (type: String, data: [String: TraceValue]) {
         switch self {
         case .skipped(.emptyTranscript):
             (TraceType.detectResult, ["action": "emptyTranscript"])
@@ -77,8 +84,12 @@ extension Detection {
             self = SkipReason(rawValue: e["reason"]?.string ?? "").map(Detection.skipped) ?? .unknown
         case TraceType.detectError:
             let error = e["error"]?.string ?? "unknown error"
-            // Older traces logged a fallback answer as an error with an answer id and no question.
-            self = e["answer"]?.uuid != nil ? .fallback(question: e["question"]?.string ?? "", error: error) : .failed(error)
+            // A fallback records its question; older traces only had the id of the answer it started.
+            if let q = e["question"]?.string {
+                self = .fallback(question: q, error: error)
+            } else {
+                self = e["answer"]?.uuid != nil ? .fallback(question: "", error: error) : .failed(error)
+            }
         case TraceType.detectResult:
             switch e["action"]?.string {
             case "answered":
@@ -92,6 +103,33 @@ extension Detection {
             }
         default:
             return nil
+        }
+    }
+}
+
+// MARK: Describing a recorded decision
+
+extension Detection {
+    /// A sentence for people (the debrief) and for Copilot QA, with the timing and score the event recorded.
+    static func describe(_ e: TraceEvent) -> String {
+        let took = e["ms"]?.int.map { " in \($0) ms" } ?? ""
+        switch Detection(event: e) {
+        case .skipped(.emptyTranscript)?: return "Skipped: nothing transcribed yet"
+        case .skipped(let r)?:
+            let reason = switch r {
+            case .lowScore: "didn't look like a question"
+            case .trivial: "just an acknowledgement"
+            case .autoAnswerOff: "auto-answer was off"
+            case .emptyTranscript: "nothing transcribed yet"
+            }
+            return "Skipped without asking the model: \(reason) (heuristic score \(String(format: "%.2f", e["score"]?.double ?? 0)))"
+        case .answered(let q, let m, _)?: return "Answered as “\(q)” (\(m.rawValue))\(took)"
+        case .noQuestion?: return "Model said no answer was needed\(took)"
+        case .repeatQuestion?: return "Skipped: same as the previous question\(took)"
+        case .fallback(let q, let err)?: return "Detection failed (\(err)); answered the turn as said: “\(q)”"
+        case .failed(let err)?: return "Detection failed: \(err)"
+        case .unknown?: return "Not recorded"
+        case nil: return e["action"]?.string == "superseded" ? "Replaced by a newer turn before it finished" : (e["action"]?.string ?? "?")
         }
     }
 }

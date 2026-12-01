@@ -14,8 +14,9 @@ final class InterviewSession {
         case startFailed(String)
     }
 
-    /// Settings that apply to this session only. They're never saved, so a crash or a failed start
-    /// can't leave them behind.
+    /// Settings that apply to this session only. They never reach the saved settings, so a crash or a
+    /// failed start can't leave them behind; the session's own record and trace do show them, since
+    /// they were in effect.
     struct Overrides: Equatable {
         /// A mock interview turns auto-answer off: the copilot only answers when hints are on.
         var autoAnswer: Bool?
@@ -78,9 +79,7 @@ final class InterviewSession {
             "profileID": .id(c.profile?.id), "profileName": .s(c.profile?.name), "role": .s(c.profile?.targetRole),
             "company": .s(c.profile?.company),
         ]
-        if let p = c.profile, let json = try? Store.encoder.encode(p) {
-            data["profile"] = .string(tracer.blob(String(decoding: json, as: UTF8.self)))
-        }
+        if let json = c.profile?.json { data["profile"] = .string(tracer.blob(json)) }
         tracer.log(TraceType.sessionStart, at: start, data)
         Log.info(.session, "Session \(id) started")
         if recordAudio {

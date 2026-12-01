@@ -80,22 +80,26 @@ enum SignalDetector {
         // 1. Answer-now presses: the clearest sign auto-detection missed or misread a question.
         for e in events where e.type == TraceType.uiAction && e["action"]?.string == "answerNow" {
             // The latest automatic decision just before the press (errors aside: a failed model isn't a judgement).
-            let recent = events.last { d in
-                d.type != TraceType.detectError && d.t <= e.t && e.t.timeIntervalSince(d.t) <= th.answerNowWindow
-                    && d["force"]?.bool != true && Detection(event: d) != nil
-            }
+            let recent: (event: TraceEvent, decision: Detection)? = events.lazy.reversed().compactMap { d in
+                guard d.type != TraceType.detectError, d.t <= e.t, e.t.timeIntervalSince(d.t) <= th.answerNowWindow,
+                      d["force"]?.bool != true, let decision = Detection(event: d) else { return nil }
+                return (d, decision)
+            }.first
             let answer = answerTriggered(after: e.t)
+            let utterance = recent?.event["utterance"]?.uuid
             guard autoAnswer else { continue }
-            switch recent.flatMap(Detection.init(event:)) {
+            switch recent?.decision {
+            case .skipped(.emptyTranscript)?, nil:
+                add("answerNowNoDetection", .missedQuestion, at: e.t, answer: answer)
             case .skipped(let reason)?:
-                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: recent?["utterance"]?.uuid,
+                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: utterance,
                     note: "You pressed Answer now right after auto-detect skipped the turn (\(reason.rawValue)).")
             case .noQuestion?, .repeatQuestion?:
-                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: recent?["utterance"]?.uuid,
-                    note: "You pressed Answer now right after auto-detect said: \(recent.flatMap(Detection.init(event:))?.text ?? "").")
+                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: utterance,
+                    note: "You pressed Answer now right after auto-detect said: \(recent?.decision.text ?? "").")
             case .answered?:
-                add("answerNowAfterAuto", .wrongQuestion, at: e.t, answer: recent?["answer"]?.uuid)
-            default:
+                add("answerNowAfterAuto", .wrongQuestion, at: e.t, answer: recent?.event["answer"]?.uuid)
+            case .fallback?, .failed?, .unknown?:
                 add("answerNowNoDetection", .missedQuestion, at: e.t, answer: answer)
             }
         }

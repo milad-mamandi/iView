@@ -6,13 +6,15 @@ struct AnswerPrompt {
     var profile: Profile?
     var settings: AppSettings
     var ledger: [LedgerFact]
-    /// The conversation so far, formatted with `Transcript.format`.
+    /// The conversation so far, formatted with `Transcript.format` (the last `conversationChars`).
     var conversation: String
     /// The interviewer's last words (added to the retrieval query).
     var lastInterviewerLine: String = ""
     var retriever: Retriever
     /// Place, local time and weather right now (small talk), if known.
     var rightNow: String = ""
+
+    static let conversationChars = 5_000
 
     static let preamble = """
     You are a real-time interview copilot. During a live interview you write exactly what the candidate should say next, in the first person, \

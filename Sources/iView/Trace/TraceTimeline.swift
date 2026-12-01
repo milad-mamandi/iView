@@ -56,10 +56,14 @@ struct TraceTimeline {
     // MARK: Utterances
 
     /// Utterances rebuilt from final text and turn ends (turn ends are authoritative).
-    var utterances: [Utterance] {
+    var utterances: [Utterance] { utterances(asOf: .distantFuture) }
+
+    /// The utterances as the live transcript held them at `date`: lines finished by then, and the
+    /// finished words so far of a line still being spoken.
+    func utterances(asOf date: Date) -> [Utterance] {
         var order: [UUID] = []
         var byID: [UUID: Utterance] = [:]
-        for e in events where e.type == TraceType.sttFinal || e.type == TraceType.sttTurnEnd {
+        for e in events where (e.type == TraceType.sttFinal || e.type == TraceType.sttTurnEnd) && e.t <= date {
             guard let id = e["utterance"]?.uuid, let speaker = e["speaker"]?.string.flatMap(Speaker.init(traceName:)) else { continue }
             let text = e["text"]?.string ?? ""
             if e.type == TraceType.sttTurnEnd {
@@ -208,8 +212,13 @@ struct TraceTimeline {
 
     func calls(for answerID: UUID) -> [Call] { calls.filter { $0.answerID == answerID } }
 
-    /// The detection that led to an answer (if it was triggered by detection).
+    /// The detection that led to an answer (if it was triggered by detection, a fallback included).
     func detection(for answerID: UUID) -> TraceEvent? {
-        events.first { $0.type == TraceType.detectResult && $0["answer"]?.uuid == answerID }
+        events.first { $0["answer"]?.uuid == answerID && Detection(event: $0) != nil }
+    }
+
+    /// The last decision recorded for an interviewer turn; `automaticOnly` leaves out Answer now presses.
+    func detection(forUtterance id: UUID, automaticOnly: Bool = false) -> TraceEvent? {
+        events.last { $0["utterance"]?.uuid == id && !(automaticOnly && $0["force"]?.bool == true) && Detection(event: $0) != nil }
     }
 }

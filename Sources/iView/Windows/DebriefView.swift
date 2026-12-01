@@ -178,7 +178,7 @@ private struct DebriefRow: View {
             .font(.caption2).foregroundStyle(.secondary)
         case .utterance(let u) where u.speaker == .interviewer:
             if let d = model.detection(forUtterance: u.id) {
-                Text(DebriefInspector.describeDetection(d)).font(.caption2).foregroundStyle(.secondary)
+                Text(Detection.describe(d)).font(.caption2).foregroundStyle(.secondary)
             }
         case .flag(let f) where f.isAuto:
             Text(f.signal ?? "").font(.caption2.monospaced()).foregroundStyle(.secondary)
@@ -249,7 +249,7 @@ private struct DebriefInspector: View {
         Text(u.text).textSelection(.enabled)
         if u.speaker == .interviewer {
             Text("Auto-detect").font(.caption.bold()).foregroundStyle(.secondary)
-            Text(model.detection(forUtterance: u.id).map(Self.describeDetection) ?? "No decision recorded for this turn.")
+            Text(model.detection(forUtterance: u.id).map(Detection.describe) ?? "No decision recorded for this turn.")
                 .textSelection(.enabled)
             Text("Heuristic question score: \(String(format: "%.2f", QuestionDetector.heuristicScore(u.text)))")
                 .font(.caption).foregroundStyle(.secondary)
@@ -376,7 +376,7 @@ private struct DebriefInspector: View {
     }
 
     private func saveDetectionCase(_ u: Utterance, shouldAnswer: Bool) {
-        guard let c = Replayer.detectionCases(RecordedSession(record: model.session, timeline: model.timeline)).first(where: { $0.utterance.id == u.id }) else {
+        guard let c = Replayer.detectionCases(model.recorded).first(where: { $0.utterance.id == u.id }) else {
             state.show(.warning, "This turn has no trace data, so it can't become a test case.")
             return
         }
@@ -385,7 +385,7 @@ private struct DebriefInspector: View {
     }
 
     private func saveAnswerCase(_ a: CopilotAnswer, wanted: String) {
-        guard let c = Replayer.answerCases(RecordedSession(record: model.session, timeline: model.timeline), flaggedOnly: false).first(where: { $0.answer.id == a.id }) else {
+        guard let c = Replayer.answerCases(model.recorded, flaggedOnly: false).first(where: { $0.answer.id == a.id }) else {
             state.show(.warning, "This answer can't be rebuilt from the trace, so it can't become a test case.")
             return
         }
@@ -470,26 +470,6 @@ private struct DebriefInspector: View {
         }
     }
 
-    static func describeDetection(_ e: TraceEvent) -> String {
-        let took = e["ms"]?.int.map { " in \(ms($0))" } ?? ""
-        switch Detection(event: e) {
-        case .skipped(.emptyTranscript)?: return "Skipped: nothing transcribed yet"
-        case .skipped(let r)?:
-            let reason = switch r {
-            case .lowScore: "didn't look like a question"
-            case .trivial: "just an acknowledgement"
-            case .autoAnswerOff: "auto-answer was off"
-            case .emptyTranscript: "nothing transcribed yet"
-            }
-            return "Skipped without asking the model: \(reason) (score \(String(format: "%.2f", e["score"]?.double ?? 0)))"
-        case .answered(let q, let m, _)?: return "Answered as “\(q)” (\(m.rawValue))\(took)"
-        case .noQuestion?: return "Model said no answer was needed\(took)"
-        case .repeatQuestion?: return "Skipped: same as the previous question\(took)"
-        case .fallback(let q, let err)?: return "Detection failed (\(err)); answered the turn as said: “\(q)”"
-        case .failed(let err)?: return "Detection failed: \(err)"
-        case .unknown?, nil: return e["action"]?.string == "superseded" ? "Replaced by a newer turn before it finished" : (e["action"]?.string ?? "?")
-        }
-    }
 }
 
 // MARK: Audio

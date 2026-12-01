@@ -141,7 +141,7 @@ enum CopilotQA {
             switch item.kind {
             case .utterance(let u) where u.speaker == .interviewer:
                 line = "\(t) INTERVIEWER: \"\(u.text.prefix(500))\""
-                if let d = m.detection(forUtterance: u.id) { line += "\n    auto-detect: \(detectionText(d))" }
+                if let d = m.detection(forUtterance: u.id) { line += "\n    auto-detect: \(Detection.describe(d))" }
             case .utterance(let u):
                 line = "\(t) CANDIDATE SAID: \"\(u.text.prefix(400))\""
             case .answer(let a):
@@ -165,21 +165,6 @@ enum CopilotQA {
             out += line + "\n"
         }
         return out
-    }
-
-    static func detectionText(_ e: TraceEvent) -> String {
-        let took = e["ms"]?.int.map { " in \(ms($0))" } ?? ""
-        switch Detection(event: e) {
-        case .skipped(.emptyTranscript)?: return "skipped: nothing transcribed yet"
-        case .skipped(let r)?:
-            return "skipped before the model (\(r.rawValue), heuristic \(String(format: "%.2f", e["score"]?.double ?? 0)))"
-        case .answered(let q, let m, _)?: return "answered as \"\(q)\" (\(m.rawValue))\(took)"
-        case .noQuestion?: return "model said no answer needed\(took)"
-        case .repeatQuestion?: return "skipped as a repeat of the previous question\(took)"
-        case .fallback(let q, let err)?: return "detection failed (\(err)); answered the turn as said: \"\(q)\""
-        case .failed(let err)?: return "detection failed: \(err)"
-        case .unknown?, nil: return e["action"]?.string ?? "?"
-        }
     }
 
     /// Markdown for pasting into Claude Code (or any assistant working on iView's source).

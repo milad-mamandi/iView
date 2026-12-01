@@ -33,11 +33,12 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func start(_ config: Config) {
+        guard !app.isRunning else { return } // a mock is its own session
         self.config = config
         asked = 0
         active = true
         app.startSession(mock: true)
-        // Start can refuse (a session is running or still saving): then there's no mock either.
+        // Start refuses while the last session is still saving: then there's no mock either.
         guard app.isRunning else { active = false; return }
         advanceTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
