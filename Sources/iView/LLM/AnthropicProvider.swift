@@ -45,13 +45,30 @@ struct AnthropicProvider: LLMProvider {
     }
 
     /// Extracts visible text from one SSE payload; throws on error and refusal events.
-    static func parse(_ payload: String) throws -> String? {
+    static func parse(_ payload: String, usage: LLMUsage? = nil) throws -> String? {
         guard let obj = SSE.json(payload), let type = obj["type"] as? String else { return nil }
         switch type {
+        case "message_start":
+            let message = obj["message"] as? [String: Any]
+            let u = message?["usage"] as? [String: Any] ?? [:]
+            usage.set {
+                $0.servedModel = message?["model"] as? String ?? $0.servedModel
+                $0.inputTokens = u["input_tokens"] as? Int ?? $0.inputTokens
+                $0.outputTokens = u["output_tokens"] as? Int ?? $0.outputTokens
+                $0.cacheReadTokens = u["cache_read_input_tokens"] as? Int ?? $0.cacheReadTokens
+                $0.cacheWriteTokens = u["cache_creation_input_tokens"] as? Int ?? $0.cacheWriteTokens
+            }
+            return nil
         case "content_block_delta":
             guard let delta = obj["delta"] as? [String: Any], delta["type"] as? String == "text_delta" else { return nil }
             return delta["text"] as? String
         case "message_delta":
+            let u = obj["usage"] as? [String: Any] ?? [:]
+            usage.set {
+                $0.outputTokens = u["output_tokens"] as? Int ?? $0.outputTokens
+                $0.inputTokens = u["input_tokens"] as? Int ?? $0.inputTokens
+                $0.stopReason = (obj["delta"] as? [String: Any])?["stop_reason"] as? String ?? $0.stopReason
+            }
             if let delta = obj["delta"] as? [String: Any], delta["stop_reason"] as? String == "refusal" {
                 let details = delta["stop_details"] as? [String: Any]
                 throw LLMError.refused(details?["category"] as? String)
@@ -70,7 +87,7 @@ struct AnthropicProvider: LLMProvider {
         var h = headers
         if !betas.isEmpty { h["anthropic-beta"] = betas.joined(separator: ",") }
         return SSE.streamPOST(url: baseURL.appendingPathComponent("v1/messages"), headers: h, body: body,
-                              handle: { try Self.parse($0) })
+                              handle: { [usage = request.usage] in try Self.parse($0, usage: usage) })
     }
 
     func listModels() async throws -> [String] {

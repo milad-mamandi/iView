@@ -22,12 +22,22 @@ struct GeminiProvider: LLMProvider {
         ]
     }
 
-    static func parse(_ payload: String) throws -> String? {
+    static func parse(_ payload: String, usage: LLMUsage? = nil) throws -> String? {
         guard let obj = SSE.json(payload) else { return nil }
         if let err = obj["error"] as? [String: Any] {
             throw LLMError.badResponse((err["message"] as? String) ?? payload)
         }
+        if let u = obj["usageMetadata"] as? [String: Any] {
+            usage.set {
+                $0.inputTokens = u["promptTokenCount"] as? Int ?? $0.inputTokens
+                let out = (u["candidatesTokenCount"] as? Int ?? 0) + (u["thoughtsTokenCount"] as? Int ?? 0)
+                if out > 0 { $0.outputTokens = out }
+                $0.cacheReadTokens = u["cachedContentTokenCount"] as? Int ?? $0.cacheReadTokens
+            }
+        }
+        if let model = obj["modelVersion"] as? String { usage.set { $0.servedModel = model } }
         guard let cand = (obj["candidates"] as? [[String: Any]])?.first else { return nil }
+        if let reason = cand["finishReason"] as? String { usage.set { $0.stopReason = reason } }
         if cand["finishReason"] as? String == "SAFETY" { throw LLMError.refused("safety") }
         let parts = (cand["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
         // Skip thought summaries; only return answer text.
@@ -39,7 +49,7 @@ struct GeminiProvider: LLMProvider {
                                   resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "alt", value: "sse")]
         return SSE.streamPOST(url: comps.url!, headers: headers, body: body(for: request, model: model),
-                              handle: { try Self.parse($0) })
+                              handle: { [usage = request.usage] in try Self.parse($0, usage: usage) })
     }
 
     func listModels() async throws -> [String] {

@@ -26,6 +26,31 @@ struct LLMRequest {
     var effort: LLMEffort = .low
     /// Turn reasoning off where the model allows it (used for classification and the instant line).
     var minimalLatency: Bool = false
+    /// Filled in by the provider with token usage and the stop reason (set by `LLMService`).
+    var usage: LLMUsage?
+}
+
+/// Token usage, stop reason and served model reported by a provider stream.
+final class LLMUsage: @unchecked Sendable {
+    struct Snapshot: Equatable, Sendable {
+        var inputTokens: Int?
+        var outputTokens: Int?
+        var cacheReadTokens: Int?
+        var cacheWriteTokens: Int?
+        var stopReason: String?
+        var servedModel: String?
+    }
+
+    private let lock = NSLock()
+    private var value = Snapshot()
+
+    var snapshot: Snapshot { lock.withLock { value } }
+    func update(_ change: (inout Snapshot) -> Void) { lock.withLock { change(&value) } }
+}
+
+extension Optional where Wrapped == LLMUsage {
+    /// Lets parsers write `usage.set { ... }` whether or not a sink was attached.
+    func set(_ change: (inout LLMUsage.Snapshot) -> Void) { self?.update(change) }
 }
 
 enum LLMError: LocalizedError {

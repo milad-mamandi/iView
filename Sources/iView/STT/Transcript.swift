@@ -38,12 +38,17 @@ final class Transcript {
                 utterances.append(Utterance(speaker: speaker, text: text, start: now, end: now))
                 open[speaker] = utterances.count - 1
             }
+            if let i = open[speaker] {
+                Trace.log(TraceType.sttFinal, ["utterance": .id(utterances[i].id), "speaker": .string(speaker.traceName),
+                                               "text": .string(text)])
+            }
             onText?(speaker, text, false)
         case .utteranceEnd:
             guard let i = open.removeValue(forKey: speaker), utterances.indices.contains(i) else { return }
             if let pending = interim.removeValue(forKey: speaker), !pending.isEmpty {
                 utterances[i].text += " " + pending
             }
+            Trace.log(TraceType.sttTurnEnd, Self.traceData(utterances[i]))
             onTurnEnd?(utterances[i])
         }
     }
@@ -52,6 +57,9 @@ final class Transcript {
     func addManual(_ text: String, speaker: Speaker) -> Utterance {
         let u = Utterance(speaker: speaker, text: text, start: Date(), end: Date())
         utterances.append(u)
+        var data = Self.traceData(u)
+        data["manual"] = true
+        Trace.log(TraceType.sttTurnEnd, data)
         return u
     }
 
@@ -78,4 +86,21 @@ final class Transcript {
     }
 
     func lastUtterance(of speaker: Speaker) -> Utterance? { utterances.last { $0.speaker == speaker } }
+
+    static func traceData(_ u: Utterance) -> [String: TraceValue] {
+        ["utterance": .id(u.id), "speaker": .string(u.speaker.traceName), "text": .string(u.text),
+         "start": .string(Tracer.timestamp.string(from: u.start)), "end": .string(Tracer.timestamp.string(from: u.end))]
+    }
+}
+
+extension Speaker {
+    /// Stable name used in traces ("me" / "interviewer").
+    var traceName: String { self == .me ? "me" : "interviewer" }
+    init?(traceName: String) {
+        switch traceName {
+        case "me": self = .me
+        case "interviewer": self = .interviewer
+        default: return nil
+        }
+    }
 }

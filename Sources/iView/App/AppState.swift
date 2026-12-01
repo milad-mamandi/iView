@@ -150,7 +150,7 @@ final class AppState {
         }
     }
 
-    var llm: LLMService { LLMService(settings: settings) }
+    var llm: any LLMClient { LLMService.client(settings: settings) }
 
     func registerHotkeys() {
         HotkeyManager.shared.register(settings.hotkeys) { [weak self] action in

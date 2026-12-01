@@ -1,7 +1,109 @@
 import Foundation
 
+/// Why a model call was made; recorded in traces so latency and cost can be broken down.
+enum LLMPurpose: String, Codable, CaseIterable, Sendable {
+    case instant, full, refine, verify, detect, report, qa, prep, mock, ask, judge, other
+}
+
+/// Anything that can stream text for a model role. `LLMService` talks to real providers;
+/// `FakeLLM` returns scripted text for tests and key-free end-to-end runs.
+/// Use `stream`/`complete`/`completeJSON` (from the extension), which trace every call.
+protocol LLMClient: Sendable {
+    func model(_ role: ModelRole) -> ModelRef
+    func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error>
+}
+
+extension LLMClient {
+    /// Streams a call and records it in the current session trace: prompts, timings, tokens, outcome.
+    func stream(_ role: ModelRole, _ request: LLMRequest, purpose: LLMPurpose = .other,
+                answerID: UUID? = nil) -> AsyncThrowingStream<String, Error> {
+        var request = request
+        let usage = LLMUsage()
+        request.usage = usage
+        let ref = model(role)
+        let callID = UUID().uuidString
+        let tracer = Trace.current
+        let started = Date()
+        if let tracer {
+            let convo = request.messages.map { "[\($0.role.rawValue)\($0.images.isEmpty ? "" : " +\($0.images.count) image(s)")]\n\($0.text)" }
+                .joined(separator: "\n\n")
+            tracer.log(TraceType.llmCall, answerID: answerID, [
+                "call": .string(callID), "purpose": .string(purpose.rawValue), "role": .string(role.rawValue),
+                "provider": .string(ref.provider.rawValue), "model": .string(ref.model),
+                "system": .string(tracer.blob(request.system)), "messages": .string(tracer.blob(convo)),
+                "images": .n(request.messages.reduce(0) { $0 + $1.images.count }),
+                "maxTokens": .n(request.maxTokens), "effort": .string(request.effort.rawValue),
+                "minimalLatency": .bool(request.minimalLatency),
+            ])
+        }
+        let inner = rawStream(role, request)
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                var first: Date?
+                var text = ""
+                func ms(_ d: Date?) -> TraceValue { .n(d.map { Int($0.timeIntervalSince(started) * 1000) }) }
+                func outcome() -> [String: TraceValue] {
+                    let u = usage.snapshot
+                    return ["call": .string(callID), "purpose": .string(purpose.rawValue), "model": .string(ref.model),
+                            "ttftMs": ms(first), "totalMs": ms(Date()), "chars": .n(text.count),
+                            "inputTokens": .n(u.inputTokens), "outputTokens": .n(u.outputTokens),
+                            "cacheReadTokens": .n(u.cacheReadTokens), "cacheWriteTokens": .n(u.cacheWriteTokens),
+                            "stopReason": .s(u.stopReason), "servedModel": .s(u.servedModel)]
+                }
+                do {
+                    for try await chunk in inner {
+                        if first == nil {
+                            first = Date()
+                            tracer?.log(TraceType.llmFirst, answerID: answerID, ["call": .string(callID), "ttftMs": ms(first)])
+                        }
+                        text += chunk
+                        continuation.yield(chunk)
+                    }
+                    if Task.isCancelled {
+                        tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
+                    } else {
+                        var data = outcome()
+                        if let tracer { data["response"] = .string(tracer.blob(text)) }
+                        tracer?.log(TraceType.llmDone, answerID: answerID, data)
+                    }
+                    continuation.finish()
+                } catch {
+                    if Task.isCancelled || error is CancellationError {
+                        tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
+                    } else {
+                        var data = outcome()
+                        data["error"] = .string(error.localizedDescription)
+                        tracer?.log(TraceType.llmError, answerID: answerID, data)
+                        Log.error(.llm, "\(purpose.rawValue) call to \(ref.provider.rawValue):\(ref.model) failed: \(error.localizedDescription)")
+                    }
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { reason in
+                if case .cancelled = reason { task.cancel() }
+            }
+        }
+    }
+
+    func complete(_ role: ModelRole, _ request: LLMRequest, purpose: LLMPurpose = .other, answerID: UUID? = nil) async throws -> String {
+        var out = ""
+        for try await chunk in stream(role, request, purpose: purpose, answerID: answerID) { out += chunk }
+        return out
+    }
+
+    /// Asks for JSON and decodes it, tolerating code fences or prose around the object.
+    func completeJSON<T: Decodable>(_ role: ModelRole, _ request: LLMRequest, as type: T.Type,
+                                    purpose: LLMPurpose = .other, answerID: UUID? = nil) async throws -> T {
+        let text = try await complete(role, request, purpose: purpose, answerID: answerID)
+        guard let json = JSONExtract.firstObject(in: text), let data = json.data(using: .utf8) else {
+            throw LLMError.badResponse(text)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
 /// Resolves a model role (fast / main / vision) to a concrete provider using current settings and keys.
-struct LLMService {
+struct LLMService: LLMClient {
     var settings: AppSettings
 
     static func provider(for id: ProviderID, settings: AppSettings) throws -> LLMProvider {
@@ -25,7 +127,7 @@ struct LLMService {
         settings.models[role] ?? AppSettings().models[role]!
     }
 
-    func stream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error> {
+    func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error> {
         let ref = model(role)
         do {
             let p = try Self.provider(for: ref.provider, settings: settings)
@@ -35,19 +137,54 @@ struct LLMService {
         }
     }
 
-    func complete(_ role: ModelRole, _ request: LLMRequest) async throws -> String {
-        var out = ""
-        for try await chunk in stream(role, request) { out += chunk }
-        return out
+    /// The client the app should use: real providers, or `FakeLLM` when `IVIEW_FAKE_LLM=1`.
+    static func client(settings: AppSettings) -> any LLMClient {
+        ProcessInfo.processInfo.environment["IVIEW_FAKE_LLM"] == "1" ? FakeLLM(settings: settings) : LLMService(settings: settings)
+    }
+}
+
+/// Scripted, key-free model for tests and end-to-end runs (`IVIEW_FAKE_LLM=1`).
+/// Classification prompts get a JSON verdict; everything else gets a short canned answer.
+struct FakeLLM: LLMClient {
+    var settings = AppSettings()
+    var delay: Duration = .milliseconds(15)
+    var responder: @Sendable (ModelRole, LLMRequest) -> String = { FakeLLM.defaultResponse($0, $1) }
+
+    func model(_ role: ModelRole) -> ModelRef { ModelRef(provider: .anthropic, model: "fake-\(role.rawValue)") }
+
+    func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error> {
+        let text = responder(role, request)
+        let usage = request.usage
+        let delay = delay
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                usage.set { $0.inputTokens = (request.system.count + request.messages.reduce(0) { $0 + $1.text.count }) / 4 }
+                var words = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+                for i in words.indices.dropLast() { words[i] += " " }
+                for w in words {
+                    try? await Task.sleep(for: delay)
+                    if Task.isCancelled { break }
+                    continuation.yield(w)
+                }
+                usage.set { $0.outputTokens = text.count / 4; $0.stopReason = "end_turn"; $0.servedModel = "fake" }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 
-    /// Asks for JSON and decodes it, tolerating code fences or prose around the object.
-    func completeJSON<T: Decodable>(_ role: ModelRole, _ request: LLMRequest, as type: T.Type) async throws -> T {
-        let text = try await complete(role, request)
-        guard let json = JSONExtract.firstObject(in: text), let data = json.data(using: .utf8) else {
-            throw LLMError.badResponse(text)
+    @Sendable static func defaultResponse(_ role: ModelRole, _ request: LLMRequest) -> String {
+        let prompt = request.messages.last?.text ?? ""
+        if request.system.contains("Reply with ONLY a JSON object: {\"needsAnswer\"") {
+            let last = prompt.components(separatedBy: "\n").last { $0.hasPrefix("INTERVIEWER") } ?? ""
+            let q = last.components(separatedBy: ": ").dropFirst().joined(separator: ": ")
+            let needs = QuestionDetector.heuristicScore(q) >= 0.5 || prompt.contains("pressed 'answer now'")
+            let escaped = q.replacingOccurrences(of: "\"", with: "'")
+            return #"{"needsAnswer": \#(needs), "question": "\#(escaped)", "mode": "behavioral", "isFollowUp": false}"#
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        if prompt.contains("Reply with exactly \"OK\"") { return "OK" }
+        if prompt.contains("INSTANT MODE") { return "Great question. At my last role I led this.\n- Context\n- Action\n- Result" }
+        return "At my last company I ⟦led a team of five⟧ to rebuild the payments service. We cut latency by ⟦40%⟧ and I'd do it the same way again."
     }
 }
 
