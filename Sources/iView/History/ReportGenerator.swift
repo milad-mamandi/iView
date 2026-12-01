@@ -7,6 +7,11 @@ struct ReportGenerator {
     Judge what the candidate (Me) actually said, not the copilot's suggestions. Be concrete and actionable; no generic advice.
     """
 
+    static let askSystem = """
+    You answer questions about the user's past job interviews using only the session records provided. \
+    Quote what was said when useful, cite which session, and say so when the records don't contain the answer.
+    """
+
     var llm: any LLMClient
     var profile: Profile?
     var language: String
@@ -57,10 +62,7 @@ struct ReportGenerator {
             if context.count + block.count > 150_000 { break }
             context += block
         }
-        let request = LLMRequest(system: """
-        You answer questions about the user's past job interviews using only the session records provided. \
-        Quote what was said when useful, cite which session, and say so when the records don't contain the answer.
-        """, messages: [.user("## SESSIONS\n\(context)\n## QUESTION\n\(question)")], maxTokens: 4_000, effort: .low)
+        let request = LLMRequest(system: askSystem, messages: [.user("## SESSIONS\n\(context)\n## QUESTION\n\(question)")], maxTokens: 4_000, effort: .low)
         return try await llm.complete(.main, request, purpose: .ask)
     }
 }

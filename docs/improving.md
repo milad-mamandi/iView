@@ -38,7 +38,7 @@ Automatic flags come from `SignalDetector`. Each has a stable `signal` name:
 | `supersededQuickly` | An auto answer replaced within 5 s |
 | `slowDetection`, `slowInstant`, `slowAnswer` | Over 2.5 s, 2 s and 4 s (10 s for heavy modes) |
 | `refined`, `verifierContradiction`, `scriptUnused` | Answer quality |
-| `sttLost`, `sttFallback`, `systemAudioFailed`, `silentChannel` | Audio or transcription |
+| `sttLost`, `sttFallback`, `systemAudioFailed`, `deadChannel`, `silentChannel` | Audio or transcription |
 
 ## 3. Diagnose
 
@@ -52,8 +52,7 @@ Prompts live in the source. `get_prompt` (MCP) or `PromptRegistry.sourceFile` te
 
 | Name | File |
 |---|---|
-| `copilot.preamble`, `copilot.verify` | `Sources/iView/Copilot/AnswerPrompt.swift` |
-| `copilot.instant` | `Sources/iView/Copilot/Copilot.swift` |
+| `copilot.preamble`, `copilot.instant`, `copilot.refine`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Sources/iView/Copilot/AnswerPrompt.swift` |
 | `detector.system` | `Sources/iView/Copilot/QuestionDetector.swift` |
 | `mode.<name>` | `Sources/iView/Copilot/InterviewMode.swift` |
 | `creativity.<level>` | `Sources/iView/App/Settings.swift` / `PromptLibrary.swift` |

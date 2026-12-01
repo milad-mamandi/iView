@@ -19,6 +19,31 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var screenshotCount = 0
 
     var isActive: Bool { status == .thinking || status == .streaming }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount
+    }
+}
+
+extension CopilotAnswer {
+    /// Tolerant: answers saved in sessions by older versions keep loading.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        kind = (try? c.decode(Kind.self, forKey: .kind)) ?? .answer
+        question = (try? c.decode(String.self, forKey: .question)) ?? ""
+        mode = (try? c.decode(InterviewMode.self, forKey: .mode)) ?? .general
+        createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? .distantPast
+        instant = (try? c.decode(String.self, forKey: .instant)) ?? ""
+        full = (try? c.decode(String.self, forKey: .full)) ?? ""
+        // A saved answer is never still streaming.
+        let saved = (try? c.decode(Status.self, forKey: .status)) ?? .done
+        status = saved == .thinking || saved == .streaming ? .done : saved
+        error = try? c.decode(String.self, forKey: .error)
+        verification = try? c.decode(String.self, forKey: .verification)
+        refinements = (try? c.decode([String].self, forKey: .refinements)) ?? []
+        screenshotCount = (try? c.decode(Int.self, forKey: .screenshotCount)) ?? 0
+    }
 }
 
 /// The live answer engine: detection → routing → two-stage streaming → ledger & tracking.
@@ -34,7 +59,12 @@ final class Copilot {
     private(set) var ledger: [LedgerFact] = []
     private(set) var covered: Set<Int> = []
     private(set) var nextPoint: Int?
-    var stageIndex = 0
+    private(set) var stageIndex = 0
+    /// A short status after auto-detect passed on a turn ("No question detected"), cleared after a few seconds.
+    private(set) var detectionNote: String?
+    @ObservationIgnored private var answerShownAt = Date()
+    @ObservationIgnored private var lastSpokeAt: Date?
+    @ObservationIgnored private var lastProgressAt = Date()
 
     @ObservationIgnored private var tasks: [UUID: [Task<Void, Never>]] = [:]
     @ObservationIgnored private var prompts: [UUID: (system: String, user: String, images: [LLMImage])] = [:]
@@ -121,10 +151,12 @@ final class Copilot {
                 guard !Task.isCancelled else { return }
                 guard r.needsAnswer, !r.question.isEmpty else {
                     result("noQuestion", r)
+                    if !force { note("No question detected") }
                     if force { app.show(.info, "No question detected. Type one below.") }
                     return
                 }
                 if !force, let last = answers.last, last.kind == .answer, Self.similar(last.question, r.question) {
+                    note("Same question as before")
                     return result("similarToLast", r)
                 }
                 let id = startAnswer(question: r.question, mode: modeLock ?? r.interviewMode, isFollowUp: r.isFollowUp ?? false,
@@ -180,6 +212,7 @@ final class Copilot {
         answers.append(answer)
         currentIndex = answers.count - 1
         stageIndex = 0
+        detectionNote = nil
         resetTracking()
 
         let settings = app.settings
@@ -191,9 +224,9 @@ final class Copilot {
         var started: [Task<Void, Never>] = []
         let wantsInstant = settings.twoStageAnswers && kind == .answer && mode != .smallTalk && mode != .assessment
         if wantsInstant {
-            started.append(stream(id: answer.id, role: .fast, into: \.instant, request: LLMRequest(
-                system: system, messages: [.user(user + "\n\n" + Self.instantInstruction)],
-                maxTokens: 300, effort: .low, minimalLatency: true), purpose: .instant, finishesAnswer: false))
+            started.append(stream(id: answer.id, role: .fast, into: \.instant,
+                                  request: AnswerPrompt.instantRequest(system: system, user: user),
+                                  purpose: .instant, finishesAnswer: false))
         }
         started.append(stream(id: answer.id, role: AnswerPrompt.role(for: mode, hasImages: !images.isEmpty), into: \.full,
                               request: AnswerPrompt.fullRequest(system: system, user: user, mode: mode, images: images),
@@ -215,33 +248,21 @@ final class Copilot {
         answers[i].status = .streaming
         answers[i].verification = nil
         resetTracking()
-        let req = LLMRequest(system: p.system, messages: [
-            .user(p.user, images: p.images),
-            .assistant(previous),
-            .user("Revise the answer: \(instruction). Return the complete revised answer only, same format and markers."),
-        ], maxTokens: 8_000, effort: .low)
+        let req = AnswerPrompt.refineRequest(system: p.system, user: p.user, images: p.images, previous: previous,
+                                             instruction: instruction)
         tasks[id] = [stream(id: id, role: p.images.isEmpty ? .main : .vision, into: \.full, request: req, purpose: .refine, finishesAnswer: true)]
     }
 
     func recap() {
         Trace.log(TraceType.uiAction, ["action": "recap"])
-        startAnswer(question: "Recap so far", mode: .general, isFollowUp: false, kind: .recap, extra: """
-        Instead of answering a question, give the candidate a quick recap of the interview so far:
-        **Covered**: topics and questions so far (one line each).
-        **Claims I've made**: specific facts, numbers and stories I've used (so I stay consistent).
-        **Signals**: what the interviewer seems to care about or probe, and any concerns.
-        **Next**: what I should emphasize or bring up next.
-        """)
+        startAnswer(question: "Recap so far", mode: .general, isFollowUp: false, kind: .recap, extra: AnswerPrompt.recapTask)
     }
 
     func predictFollowUps() {
         Trace.log(TraceType.uiAction, ["action": "followUps"])
         let last = answers.last { $0.kind == .answer }
         startAnswer(question: "Likely follow-ups" + (last.map { " to: \($0.question)" } ?? ""), mode: .general,
-                    isFollowUp: false, kind: .followUps, extra: """
-        Predict the 4 most likely follow-up questions the interviewer will ask next, given the conversation and my last answer.
-        For each: the question in bold, then a two-line answer I can give, consistent with the STORY LEDGER.
-        """)
+                    isFollowUp: false, kind: .followUps, extra: AnswerPrompt.followUpsTask)
     }
 
     func questionsToAsk() {
@@ -295,14 +316,7 @@ final class Copilot {
     }
 
     private func verify(_ a: CopilotAnswer) {
-        let request = LLMRequest(system: systemPrompt(app.settings), messages: [.user("""
-        \(PromptLibrary.ledgerBlock(ledger))
-
-        PROPOSED ANSWER:
-        \(a.full)
-
-        \(AnswerPrompt.verifyInstruction)
-        """)], maxTokens: 400, effort: .low, minimalLatency: true)
+        let request = answerPrompt(app.settings).verifyRequest(answer: a.full)
         let llm = app.llm
         let id = a.id
         Task {
@@ -347,13 +361,6 @@ final class Copilot {
 
     // MARK: Prompts
 
-    nonisolated static let instantInstruction = """
-    INSTANT MODE: the candidate needs something to say within one second. Output exactly:
-    Line 1: the first sentence to say aloud right now: natural, confident, on-topic (it may buy a moment, e.g. "Great question. At Acme I…").
-    Then three bullets of at most eight words each: the key points to hit, in order.
-    No headers, no preamble, no markers.
-    """
-
     /// The live context for answer prompts (see `AnswerPrompt`, shared with replay).
     func answerPrompt(_ s: AppSettings) -> AnswerPrompt {
         AnswerPrompt(profile: app.activeProfile, settings: s, ledger: ledger, conversation: app.transcript.formatted(maxChars: 5000),
@@ -381,7 +388,7 @@ final class Copilot {
         if let a = current, a.mode == .systemDesign {
             let count = ScriptParser.stages(a.full).count
             let next = stageIndex + delta
-            if count > 1, next >= 0, next < count { stageIndex = next; return }
+            if count > 1, next >= 0, next < count { setStage(next); return }
         }
         let j = min(max(0, i + delta), answers.count - 1)
         guard j != i else { return }
@@ -391,11 +398,42 @@ final class Copilot {
         resetTracking()
     }
 
+    /// Shows a system-design stage; teleprompter tracking follows the stage on screen.
+    func setStage(_ index: Int) {
+        guard index != stageIndex else { return }
+        logTeleprompter()
+        stageIndex = index
+        resetTracking()
+        retrack()
+    }
+
     /// Words the candidate has said (finals) or is saying (interim).
     func heard(_ text: String, interim: Bool) {
-        guard current != nil, !interim else { return }
+        guard current != nil else { return }
+        lastSpokeAt = Date()
+        guard !interim else { return }
         if tracker == nil { retrack() }
-        if tracker?.hear(text) == true { publishTracking() }
+        if tracker?.hear(text) == true {
+            lastProgressAt = Date()
+            publishTracking()
+        }
+    }
+
+    /// The point to say next when the candidate has stalled: they spoke during this answer, then
+    /// paused, and covered nothing new for a few seconds.
+    func sayNext(at now: Date) -> String? {
+        guard let next = nextPoint, let spoke = lastSpokeAt, spoke > answerShownAt,
+              now.timeIntervalSince(spoke) >= 1.5, now.timeIntervalSince(lastProgressAt) >= 4,
+              let point = trackedPoints.first(where: { $0.id == next }) else { return nil }
+        return MarkedText.plain(point.text)
+    }
+
+    private func note(_ text: String) {
+        detectionNote = text
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if detectionNote == text { detectionNote = nil }
+        }
     }
 
     /// Records how much of the current script the candidate covered, before moving off it.
@@ -405,6 +443,8 @@ final class Copilot {
     }
 
     private func resetTracking() {
+        answerShownAt = Date()
+        lastProgressAt = Date()
         tracker = nil
         trackedPoints = []
         covered = []
@@ -414,12 +454,19 @@ final class Copilot {
     /// Re-parses the current script while it streams, keeping coverage already earned.
     private func retrack() {
         guard let a = current else { return }
-        let points = ScriptParser.points(a.full)
+        let points = ScriptParser.points(trackedText(a))
         guard points != trackedPoints || tracker == nil else { return }
         trackedPoints = points
         // Point ids are positional and the script only grows while streaming, so coverage carries over.
         tracker = TeleprompterTracker(points: points, carrying: tracker)
         publishTracking()
+    }
+
+    /// The text being followed: the visible stage for staged system-design answers, else the whole script.
+    private func trackedText(_ a: CopilotAnswer) -> String {
+        guard a.mode == .systemDesign else { return a.full }
+        let stages = ScriptParser.stages(a.full)
+        return stages.count > 1 ? stages[min(stageIndex, stages.count - 1)].body : a.full
     }
 
     private func publishTracking() {
@@ -431,9 +478,7 @@ final class Copilot {
     // MARK: Helpers
 
     nonisolated static func similar(_ a: String, _ b: String) -> Bool {
-        let x = Set(Retriever.tokens(a)), y = Set(Retriever.tokens(b))
-        guard !x.isEmpty, !y.isEmpty else { return a == b }
-        return Double(x.intersection(y).count) / Double(x.union(y).count) >= 0.7
+        Retriever.overlap(a, b) >= 0.7
     }
 
     nonisolated static func sentence(containing fragment: String, in text: String) -> String? {

@@ -100,6 +100,7 @@ final class LiveTranscriber {
         Log.info(.stt, "Transcription started with \(engineName)")
         lastLoud = [.me: Date(), .interviewer: Date()]
         silentSince = [:]
+        heardAny = []
 
         levelTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.publishLevels() }
@@ -124,6 +125,31 @@ final class LiveTranscriber {
         micOK = false
         systemAudioOK = false
         levels = [.me: 0, .interviewer: 0]
+    }
+
+    /// Restarts both speech engines in a new language, mid-session (the toolbar's language menu).
+    func changeLanguage(to settings: AppSettings) async {
+        guard running, audioEnabled, settings.language != self.settings.language, !switchingToLocal else {
+            self.settings = settings
+            return
+        }
+        let keepDeepgram = engineName == "Deepgram"
+        self.settings = settings
+        switchingToLocal = true // blocks fallback handling while engines restart
+        defer { switchingToLocal = false }
+        for slot in slots.values {
+            let old = slot.engine
+            slot.engine = nil
+            await old?.stop()
+        }
+        do {
+            try await startEngines(useDeepgram: keepDeepgram)
+            Trace.log(TraceType.sttEngine, ["state": "languageChanged", "engine": .string(engineName), "language": .string(settings.language)])
+            Log.info(.stt, "Transcription language changed to \(settings.language)")
+        } catch {
+            Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
+            onNotice?(.error, "Couldn't switch transcription language: \(error.localizedDescription)")
+        }
     }
 
     private var wantsDeepgram: Bool {
@@ -219,9 +245,11 @@ final class LiveTranscriber {
     // MARK: Silence watch (a dead audio channel is the most common cause of a missed question)
 
     static let silenceThreshold: Float = 0.01
-    static let silenceReportAfter: TimeInterval = 60
+    static let silenceReportAfter: TimeInterval = 45
     @ObservationIgnored private var lastLoud: [Speaker: Date] = [:]
     @ObservationIgnored private var silentSince: [Speaker: Date] = [:]
+    /// Channels that have carried sound at least once this session.
+    @ObservationIgnored private var heardAny: Set<Speaker> = []
 
     private func trackSilence(_ speaker: Speaker, loud: Bool, now: Date) {
         if loud {
@@ -230,11 +258,13 @@ final class LiveTranscriber {
                                                   "seconds": .n(Int(now.timeIntervalSince(since)))])
             }
             lastLoud[speaker] = now
+            heardAny.insert(speaker)
         } else if silentSince[speaker] == nil, let last = lastLoud[speaker],
                   now.timeIntervalSince(last) >= Self.silenceReportAfter {
             silentSince[speaker] = last
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "silent",
-                                              "since": .string(Tracer.timestamp.string(from: last))])
+                                              "since": .string(Tracer.timestamp.string(from: last)),
+                                              "neverHeard": .bool(!heardAny.contains(speaker))])
             Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(Self.silenceReportAfter)) s")
         }
     }

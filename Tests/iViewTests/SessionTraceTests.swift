@@ -217,7 +217,7 @@ extension DataFolderTests {
         #expect(SessionRecovery.run(sessions: store) == 0)
     }
 
-    @Test func dropsEmptyInterruptedSessionsAndSkipsTheCurrentOne() {
+    @Test func keepsEmptyInterruptedSessionsAndSkipsTheCurrentOne() {
         useFreshDataDir()
         let store = SessionStore()
         let empty = Tracer(sessionID: UUID())
@@ -227,10 +227,10 @@ extension DataFolderTests {
         current.log(TraceType.sessionStart)
         current.log(TraceType.sttTurnEnd, ["utterance": .id(UUID()), "speaker": "me", "text": "hi there"])
         current.close()
-        #expect(SessionRecovery.run(sessions: store, skipping: current.sessionID) == 0)
-        #expect(store.sessions.isEmpty)
-        #expect(!Tracer.exists(empty.sessionID))
-        #expect(Tracer.exists(current.sessionID))
+        #expect(SessionRecovery.run(sessions: store, skipping: current.sessionID) == 1)
+        #expect(store.sessions.map(\.id) == [empty.sessionID])
+        #expect(store.session(empty.sessionID)?.endReason == .interrupted)
+        #expect(Tracer.exists(current.sessionID) && store.session(current.sessionID) == nil)
     }
 }
 
@@ -305,5 +305,20 @@ struct DebriefModelTests {
         #expect(m.filtered(.problems).count == 3)
         #expect(m.offset(b.at(75)) == "01:15")
         #expect(record.markdown().contains("## Flags"))
+    }
+}
+
+struct DeadChannelTests {
+    @Test func channelThatNeverHadSoundIsFlagged() {
+        var b = TraceBuilder()
+        b.add(TraceType.audioSilent, at: 47, ["speaker": "interviewer", "state": "silent", "neverHeard": true,
+                                              "since": .string(Tracer.timestamp.string(from: b.at(2)))])
+        b.utterance(.me, "Hello, can you hear me?", from: 5, to: 8)
+        #expect(b.signals() == ["deadChannel"])
+        // A channel that went quiet after working needs minutes of silence and turns from the other side.
+        var quiet = TraceBuilder()
+        quiet.add(TraceType.audioSilent, at: 60, ["speaker": "interviewer", "state": "silent", "neverHeard": false,
+                                                  "since": .string(Tracer.timestamp.string(from: quiet.at(15)))])
+        #expect(quiet.signals().isEmpty)
     }
 }

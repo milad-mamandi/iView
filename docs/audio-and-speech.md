@@ -59,7 +59,19 @@ Typed questions and mock-interviewer questions are added with `addManual`; they 
 
 Every buffer's RMS level feeds the meters in the overlay's transcript strip, which update about every 120 ms.
 
-The same loop watches for dead channels. If a channel stays below the silence threshold for 60 s, iView traces `audio.silent state=silent` and logs a warning. When sound returns it traces `state=resumed` with the duration. After the session, `SignalDetector` flags `silentChannel` when a channel was silent for 2 minutes or more while the other side took at least 3 turns. That is usually a broken tap or the wrong output device.
+The same loop watches for dead channels:
+
+- If a channel stays below the silence threshold for 45 s, iView traces `audio.silent state=silent` (with `neverHeard: true` if the channel hasn't carried any sound yet this session) and logs a warning.
+- When sound returns it traces `state=resumed` with the duration.
+- After the session, `SignalDetector` flags:
+  - `deadChannel` when a channel never carried any sound;
+  - `silentChannel` when a working channel went silent for 2 minutes or more while the other side took at least 3 turns.
+
+  Long silences on one side are normal (a long answer), so mid-session silence needs that evidence before it's flagged. Either flag usually means a broken tap or the wrong input or output device.
+
+## Changing language mid-call
+
+Picking another language in the overlay toolbar during a session calls `LiveTranscriber.changeLanguage(to:)`. It stops both engines and starts them again in the new language, keeping Deepgram if it was in use. The change is traced as `stt.engine state=languageChanged`. Answers switch language straight away, because the language rule is part of every prompt.
 
 ## Recording (optional)
 

@@ -63,6 +63,14 @@ struct Retriever {
                                             "what", "how", "why", "when", "can", "about", "tell", "would", "could", "from", "they",
                                             "their", "there", "been", "into", "also", "our", "will", "did", "does", "any", "some"]
 
+    /// Jaccard overlap of the content words of two texts (1 = same words). Two texts without
+    /// content words count as identical only if they're equal.
+    static func overlap(_ a: String, _ b: String) -> Double {
+        let x = Set(tokens(a)), y = Set(tokens(b))
+        guard !x.isEmpty, !y.isEmpty else { return a == b ? 1 : 0 }
+        return Double(x.intersection(y).count) / Double(x.union(y).count)
+    }
+
     static func tokens(_ text: String) -> [String] {
         text.lowercased()
             .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == "#") })

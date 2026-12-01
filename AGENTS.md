@@ -46,7 +46,7 @@ swift build                    # debug build
 
 | Path | What |
 |---|---|
-| `Sources/iView/App/` | `main.swift` (mode switch), `AppState` (root `@MainActor @Observable` state, session lifecycle, flags), `AppSettings`, hotkeys, `Log`, `Local` |
+| `Sources/iView/App/` | `main.swift` (mode switch), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth, Phone Mode, screen), `AppSettings`, hotkeys, `Log`, `Local` |
 | `Audio/`, `STT/` | Mic and system-audio capture, Deepgram and Apple engines, `LiveTranscriber`, `Transcript` |
 | `LLM/` | Providers (raw HTTP + SSE), `LLMClient` (traced `stream` / `complete` / `completeJSON`), `LLMService`, `FakeLLM` |
 | `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `InterviewMode` (15 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), teleprompter |
@@ -66,11 +66,11 @@ Architecture and data flow: [docs/architecture.md](docs/architecture.md).
 ## Rules that keep things working
 
 - **Model calls** always go through `LLMClient.stream` / `complete` / `completeJSON` with a `purpose:` (and `answerID:` when relevant), so they're traced. Never call a provider's `rawStream` or HTTP directly. Code asks for a role (`fast`, `main`, `vision`), never a model name.
-- **Prompts** live in source as `static` text. Register every prompt that affects output in `PromptRegistry.entries` and `PromptRegistry.sourceFile`. Changing a prompt changes `PromptRegistry.version`, which Insights uses to compare builds.
-- **Live and replay share prompt building.** Change answer prompts in `AnswerPrompt`, not inline in `Copilot`, so `Replayer` and `EvalRunner` test exactly what runs live.
+- **Prompts** live in source as `static` text. Register every prompt that affects output as an `Entry(name:text:file:)` in `PromptRegistry.entries`. Changing a prompt changes `PromptRegistry.version`, which Insights uses to compare builds.
+- **Live and replay share prompt building.** Every copilot request (answer, instant line, refine, recap, follow-ups, verify) is built in `AnswerPrompt`, never inline in `Copilot`, so `Replayer` and `EvalRunner` test exactly what runs live.
 - **Tracing.** Log copilot-relevant behavior with `Trace.log(TraceType.x, …)`, put large text through `Trace.blob`, and add new types to `TraceType` and [docs/tracing.md](docs/tracing.md).
 - **Logging.** Use `Log.info` / `warning` / `error(.category, …)`. **Never** log transcript, prompt or response text or API keys; that content belongs only in the local trace. No `NSLog`; `print` only in the CLI.
-- **Persistence.** Every persisted type (`AppSettings`, `Profile`, `SessionRecord`, `EvalCase`…) decodes tolerantly: a custom `init(from:)` with `try?` and defaults. New fields must not break old files. Add a decoding test.
+- **Persistence.** Every persisted type, nested ones included (`AppSettings`, `AnswerSettings`, `Profile`, `SessionRecord`, `CopilotAnswer`, `Utterance`, `EvalCase`…), decodes tolerantly: `CodingKeys` in the type, `init(from:)` in an extension with `try?` and defaults, `Lossy<T>` for entry-by-entry collections. New fields must not break old files. Add a decoding test (see `CompatibilityTests`).
 - **Concurrency.** UI, `AppState`, `Copilot`, `Transcript` and the stores are `@MainActor`. Code used by the CLI, the replayer, MCP replay or audio threads must stay nonisolated. Audio callbacks reach engines only through lock-protected slots.
 - **Privacy.** API keys go only in the Keychain. Screenshots are never written to disk, and audio only when `recordAudio` is on. Nothing is sent anywhere except the user's chosen providers.
 - **Stealth.** Every window keeps `sharingType = .none` (except under `IVIEW_DEBUG_VISIBLE=1`).

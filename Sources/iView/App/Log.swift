@@ -23,7 +23,7 @@ enum Log {
 
     private static let fileQueue = DispatchQueue(label: "app.iview.logfile")
     /// Off under unit tests (so they never touch the real data folder) and with `IVIEW_LOG_FILE=0`.
-    nonisolated(unsafe) static var mirrorFiles: Bool = {
+    static let mirrorFiles: Bool = {
         let p = ProcessInfo.processInfo
         let underTests = p.processName.contains("PackageTests") || p.processName == "xctest"
             || p.environment["XCTestConfigurationFilePath"] != nil

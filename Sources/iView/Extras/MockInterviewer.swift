@@ -93,18 +93,10 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         generating = true
         defer { generating = false }
         let p = app.activeProfile
-        let system = """
-        You are a realistic, professional interviewer conducting a \(config.stage.label) interview\(p.map { " for a \($0.targetRole.isEmpty ? "role" : $0.targetRole) position\($0.company.isEmpty ? "" : " at \($0.company)")" } ?? ""). \
-        Ask exactly one question per turn, in natural spoken language, as you would say it on a video call. \
-        Mix question types appropriate to the stage and the job description; probe with a follow-up when the candidate's last answer was vague, \
-        missing a result, or made a claim worth testing, otherwise move to a new topic. For coding or system design stages, state the problem clearly with any constraints. \
-        Output only the words you say, no labels.
-
-        \(p?.brief(maxResumeChars: 8_000, maxJDChars: 6_000) ?? "")
-        """
+        let system = Self.systemPrompt(stage: config.stage, profile: p)
         let convo = app.transcript.formatted(maxChars: 8_000, includeInterim: false)
         let user = asked == 0
-            ? "Open the interview with a one-sentence friendly greeting and your first question."
+            ? Self.openingRequest
             : "Conversation so far:\n\(convo)\n\nThis is question \(asked + 1) of \(config.questionCount). Ask your next question."
         do {
             let q = try await app.llm.complete(.main, LLMRequest(system: system, messages: [.user(user)], maxTokens: 600, effort: .low), purpose: .mock)
@@ -118,6 +110,24 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         } catch {
             app.show(.error, "Mock interviewer failed: \(error.localizedDescription)")
         }
+    }
+
+    nonisolated static let interviewerInstructions = """
+    Ask exactly one question per turn, in natural spoken language, as you would say it on a video call. \
+    Mix question types appropriate to the stage and the job description; probe with a follow-up when the candidate's last answer was vague, \
+    missing a result, or made a claim worth testing, otherwise move to a new topic. For coding or system design stages, state the problem clearly with any constraints. \
+    Output only the words you say, no labels.
+    """
+
+    nonisolated static let openingRequest = "Open the interview with a one-sentence friendly greeting and your first question."
+
+    nonisolated static func systemPrompt(stage: InterviewStage, profile p: Profile?) -> String {
+        let role = p.map { " for a \($0.targetRole.isEmpty ? "role" : $0.targetRole) position\($0.company.isEmpty ? "" : " at \($0.company)")" } ?? ""
+        return """
+        You are a realistic, professional interviewer conducting a \(stage.label) interview\(role). \(interviewerInstructions)
+
+        \(p?.brief(maxResumeChars: 8_000, maxJDChars: 6_000) ?? "")
+        """
     }
 
     private func say(_ text: String) {

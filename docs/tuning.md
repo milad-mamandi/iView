@@ -8,11 +8,12 @@ This page is the developer reference for the tools that improve the copilot from
 
 | Name | Defined in |
 |---|---|
-| `copilot.preamble`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
-| `copilot.instant` | `Copilot/Copilot.swift` (`instantInstruction`) |
+| `copilot.preamble`, `copilot.instant`, `copilot.refine`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
 | `copilot.markers` | `Copilot/PromptLibrary.swift` (`markerRules`) |
 | `detector.system` | `Copilot/QuestionDetector.swift` (`systemPrompt`) |
-| `report.system` | `History/ReportGenerator.swift` (`systemIntro`) |
+| `prep.system`, `prep.output` | `Context/PrepGenerator.swift` (`coachIntro`, `outputSpec`) |
+| `mock.interviewer`, `mock.opening` | `Extras/MockInterviewer.swift` (`interviewerInstructions`, `openingRequest`) |
+| `report.system`, `report.ask` | `History/ReportGenerator.swift` (`systemIntro`, `askSystem`) |
 | `qa.system` | `History/CopilotQA.swift` (`system`) |
 | `judge.system` | `Tuning/AnswerJudge.swift` (`system`) |
 | `creativity.strict` / `.balanced` / `.bold` | `App/Settings.swift` (`Creativity.guidance`) + `PromptLibrary.creativityRules` |
@@ -21,7 +22,7 @@ This page is the developer reference for the tools that improve the copilot from
 - `PromptRegistry.fingerprints()` maps each name to a hash.
 - `PromptRegistry.version` is an 8-character hash over all of them. It changes whenever any prompt changes.
 - Each session records both (`session.start`) and stores `promptVersion` in the `SessionRecord`.
-- `PromptRegistry.sourceFile(name)` says where to edit a prompt.
+- Each `PromptRegistry.Entry` carries its name, text and source file; `PromptRegistry.sourceFile(name)` says where to edit a prompt.
 
 When you add a prompt that affects live answers, register it here. That way its changes show up in Insights and replays.
 
@@ -80,7 +81,7 @@ When you add a prompt that affects live answers, register it here. That way its 
   With `flaggedOnly`, only answers that have a flag or a 👎 rating are included.
 - `replayAnswers` generates a new answer, then `AnswerJudge.compare` judges old against new. The order is randomized and the swap undone afterwards. The judge uses "what I needed instead" when it was given.
 
-`Replayer.Report` renders `markdown` and `json`, and `write(to:)` saves them to `evals/runs/<yyyyMMdd-HHmmss>-replay/`.
+`Replayer.Report` renders `markdown` and `json`, and `write(to:)` saves them to `evals/runs/<yyyyMMdd-HHmmss>-replay/` through `RunReport` (shared with evals; `Tuning/RunSupport.swift`, which also has `runBlocking` for calling async code from the CLI and synchronous MCP tools).
 
 ## Evals
 
@@ -97,7 +98,7 @@ Cases are created three ways:
 - `EvalStore.promoteLabels(sessions:)` / `--from-flags`, which turns every labeled moment into a case once;
 - editing the JSON by hand. Adding `mustInclude` / `mustAvoid` is useful.
 
-`EvalRunner.runCLI` runs the cases and compares against the previous `*-eval` run, printing the case IDs that now pass or now fail. It writes `evals/runs/<stamp>-eval/` and exits with code 3 if any case fails.
+`CLI.eval` runs the cases with `EvalRunner` and compares against the previous `*-eval` run, printing the case IDs that now pass or now fail. It writes `evals/runs/<stamp>-eval/` and exits with code 3 if any case fails.
 
 ## CLI reference
 

@@ -84,7 +84,20 @@ struct OverlayToolbar: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Interview language")
+            .help("Interview language (changes transcription and answers, also mid-call)")
+
+            Menu {
+                Button("Auto-detect") { state.copilot.modeLock = nil }
+                Divider()
+                ForEach(InterviewMode.allCases) { m in Button(m.label) { state.copilot.modeLock = m } }
+            } label: {
+                Text(state.copilot.modeLock?.label ?? "Auto mode").font(.system(size: 11, weight: .medium))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Lock the answer playbook to one interview type")
+
+            ModelMenu()
 
             Spacer(minLength: 4)
 
@@ -244,5 +257,41 @@ struct WrapLayout: Layout {
             rows[rows.count - 1] = row
         }
         return rows
+    }
+}
+
+/// The models in use; switch the main model without opening Settings.
+struct ModelMenu: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let main = state.settings.models[.main] ?? AppSettings().models[.main]!
+        Menu {
+            ForEach(ModelRole.allCases) { role in
+                Text("\(role.rawValue.capitalized): \(state.settings.models[role]?.display ?? "–")")
+            }
+            if main.provider == .anthropic {
+                Divider()
+                Section("Main model") {
+                    ForEach(AnthropicProvider.defaultModels, id: \.self) { m in
+                        Button { state.settings.models[.main] = ModelRef(provider: .anthropic, model: m) } label: {
+                            if m == main.model { Label(m, systemImage: "checkmark") } else { Text(m) }
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("Model settings…") { state.windows?.showSettings() }
+        } label: {
+            Text(Self.short(main.model)).font(.system(size: 11, weight: .medium))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Models: fast for detection and the first line, main for scripts, vision for the screen")
+    }
+
+    /// "claude-sonnet-5-5" → "sonnet-5-5".
+    static func short(_ model: String) -> String {
+        model.hasPrefix("claude-") ? String(model.dropFirst(7)) : model
     }
 }

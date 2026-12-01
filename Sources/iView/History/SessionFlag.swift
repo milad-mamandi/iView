@@ -65,4 +65,15 @@ struct AnswerRating: Codable, Hashable {
     var good: Bool
     /// What you actually needed instead (used by replay to judge new answers).
     var wanted: String = ""
+
+    private enum CodingKeys: String, CodingKey { case answerID, good, wanted }
+}
+
+extension AnswerRating {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        answerID = try c.decode(UUID.self, forKey: .answerID) // a rating without its answer is meaningless
+        good = (try? c.decode(Bool.self, forKey: .good)) ?? false
+        wanted = (try? c.decode(String.self, forKey: .wanted)) ?? ""
+    }
 }

@@ -19,7 +19,7 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 
 | Folder | Responsibility | Key types |
 |---|---|---|
-| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState`, `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
+| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState` (core in `AppState.swift`, session lifecycle in `AppState+Session.swift`, stealth, Phone Mode and screen analysis in `AppState+Extras.swift`), `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
 | `Audio/` | Mic and system-audio capture, resampling, optional recording | `MicCapture`, `SystemAudioTap`, `AudioResampler`, `SessionAudioRecorder` |
 | `STT/` | Speech-to-text engines and the transcript | `STTEngine`, `DeepgramEngine`, `AppleSpeechEngine`, `LiveTranscriber`, `Transcript`, `Utterance` |
 | `LLM/` | Model providers and the traced client | `LLMProvider`, `AnthropicProvider`, `OpenAIProvider`, `GeminiProvider`, `LLMClient`, `LLMService`, `FakeLLM`, `LLMUsage` |
@@ -30,7 +30,7 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 | `Windows/` | Regular windows | Settings, Profiles, History, Debrief, Insights, Mock and Phone setup |
 | `History/` | Saved sessions, reports, flags, recovery, QA | `SessionRecord`, `SessionStore`, `SessionFlag`, `AnswerRating`, `ReportGenerator`, `SessionRecovery`, `DebriefModel`, `CopilotQA` |
 | `Trace/` | Per-session event journal | `Tracer`, `Trace`, `TraceEvent`, `TraceValue`, `TraceType`, `TraceTimeline`, `SignalDetector` |
-| `Tuning/` | Improving the copilot from recorded sessions | `Replayer`, `AnswerJudge`, `EvalCase`, `EvalStore`, `EvalRunner`, `Insights`, `CLI` |
+| `Tuning/` | Improving the copilot from recorded sessions | `Replayer`, `AnswerJudge`, `EvalCase`, `EvalStore`, `EvalRunner`, `Insights`, `CLI`, `RunReport` / `runBlocking` (`RunSupport.swift`) |
 | `Extras/` | Phone Mode and mock interviews | `PhoneServer`, `MockInterviewer` |
 | `MCP/` | MCP server and client setup | `MCPServer`, `MCPTools`, `MCPPrompts`, `ConnectorInstaller` |
 | `Storage/` | Files, Keychain, file watching | `Store`, `Keychain`, `DataWatcher` |
@@ -88,7 +88,7 @@ Hotkeys, overlay buttons and Phone Mode actions all funnel into `AppState.handle
 3. Saves the final record and closes the trace.
 4. Generates the coaching report for long enough sessions.
 
-An empty session (under 20 s with nothing captured) is discarded. On launch, `SessionRecovery` finishes any trace without a `session.stop`.
+Every session is kept, even an empty one. On launch, `SessionRecovery` finishes any trace without a `session.stop`.
 
 ## Concurrency
 

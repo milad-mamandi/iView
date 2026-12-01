@@ -39,7 +39,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 | ⇧⌘↩ | Start / stop session |
 | ⇧⌘A | Answer now |
 | ⇧⌘S | Analyze screen (coding problem, quiz, diagram) |
-| ⇧⌘D | Add screenshot to queue (up to 10) |
+| ⇧⌘D | Add screenshot to queue (at most 10 per analysis) |
 | ⇧⌘H | Hide / show overlay |
 | ⇧⌘X | Click-through |
 | ⇧⌘↑ / ⇧⌘↓ | Scroll answer |
@@ -166,3 +166,5 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p8-mcp-connector` | MCP server, live reload of external changes, Connectors settings |
 | `p9-session-tracing` | Session traces, crash recovery, flags (manual and automatic), optional audio, Debrief tab, logging |
 | `p10-tuning-loop` | Prompt registry and versions, Copilot QA, Insights, replay and eval CLI, test cases, MCP improvement tools |
+| `p11-docs` | Full documentation in `docs/`, AGENTS.md |
+| `p12-review-fixes` | Fixes from the two-axis code review: tolerant decoding, prompt registration, mid-call language switch, screenshot cap, dead-channel flag, say-next nudge, toolbar model and mode menus |

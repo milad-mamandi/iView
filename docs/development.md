@@ -76,7 +76,7 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 ## Conventions
 
 - **Branches and commits.** Each milestone gets its own branch (`p<N>-<topic>`) off `main`. Make several focused commits (one logical unit each, with a message explaining why), then merge into `main` with `--no-ff`. The repository is local only: never push. Make sure `scripts/test.sh` passes before merging. See the milestones table in the [README](../README.md#milestones).
-- **Persistence.** Persisted types decode tolerantly: write a custom `init(from:)` that falls back to defaults with `try?`, so older files keep loading. Never rename a stored key without a fallback.
+- **Persistence.** Persisted types decode tolerantly, nested ones included: declare `CodingKeys` in the type and write `init(from:)` in an extension (which keeps the memberwise initializer), falling back to defaults with `try?`, so older files keep loading. Use `Lossy<T>` to decode collections entry by entry. Never rename a stored key without a fallback.
 - **Main actor.** UI, `AppState` and the stores are `@MainActor`. Anything used by the CLI, the replayer or audio threads must stay nonisolated (`Replayer`, `QuestionDetector`, `AnswerPrompt`, `Transcript.format`, `Copilot.similar`).
 - **Model calls** go through `LLMClient.stream` / `complete` / `completeJSON` with a `purpose` (and `answerID` when there is one). Never call providers directly.
 - **Tracing.** New behavior that affects what the copilot does should be traced with a `TraceType` constant. Large text goes through `Trace.blob(...)`.
@@ -101,7 +101,7 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 
 **Add or change a prompt.**
 1. Keep the text in a `static let` (or a static computed property) near where it's used.
-2. Add it to `PromptRegistry.entries` and `PromptRegistry.sourceFile`.
+2. Add an `Entry(name:text:file:)` to `PromptRegistry.entries`. Build its requests in `AnswerPrompt` if it's part of live answering, so replay and evals use the same code.
 3. Check it with `scripts/replay.sh last --flagged` and `scripts/eval.sh`.
 
 The prompt version changes automatically, so Insights can compare before and after.

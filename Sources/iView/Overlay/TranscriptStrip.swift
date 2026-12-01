@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The last couple of lines from each speaker, with live interim text.
+/// The last two lines of the conversation (including live interim text), one line each.
 struct TranscriptStrip: View {
     @Environment(AppState.self) private var state
-    var maxLines = 3
+    var maxLines = 2
 
     var body: some View {
         let lines = recentLines
@@ -31,7 +31,7 @@ struct TranscriptStrip: View {
                     Text(line.text)
                         .font(.system(size: 11.5))
                         .foregroundStyle(line.interim ? OV.dim : OV.text.opacity(0.85))
-                        .lineLimit(2)
+                        .lineLimit(1)
                         .truncationMode(.head)
                 }
             }
