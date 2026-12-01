@@ -125,7 +125,7 @@ extension DataFolderTests {
         try await waitUntil { app.currentSessionID == nil }
     }
 
-    @Test func emptySessionsAreDiscarded() async throws {
+    @Test func emptySessionsAreStillSaved() async throws {
         useFreshDataDir()
         let app = AppState()
         app.llmOverride = FakeLLM(delay: .milliseconds(1))
@@ -135,8 +135,9 @@ extension DataFolderTests {
         let id = try #require(app.currentSessionID)
         app.stopSession()
         try await waitUntil { app.currentSessionID == nil }
-        #expect(app.sessions.session(id) == nil)
-        #expect(!Tracer.exists(id))
+        let r = try #require(app.sessions.session(id))
+        #expect(r.endReason == .completed && r.utterances.isEmpty)
+        #expect(TraceTimeline.load(id).stopped)
     }
 }
 }

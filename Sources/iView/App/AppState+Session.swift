@@ -64,7 +64,6 @@ extension AppState {
         recordedAudio = audioRecorder?.finish() ?? false
         audioRecorder = nil
         guard let id = currentSessionID, let tracer, var record = currentRecord(endReason: .completed) else { return }
-        let trivial = record.duration < 20 && record.utterances.isEmpty && record.answers.isEmpty && flags.isEmpty
         tracer.log(TraceType.sessionStop, ["reason": "completed", "utterances": .n(record.utterances.count),
                                            "answers": .n(record.answers.count), "flags": .n(flags.count)])
         tracer.flush()
@@ -75,11 +74,7 @@ extension AppState {
         currentSessionID = nil
         let wasMock = isMockSession
         isMockSession = false
-        if trivial {
-            sessions.delete(id)
-            show(.info, "Nothing was captured, so the session wasn't saved.")
-            return
-        }
+        // Every session is kept, even one that captured nothing: that is often the evidence of an audio problem.
         sessions.save(record)
         Log.info(.session, "Session \(id) saved: \(record.utterances.count) utterances, \(record.answers.count) answers, \(record.flags.count) flags")
         let interviewerTurns = record.utterances.filter { $0.speaker == .interviewer }.count

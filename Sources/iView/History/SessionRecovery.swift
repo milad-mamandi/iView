@@ -19,10 +19,6 @@ enum SessionRecovery {
             let t = Tracer(sessionID: id, start: tl.start ?? r.startedAt)
             t.log(TraceType.sessionStop, at: max(r.endedAt, tl.end ?? r.endedAt), ["reason": "interrupted", "recovered": true])
             t.close()
-            if r.utterances.isEmpty && r.answers.isEmpty && r.flags.isEmpty {
-                sessions.delete(id)
-                continue
-            }
             sessions.save(r)
             recovered += 1
             Log.warning(.session, "Recovered interrupted session \(id): \(r.utterances.count) utterances, \(r.answers.count) answers")

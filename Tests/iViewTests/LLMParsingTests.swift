@@ -99,8 +99,9 @@ import Foundation
 
 extension DataFolderTests {
 /// Uses the global current trace, so it runs with the other global-state suites.
-@Suite struct TracedStreamTests {
+@MainActor @Suite struct TracedStreamTests {
     @Test func tracedStreamRecordsTheCall() async throws {
+        useFreshDataDir()
         let tracer = tempTracer()
         Trace.current = tracer
         defer { Trace.current = nil }

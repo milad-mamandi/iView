@@ -217,7 +217,7 @@ extension DataFolderTests {
         #expect(SessionRecovery.run(sessions: store) == 0)
     }
 
-    @Test func dropsEmptyInterruptedSessionsAndSkipsTheCurrentOne() {
+    @Test func keepsEmptyInterruptedSessionsAndSkipsTheCurrentOne() {
         useFreshDataDir()
         let store = SessionStore()
         let empty = Tracer(sessionID: UUID())
@@ -227,10 +227,10 @@ extension DataFolderTests {
         current.log(TraceType.sessionStart)
         current.log(TraceType.sttTurnEnd, ["utterance": .id(UUID()), "speaker": "me", "text": "hi there"])
         current.close()
-        #expect(SessionRecovery.run(sessions: store, skipping: current.sessionID) == 0)
-        #expect(store.sessions.isEmpty)
-        #expect(!Tracer.exists(empty.sessionID))
-        #expect(Tracer.exists(current.sessionID))
+        #expect(SessionRecovery.run(sessions: store, skipping: current.sessionID) == 1)
+        #expect(store.sessions.map(\.id) == [empty.sessionID])
+        #expect(store.session(empty.sessionID)?.endReason == .interrupted)
+        #expect(Tracer.exists(current.sessionID) && store.session(current.sessionID) == nil)
     }
 }
 
