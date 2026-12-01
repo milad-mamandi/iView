@@ -102,7 +102,7 @@ struct AnswerSettings: Codable, Hashable {
 
 enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
     case startStop, answer, analyzeScreen, addScreenshot, toggleHidden, toggleClickThrough
-    case scrollUp, scrollDown, previous, next, recap, followUps
+    case scrollUp, scrollDown, previous, next, recap, followUps, flag
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -118,6 +118,7 @@ enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identi
         case .next: "Next answer / stage"
         case .recap: "Recap so far"
         case .followUps: "Predict follow-ups"
+        case .flag: "Flag this moment"
         }
     }
 }
@@ -174,7 +175,8 @@ struct AppSettings: Codable, Equatable {
     var autoAnswer: Bool = true
     var twoStageAnswers: Bool = true
     var verifyAnswers: Bool = false
-    var saveTranscripts: Bool = true
+    /// Keep each session's audio (me.m4a / interviewer.m4a) next to its trace. Off by default.
+    var recordAudio: Bool = false
     var echoCancellation: Bool = true
     var codingLanguage: String = "auto"
     var overlayOpacity: Double = 0.92
@@ -197,6 +199,7 @@ struct AppSettings: Codable, Equatable {
         .next: .cmdShift(kVK_RightArrow),
         .recap: .cmdShift(kVK_ANSI_R),
         .followUps: .cmdShift(kVK_ANSI_F),
+        .flag: .cmdShift(kVK_ANSI_B),
     ]
 
     init() {}
@@ -214,7 +217,7 @@ struct AppSettings: Codable, Equatable {
         autoAnswer = (try? c.decode(Bool.self, forKey: .autoAnswer)) ?? d.autoAnswer
         twoStageAnswers = (try? c.decode(Bool.self, forKey: .twoStageAnswers)) ?? d.twoStageAnswers
         verifyAnswers = (try? c.decode(Bool.self, forKey: .verifyAnswers)) ?? d.verifyAnswers
-        saveTranscripts = (try? c.decode(Bool.self, forKey: .saveTranscripts)) ?? d.saveTranscripts
+        recordAudio = (try? c.decode(Bool.self, forKey: .recordAudio)) ?? d.recordAudio
         echoCancellation = (try? c.decode(Bool.self, forKey: .echoCancellation)) ?? d.echoCancellation
         codingLanguage = (try? c.decode(String.self, forKey: .codingLanguage)) ?? d.codingLanguage
         overlayOpacity = (try? c.decode(Double.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
