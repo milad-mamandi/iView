@@ -1,0 +1,110 @@
+import Testing
+import Foundation
+@testable import iView
+
+@Suite struct QuestionHeuristicTests {
+    @Test(arguments: [
+        "Tell me about a time you disagreed with your manager.",
+        "So, how would you design a rate limiter",
+        "Great. Walk me through your current architecture.",
+        "What's the difference between a process and a thread?",
+        "Do you have any questions for us?",
+    ])
+    func questionsScoreHigh(_ text: String) {
+        #expect(QuestionDetector.heuristicScore(text) >= 0.5)
+    }
+
+    @Test(arguments: ["Okay.", "Mm-hmm", "Great", "That makes sense", "Thanks"])
+    func acknowledgementsScoreLow(_ text: String) {
+        #expect(QuestionDetector.heuristicScore(text) < 0.3)
+    }
+
+    @Test func trivial() {
+        #expect(QuestionDetector.isTrivial("Okay."))
+        #expect(QuestionDetector.isTrivial("Got it!"))
+        #expect(!QuestionDetector.isTrivial("Why Stripe?"))
+    }
+
+    @Test func classifierResultDecodes() throws {
+        let json = #"{"needsAnswer":true,"question":"Design a URL shortener","mode":"system_design","isFollowUp":false}"#
+        let r = try JSONDecoder().decode(QuestionDetector.Result.self, from: Data(json.utf8))
+        #expect(r.interviewMode == .systemDesign)
+        #expect(InterviewMode.from("Behavioral") == .behavioral)
+        #expect(InterviewMode.from("nonsense") == .general)
+    }
+}
+
+@Suite struct ScriptTests {
+    let script = """
+    ## 1 · Clarify
+    - I'd confirm read vs write ratio.
+    ## 2 · Estimates
+    - 100M URLs a month.
+    ```
+    client -> api
+    ```
+    """
+
+    @Test func pointsKeepCodeTogether() {
+        let pts = ScriptParser.points(script)
+        #expect(pts.map(\.kind) == [.header, .text, .header, .text, .code])
+        #expect(pts.last?.text.contains("client -> api") == true)
+    }
+
+    @Test func stagesSplitOnHeaders() {
+        let stages = ScriptParser.stages(script)
+        #expect(stages.count == 2)
+        #expect(stages[1].title == "2 · Estimates")
+        #expect(stages[1].body.contains("100M"))
+    }
+
+    @Test func teleprompterMarksSpokenPoints() {
+        let pts = ScriptParser.points("""
+        - At ⟪Acme⟫ I led the payments migration to Kafka.
+        - We ⟦cut checkout latency by forty percent⟧.
+        - The lesson was to measure before optimizing.
+        """)
+        var t = TeleprompterTracker(points: pts)
+        #expect(t.next(in: pts) == 0)
+        let changed = t.hear("yeah so at acme I led the payments migration over to kafka")
+        #expect(changed)
+        #expect(t.covered == [0])
+        #expect(t.next(in: pts) == 1)
+        _ = t.hear("and we cut checkout latency by about forty percent")
+        #expect(t.covered.contains(1))
+        let carried = TeleprompterTracker(points: pts, carrying: t)
+        #expect(carried.covered == t.covered)
+    }
+}
+
+@Suite struct RetrieverTests {
+    @Test func ranksRelevantChunkFirst() {
+        let r = Retriever(chunks: [
+            .init(source: "Resume", text: "Built Kafka streaming pipelines for payments at Acme"),
+            .init(source: "Resume", text: "Organized the office book club"),
+            .init(source: "Story", text: "Resolved a conflict with product over the roadmap"),
+        ])
+        #expect(r.search("Tell me about your experience with Kafka streaming").first?.text.contains("Kafka") == true)
+        #expect(r.search("conflict with a product manager").first?.source == "Story")
+        #expect(r.search("").isEmpty)
+    }
+
+    @Test func splitsLongText() {
+        let text = (0..<40).map { "Paragraph \($0) with some words about engineering." }.joined(separator: "\n")
+        let chunks = Retriever.split(text, source: "Doc", target: 300)
+        #expect(chunks.count > 3)
+        #expect(chunks.allSatisfy { $0.text.count < 400 })
+    }
+}
+
+@Suite struct CopilotHelperTests {
+    @Test func similarity() {
+        #expect(Copilot.similar("Tell me about yourself", "Can you tell me about yourself?"))
+        #expect(!Copilot.similar("Design a cache", "Why do you want to leave?"))
+    }
+
+    @Test func sentenceExtraction() {
+        let text = "I joined in 2020. We cut latency by 40% in a quarter. Then I moved teams."
+        #expect(Copilot.sentence(containing: "40%", in: text) == "We cut latency by 40% in a quarter.")
+    }
+}

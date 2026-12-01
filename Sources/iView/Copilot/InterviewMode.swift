@@ -1,0 +1,145 @@
+import Foundation
+
+/// What kind of question is being asked; each mode has its own answer playbook.
+enum InterviewMode: String, Codable, CaseIterable, Identifiable {
+    case smallTalk, screening, motivation, behavioral, resumeDeepDive, technical, coding, systemDesign
+    case sqlData, productCase, assessment, salary, culture, reverseQuestions, general
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .smallTalk: "Small talk"
+        case .screening: "Screening"
+        case .motivation: "Motivation"
+        case .behavioral: "Behavioral"
+        case .resumeDeepDive: "Resume deep-dive"
+        case .technical: "Technical"
+        case .coding: "Coding"
+        case .systemDesign: "System design"
+        case .sqlData: "SQL / data"
+        case .productCase: "Product / case"
+        case .assessment: "Quiz / assessment"
+        case .salary: "Compensation"
+        case .culture: "Culture fit"
+        case .reverseQuestions: "Your questions"
+        case .general: "General"
+        }
+    }
+
+    /// One-line definitions for the classifier.
+    var definition: String {
+        switch self {
+        case .smallTalk: "greetings, pleasantries, 'can you hear me', logistics of the call itself"
+        case .screening: "recruiter-style: tell me about yourself, current role, notice period, location, visa, availability, why looking"
+        case .motivation: "why this company/role, career goals, strengths/weaknesses, what you're looking for, management style"
+        case .behavioral: "tell me about a time…, conflict, failure, leadership, ambiguity, feedback, prioritization"
+        case .resumeDeepDive: "probing a specific project, employer or claim from the candidate's resume or earlier answers"
+        case .technical: "conceptual technical questions: how X works, compare A vs B, explain a concept, debugging approach"
+        case .coding: "a coding/algorithm problem to solve or code to write, review or debug"
+        case .systemDesign: "design a system/service/architecture end to end"
+        case .sqlData: "write a SQL query, data modeling, analytics, statistics or ML questions"
+        case .productCase: "product sense, case interviews, market sizing, metrics, estimation"
+        case .assessment: "multiple-choice or short-answer quiz questions"
+        case .salary: "compensation expectations, current salary, negotiation"
+        case .culture: "values, teamwork, how you work, culture add"
+        case .reverseQuestions: "the interviewer asks whether the candidate has questions for them"
+        case .general: "anything else needing an answer"
+        }
+    }
+
+    /// Mode playbook appended to the answer request.
+    func playbook(_ a: AnswerSettings, codingLanguage: String) -> String {
+        let lang = codingLanguage == "auto" ? "the language the interviewer or problem uses (default Python)" : codingLanguage
+        switch self {
+        case .smallTalk:
+            return "Small talk. Reply warmly and naturally in one or two short sentences. No bullets, no markers."
+        case .screening:
+            return """
+            Recruiter screen: crisp, positive, concise. For "tell me about yourself", give a 45–60s present→past→future pitch aimed at this JD. \
+            Answer logistics (notice period, location, visa, start date) directly from the profile. For "why are you looking", stay positive and forward-looking; never criticize an employer.
+            """
+        case .motivation:
+            return """
+            Motivation / hiring-manager question. Tie the answer to specifics of this company, product and team from the JD and company notes, \
+            and to concrete moments in the candidate's career. Weaknesses: a real but non-critical one, with what I'm actively doing about it.
+            """
+        case .behavioral:
+            return """
+            Behavioral question. \(a.useSTAR ? "Use STAR: one sentence of Situation, one of Task, most of the time on Actions (what *I* did, with specifics and reasoning), then a quantified Result and a one-line lesson. Label each part in bold (**Situation**, **Task**, **Action**, **Result**)." : "Tell a tight story: context, what I did and why, quantified outcome, lesson.") \
+            Pick the best-fitting story from the STORY BANK or LEDGER first; invent one only if none fits. For failure questions own the mistake and show what changed afterward.
+            """
+        case .resumeDeepDive:
+            return """
+            Deep-dive on something the candidate has claimed. Cover: context and goal, architecture or approach, my specific role and decisions, \
+            trade-offs considered, measurable results, and what I'd do differently. Stay strictly consistent with the resume and the STORY LEDGER; add depth, never contradict.
+            """
+        case .technical:
+            return """
+            Technical concept question. Start with a crisp one-sentence answer, then how it works under the hood, then a concrete example from my own work, \
+            then trade-offs and when not to use it. Use the precise terminology an expert interviewer listens for. Include a tiny code snippet only if it clearly helps.
+            """
+        case .coding:
+            return """
+            Live coding problem. Use these bold sections in order:
+            **Clarify**: two or three questions to ask before coding (input size, constraints, edge cases).
+            **Approach**: brute force in one line, then the optimal idea in plain words I can say aloud.
+            **Code**: clean, idiomatic \(lang) in one fenced code block with brief comments.
+            **Complexity**: time and space with a one-line justification.
+            **Edge cases & tests**: a few bullet cases, including a quick dry run on one example.
+            **Talk track**: three to six short lines to say while typing.
+            """
+        case .systemDesign:
+            return """
+            System design. Output exactly these stage headers, each followed by short first-person talk-track bullets:
+            ## 1 · Clarify
+            (functional and non-functional requirements to confirm; assumptions to state)
+            ## 2 · Estimates
+            (back-of-the-envelope users, QPS, storage and bandwidth, showing the math)
+            ## 3 · API & data model
+            (key endpoints and core entities or schema, with a datastore choice and why)
+            ## 4 · High-level design
+            (components and data flow, plus an ASCII box diagram in a code block)
+            ## 5 · Deep dives
+            (the two or three hardest parts: partitioning, caching, consistency, queues, hot keys)
+            ## 6 · Bottlenecks & trade-offs
+            (scaling limits, failure modes, monitoring, alternatives rejected)
+            ## 7 · Wrap-up
+            (a 30-second summary and what I'd improve with more time)
+            Weave in a relevant real or invented experience once (for example "at my last company we hit this with…").
+            """
+        case .sqlData:
+            return """
+            SQL / data question. Give the query in a fenced sql block, then explain the logic in two or three spoken lines, and mention edge cases \
+            (NULLs, duplicates, ties, time zones) and indexing or performance. For stats or ML questions, explain the approach, assumptions and how to validate it.
+            """
+        case .productCase:
+            return """
+            Product or case question. Structure aloud: clarify the goal → users and segments → pain points → solutions → prioritize by impact and effort \
+            → success metrics (north star plus guardrails) → risks. For estimation, state assumptions and show the math step by step.
+            """
+        case .assessment:
+            return "Quiz question. Put the correct answer first in bold, then one or two sentences of justification. If several are correct, list them all."
+        case .salary:
+            return """
+            Compensation. Express enthusiasm, then deflect until the full scope is known, then anchor at the top of the candidate's stated range \
+            based on market data and the role's level, framed as total compensation and flexible on structure. Never reveal current salary unless the profile says it's fine. Keep it short.
+            """
+        case .culture:
+            return "Culture / values question. Connect to the company's stated values (from the company notes or JD) with one specific example of how I work."
+        case .reverseQuestions:
+            return """
+            The interviewer asked whether I have questions. Give three or four sharp, specific questions tailored to this interviewer's likely role, \
+            the team, the JD and what came up in the conversation. Avoid anything answered on the website. No markers.
+            """
+        case .general:
+            return "Answer directly and concisely in the candidate's voice."
+        }
+    }
+
+    static func from(_ raw: String?) -> InterviewMode {
+        guard let raw else { return .general }
+        let norm = raw.lowercased().replacingOccurrences(of: "[^a-z]", with: "", options: .regularExpression)
+        return allCases.first { $0.rawValue.lowercased() == norm } ?? .general
+    }
+}
