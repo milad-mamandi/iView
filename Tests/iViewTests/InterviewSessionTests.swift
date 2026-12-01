@@ -41,30 +41,5 @@ extension DataFolderTests {
         #expect(store.session(s.id) == nil && Trace.current == nil)
         #expect(TraceTimeline.load(s.id).events.isEmpty) // the trace goes with the record
     }
-
-    @Test func aMockThatFailsToStartRestoresNothingBecauseItChangedNothing() async throws {
-        useFreshDataDir()
-        let app = AppState()
-        let mockQuestions = CallCounter()
-        app.llmOverride = FakeLLM(delay: .zero, responder: { role, req in
-            if req.messages.last?.text == MockInterviewer.openingRequest { mockQuestions.add() }
-            return FakeLLM.defaultResponse(role, req)
-        })
-        app.transcriber.audioEnabled = false
-        #expect(app.settings.autoAnswer)
-
-        app.mock.start(.init(speak: false))
-        #expect(app.isMockSession && app.mock.active)
-        #expect(!app.effectiveSettings.autoAnswer && AppSettings.load().autoAnswer) // off for the mock only, never saved
-
-        // What startSession does when the transcriber can't start (e.g. microphone denied).
-        await app.transcriber.stop()
-        app.isRunning = false
-        app.endSession(.startFailed("Microphone access denied"))
-
-        #expect(!app.mock.active && app.session == nil && app.effectiveSettings.autoAnswer && AppSettings.load().autoAnswer)
-        try await Task.sleep(for: .seconds(1.8))
-        #expect(mockQuestions.value == 0) // the queued first question never goes out
-    }
 }
 }

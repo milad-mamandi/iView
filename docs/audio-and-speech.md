@@ -36,6 +36,8 @@ The first start triggers macOS's **System audio recording** permission. If the t
 
 - **At start:** with Speech = Auto, if Deepgram can't connect, it shows a notice and switches both streams to on-device (`stt.engine state=fallback`).
 - **Mid-session:** if the Deepgram connection drops with Speech = Auto, it stops both Deepgram engines and restarts on-device (`state=lost`, then `state=fallback`). With Deepgram only, it shows an error and transcription stops (`state=error`).
+
+Both fallbacks go through one path (`fallBackToOnDevice`). Engines come from `LiveTranscriber.engines`, an `STTEngines` factory: `STTEngines.live` makes Deepgram or on-device engines with the Keychain's key, and tests pass fakes (`FakeSTTEngine` in `TranscriberTests`) with `captureAudio = false` (engines run, no microphone or system tap) to exercise start failures, fallbacks and transcription.
 - **Deepgram selected without a key:** `STTError.deepgramKeyMissing` is raised at start.
 
 ## The transcript
@@ -61,6 +63,7 @@ Every buffer's RMS level feeds the meters in the overlay's transcript strip, whi
 
 The same loop watches for dead channels:
 
+- `SilenceWatch` (a small value type fed one level sample per channel) decides when a channel went quiet or came back; `LiveTranscriber` traces what it reports.
 - If a channel stays below the silence threshold for 45 s (the silent-channel setting below; never under 15 s), iView traces `audio.silent state=silent` (with `neverHeard: true` if the channel hasn't carried any sound yet this session) and logs a warning.
 - When sound returns it traces `state=resumed` with the duration.
 - After the session, `SignalDetector` flags:
