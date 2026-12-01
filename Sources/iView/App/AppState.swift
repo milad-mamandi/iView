@@ -165,6 +165,7 @@ final class AppState {
         case "next": copilot.navigate(1)
         case "recap": copilot.recap()
         case "screen": analyzeScreen(.analyze)
+        case "flag": flag(source: .phone)
         default: break
         }
     }

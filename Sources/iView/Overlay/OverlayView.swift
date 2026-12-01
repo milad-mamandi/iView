@@ -9,6 +9,7 @@ struct OverlayView: View {
             VStack(alignment: .leading, spacing: 8) {
                 OverlayToolbar()
                 if let notice = state.notice { NoticeBanner(notice: notice) }
+                if let flag = state.pendingFlag { FlagToast(flag: flag) }
                 if state.mock.active { MockBar() }
                 TranscriptStrip()
                 Divider().overlay(Color.white.opacity(0.12))
@@ -89,6 +90,12 @@ struct OverlayToolbar: View {
 
             StealthBadge()
 
+            if state.isRunning {
+                Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
+                    .chip(OV.invented)
+                    .help("Flag this moment to review later (\(state.settings.hotkeys[.flag]?.display ?? ""))")
+            }
+
             Button { state.windows?.showProfiles() } label: { Image(systemName: "person.text.rectangle") }
                 .chip().help("Profiles & Prep")
             Button { state.windows?.showSettings() } label: { Image(systemName: "gearshape") }
@@ -162,5 +169,80 @@ struct MockBar: View {
             Button("Next question") { mock.skip() }.chip(OV.accent)
             Button("End") { mock.end() }.chip(OV.danger)
         }
+    }
+}
+
+/// Shown for a few seconds after a flag: optionally say what went wrong with one click.
+struct FlagToast: View {
+    @Environment(AppState.self) private var state
+    let flag: SessionFlag
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Image(systemName: "flag.fill").foregroundStyle(OV.invented)
+                Text("Flagged \(flag.at.formatted(date: .omitted, time: .shortened)). What went wrong? (optional)")
+                    .font(.system(size: 11, weight: .medium))
+                Spacer()
+                Button { state.pendingFlag = nil } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain).foregroundStyle(OV.dim)
+            }
+            FlowChips(items: SessionFlag.Category.allCases) { c in
+                Button(c.label) { state.updateFlag(flag.id, category: c) }.chip()
+            }
+        }
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(OV.invented.opacity(0.10)))
+    }
+}
+
+/// Wrapping row of chips.
+struct FlowChips<Item: Identifiable, Content: View>: View {
+    let items: [Item]
+    @ViewBuilder let content: (Item) -> Content
+
+    var body: some View {
+        WrapLayout(spacing: 4) { ForEach(items) { content($0) } }
+    }
+}
+
+struct WrapLayout: Layout {
+    var spacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        let height = rows.last.map { $0.y + $0.height } ?? 0
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for i in row.indices {
+                let size = subviews[i].sizeThatFits(.unspecified)
+                subviews[i].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+        }
+    }
+
+    private struct Row { var indices: [Int] = []; var y: CGFloat = 0; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows: [Row] = [Row()]
+        for i in subviews.indices {
+            let size = subviews[i].sizeThatFits(.unspecified)
+            if !rows[rows.count - 1].indices.isEmpty, rows[rows.count - 1].width + spacing + size.width > width {
+                let last = rows[rows.count - 1]
+                rows.append(Row(y: last.y + last.height + spacing))
+            }
+            var row = rows[rows.count - 1]
+            row.width += (row.indices.isEmpty ? 0 : spacing) + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(i)
+            rows[rows.count - 1] = row
+        }
+        return rows
     }
 }

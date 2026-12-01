@@ -176,7 +176,7 @@ final class PhoneServer {
     <div class="status" id="status">Connecting…</div>
     <div class="q" id="q"></div><div id="instant"></div><div id="full"></div>
     <div class="bar"><button onclick="act('prev')">‹</button><button class="primary" onclick="act('answer')">Answer</button>
-    <button onclick="act('screen')">Screen</button><button onclick="act('recap')">Recap</button><button onclick="act('next')">›</button></div>
+    <button onclick="act('screen')">Screen</button><button onclick="act('recap')">Recap</button><button onclick="act('flag')">⚑</button><button onclick="act('next')">›</button></div>
     <script>
     const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     function fmt(t){
