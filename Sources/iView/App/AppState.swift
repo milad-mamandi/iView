@@ -37,11 +37,19 @@ final class AppState {
     let profiles = ProfileStore()
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
+    private(set) var copilot: Copilot!
 
     init() {
         settings = AppSettings.load()
         transcriber = LiveTranscriber(transcript: transcript)
+        copilot = Copilot(app: self)
         transcriber.onNotice = { [weak self] kind, text in self?.show(kind, text) }
+        transcript.onTurnEnd = { [weak self] u in
+            if u.speaker == .interviewer { self?.copilot.onInterviewerTurn(u) }
+        }
+        transcript.onText = { [weak self] speaker, text, interim in
+            if speaker == .me { self?.copilot.heard(text, interim: interim) }
+        }
     }
 
     var llm: LLMService { LLMService(settings: settings) }
@@ -65,8 +73,22 @@ final class AppState {
         }
     }
 
-    /// Overridden by later milestones (answering, screen analysis, history navigation).
-    func handleCopilotAction(_ action: HotkeyAction) {}
+    func handleCopilotAction(_ action: HotkeyAction) {
+        switch action {
+        case .answer: copilot.answerNow()
+        case .previous: copilot.navigate(-1)
+        case .next: copilot.navigate(1)
+        case .recap: copilot.recap()
+        case .followUps: copilot.predictFollowUps()
+        default: handleScreenAction(action)
+        }
+    }
+
+    /// Screen analysis hotkeys (added with the screen-analysis milestone).
+    func handleScreenAction(_ action: HotkeyAction) {}
+
+    /// Called when an answer finishes streaming (phone mode and session saving hook in here).
+    func answerDidFinish(_ answer: CopilotAnswer) {}
 
     func toggleSession() {
         if isRunning { stopSession() } else { startSession() }
@@ -100,8 +122,14 @@ final class AppState {
         }
     }
 
-    /// Hooks for later milestones (copilot reset, saving the session).
-    func sessionWillStart() {}
+    func sessionWillStart() {
+        copilot.reset(profile: activeProfile)
+        if activeProfile == nil {
+            show(.warning, "No active profile: answers won't be tailored. Add your resume and JD in Profiles & Prep.")
+        }
+    }
+
+    /// Hook for saving the session (added with the history milestone).
     func sessionDidStop() {}
 
     /// Called after "Delete all data" so in-memory copies are dropped too.

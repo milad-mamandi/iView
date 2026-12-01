@@ -21,13 +21,14 @@ final class Transcript {
     /// Fires when a speaker finishes a turn (pause detected).
     @ObservationIgnored var onTurnEnd: ((Utterance) -> Void)?
     /// Fires on every new piece of text from a speaker (used for teleprompter tracking).
-    @ObservationIgnored var onText: ((Speaker, String) -> Void)?
+    /// The flag is true for interim (still-changing) text.
+    @ObservationIgnored var onText: ((Speaker, String, Bool) -> Void)?
 
     func apply(_ event: TranscriptEvent, from speaker: Speaker, at now: Date = Date()) {
         switch event {
         case .interim(let text):
             interim[speaker] = text
-            onText?(speaker, text)
+            onText?(speaker, text, true)
         case .final(let text):
             interim[speaker] = nil
             if let i = open[speaker], utterances.indices.contains(i) {
@@ -37,7 +38,7 @@ final class Transcript {
                 utterances.append(Utterance(speaker: speaker, text: text, start: now, end: now))
                 open[speaker] = utterances.count - 1
             }
-            onText?(speaker, text)
+            onText?(speaker, text, false)
         case .utteranceEnd:
             guard let i = open.removeValue(forKey: speaker), utterances.indices.contains(i) else { return }
             if let pending = interim.removeValue(forKey: speaker), !pending.isEmpty {
