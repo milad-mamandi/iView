@@ -1,0 +1,137 @@
+# Development
+
+## Toolchain
+
+- macOS 26+ on Apple silicon, Swift 6 from the **Command Line Tools**. There is no Xcode project and full Xcode isn't required.
+- The package targets `.macOS("26.0")` with `swiftLanguageMode(.v5)`. Fix concurrency warnings rather than suppressing them.
+- There are no third-party dependencies. Frameworks are linked in `Package.swift`: AppKit, Carbon, ScreenCaptureKit, Speech, CoreAudio, AVFAudio, PDFKit, Network.
+
+### Command Line Tools quirks
+
+1. **`@State` doesn't compile.** In the macOS 27 SDK it is a macro whose plugin ships only with Xcode. Use `@Local` (`App/Local.swift`) instead; it behaves the same. `@Observable`, `@Bindable`, `@Environment` and `@FocusState` work.
+2. **The swift-testing macro plugin sometimes fails to load** ("plugin for module 'TestingMacros' not found") when the test target recompiles. `scripts/test.sh` retries on exactly that error. Always run tests through it.
+3. **Tests need the sandbox off** when run by an agent. They write to temp folders and start local network listeners.
+
+## Scripts
+
+| Script | Does |
+|---|---|
+| `scripts/bundle.sh` | `swift build -c release`, assembles `build/iView.app` (Info.plist, git commit stamp), signs it with "iView Local Signing" if present, otherwise ad hoc. `CONFIG=debug` for a debug build. |
+| `scripts/make-signing-cert.sh` | Creates the self-signed "iView Local Signing" identity in your login keychain, once, so privacy permissions survive rebuilds |
+| `scripts/run.sh` | Quits the running app, bundles, opens it |
+| `scripts/test.sh` | `swift test` with the TestingMacros retry; passes arguments through (e.g. `--filter TraceTests`) |
+| `scripts/replay.sh`, `scripts/eval.sh` | Bundle, then `iView --replay` / `--eval` ([tuning.md](tuning.md)). `SKIP_BUILD=1` skips the build. |
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `IVIEW_DATA_DIR=<folder>` | Use another data folder (scratch runs, demos) |
+| `IVIEW_FAKE_LLM=1` | `FakeLLM` instead of real providers: no keys, no cost |
+| `IVIEW_NO_AUDIO=1` | No mic or system audio; sessions run on typed input |
+| `IVIEW_DEBUG_VISIBLE=1` | Windows become visible to screen capture (screenshots and demos) |
+| `IVIEW_LOG_FILE=0` | Don't mirror warnings and errors to `logs/` |
+
+Run the binary directly to pass them, because `open` doesn't forward environment variables:
+
+```bash
+IVIEW_DATA_DIR=/tmp/iview-demo IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 build/iView.app/Contents/MacOS/iView
+```
+
+## Tests
+
+There are about 100 swift-testing tests in `Tests/iViewTests/`:
+
+| File | Covers |
+|---|---|
+| `LLMParsingTests` | SSE parsing, request bodies and usage capture for each provider; JSON extraction; traced streams |
+| `TranscriptTests` | Deepgram message parsing and model choice, utterance assembly, prompt formatting |
+| `ContextTests` | HTML and JSON-LD job-page import, plain text and RTF import, tolerant profile and prep decoding, fact markers |
+| `CopilotTests` | Trivial-turn filter, classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
+| `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; Phone Mode HTTP/SSE on real localhost, QR code, the stealth comparison; session Markdown and tolerant report decoding |
+| `MCPTests` | MCP protocol, profile tools, connector installer, data watcher |
+| `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
+| `AppFlowTests` | A whole session through the real `AppState` with `FakeLLM` and no audio |
+| `TuningTests` | Prompt registry, QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
+
+**Rules for tests that touch global state.**
+
+- Never use the real data folder.
+- Anything that reads or writes `Store.root` or sets `Trace.current` must live inside `DataFolderTests` (declared in `MCPTests.swift`), which is `.serialized`:
+  ```swift
+  extension DataFolderTests {
+  @MainActor @Suite struct MyTests {
+      @Test func something() async throws {
+          useFreshDataDir()          // first line: a new empty temp data folder
+          …
+      }
+  }
+  }
+  ```
+- Tests that only need a trace on disk can use `tempTracer()` (`TraceTests.swift`), which writes to a temp folder and needs no global state.
+- Build traces in memory with `TraceBuilder` (`SessionTraceTests.swift`). It provides `utterance`, `answer`, `add`, `blob` and `timeline`.
+- Use `FakeLLM(delay: .zero, responder:)` or `scriptedLLM(judge:answer:)` (`TuningTests.swift`) for deterministic model output. In `AppState` tests, set `app.llmOverride` and `app.transcriber.audioEnabled = false`.
+- Unit-test logging never writes files; `Log.mirrorFiles` is off under tests.
+
+## Conventions
+
+- **Branches and commits.** Each milestone gets its own branch (`p<N>-<topic>`) off `main`. Make several focused commits (one logical unit each, with a message explaining why), then merge into `main` with `--no-ff`. The repository is local only: never push. Make sure `scripts/test.sh` passes before merging. See the milestones table in the [README](../README.md#milestones).
+- **Persistence.** Persisted types decode tolerantly: write a custom `init(from:)` that falls back to defaults with `try?`, so older files keep loading. Never rename a stored key without a fallback.
+- **Main actor.** UI, `AppState` and the stores are `@MainActor`. Anything used by the CLI, the replayer or audio threads must stay nonisolated (`Replayer`, `QuestionDetector`, `AnswerPrompt`, `Transcript.format`, `Copilot.similar`).
+- **Model calls** go through `LLMClient.stream` / `complete` / `completeJSON` with a `purpose` (and `answerID` when there is one). Never call providers directly.
+- **Tracing.** New behavior that affects what the copilot does should be traced with a `TraceType` constant. Large text goes through `Trace.blob(...)`.
+- **Logging.** Use `Log`, never `print` (except CLI output) or `NSLog`. Never log transcript, prompt or response text, or keys.
+- **Prompts** live in source and are registered in `PromptRegistry` (see below).
+- **Settings.** New `AppSettings` fields need a default, a line in the tolerant decoder, UI in `SettingsView`, and a row in [user-guide.md](user-guide.md#settings-reference).
+- **Docs.** Update the matching page in `docs/` in the same branch as the change.
+
+## How to…
+
+**Add an LLM provider.**
+1. Implement `LLMProvider` (`stream`, `listModels`) with a static `parse(_:usage:)` for its SSE payloads.
+2. Add a `ProviderID` case and a `SecretKey` if it needs a key.
+3. Wire it into `LLMService.provider(for:)` and the Providers and Models settings.
+4. Add parsing tests with recorded payloads.
+
+**Add an interview mode.**
+1. Add an `InterviewMode` case with `label`, `definition` (for the classifier) and `playbook`.
+2. It is registered automatically as `mode.<name>`.
+3. If it needs more tokens or effort, add it to the heavy set in `AnswerPrompt.fullRequest`.
+4. Decide whether it gets an instant line (`Copilot.startAnswer`) and verification (`Copilot.didFinish`).
+
+**Add or change a prompt.**
+1. Keep the text in a `static let` (or a static computed property) near where it's used.
+2. Add it to `PromptRegistry.entries` and `PromptRegistry.sourceFile`.
+3. Check it with `scripts/replay.sh last --flagged` and `scripts/eval.sh`.
+
+The prompt version changes automatically, so Insights can compare before and after.
+
+**Add a trace event.**
+1. Add a constant to `TraceType` and log it with `Trace.log`.
+2. If it matters for review, teach `TraceTimeline`, `DebriefModel.isSystemEvent`, `CopilotQA.digestItems` or `SignalDetector` about it.
+3. Document it in [tracing.md](tracing.md#event-reference).
+
+**Add an automatic signal.**
+1. Add a rule to `SignalDetector.flags(in:)` with a stable signal name, a category, and an entry in `descriptions`.
+2. Add a threshold to `Thresholds` if needed.
+3. Write a test with `TraceBuilder`, and add a row in [tracing.md](tracing.md#automatic-signals).
+
+**Add a hotkey action.**
+1. Add a `HotkeyAction` case with a `label` and a default in `AppSettings.defaultHotkeys`.
+2. Handle it in `AppState.handle`.
+
+Existing users get the default automatically, because the decoder fills in missing actions.
+
+**Add an MCP tool.**
+1. Add a definition to `MCPTools.definitions`, with a JSON schema whose `required` keys exist in `properties` (a test checks this) and annotations (`readOnly`, `additive` or `editing`).
+2. Add a case in `MCPTools.call`.
+3. Write a test in a `DataFolderTests` suite, and add a row in [mcp.md](mcp.md#tools).
+
+## Releasing a build for daily use
+
+```bash
+./scripts/bundle.sh
+rm -rf /Applications/iView.app && cp -R build/iView.app /Applications/
+```
+
+Re-run **Add to Claude Desktop** if the path changed. With the local signing identity, macOS keeps your privacy permissions.

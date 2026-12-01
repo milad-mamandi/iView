@@ -94,3 +94,5 @@ Connect the MCP server (Settings → Connectors) and run the `improve_copilot` p
 4. edits the source and runs `scripts/test.sh`;
 5. proves the fix with `run_detection_replay` and `scripts/replay.sh`;
 6. reports before and after.
+
+Developer reference for these tools (internals, case formats, CLI options and exit codes): [tuning.md](tuning.md).

@@ -1,0 +1,105 @@
+# Architecture
+
+iView is a single Swift package (`Package.swift`). It has one executable target, `iView`, and one test target, `iViewTests`. There are no third-party dependencies, only Apple frameworks and `URLSession`. `scripts/bundle.sh` wraps the binary in `build/iView.app`.
+
+## One binary, four modes
+
+`Sources/iView/App/main.swift` picks the mode from the command line:
+
+| Invocation | What runs |
+|---|---|
+| `iView` (or opening the app) | The menu-bar app: overlay, windows, live copilot |
+| `iView --mcp` | An MCP server over stdio for Claude and other clients ([mcp.md](mcp.md)). No UI. |
+| `iView --replay …` | The replay tool ([tuning.md](tuning.md)). No UI. |
+| `iView --eval …` | The regression suite ([tuning.md](tuning.md)). No UI. |
+
+All four read and write the same data folder ([data-and-privacy.md](data-and-privacy.md)). The running app watches that folder (`DataWatcher`), so changes made by the MCP server show up live.
+
+## Source map
+
+| Folder | Responsibility | Key types |
+|---|---|---|
+| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState`, `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
+| `Audio/` | Mic and system-audio capture, resampling, optional recording | `MicCapture`, `SystemAudioTap`, `AudioResampler`, `SessionAudioRecorder` |
+| `STT/` | Speech-to-text engines and the transcript | `STTEngine`, `DeepgramEngine`, `AppleSpeechEngine`, `LiveTranscriber`, `Transcript`, `Utterance` |
+| `LLM/` | Model providers and the traced client | `LLMProvider`, `AnthropicProvider`, `OpenAIProvider`, `GeminiProvider`, `LLMClient`, `LLMService`, `FakeLLM`, `LLMUsage` |
+| `Context/` | Profiles, document import, prep generation | `Profile`, `ProfileStore`, `Story`, `PrepPack`, `LedgerFact`, `DocumentImporter`, `PrepGenerator` |
+| `Copilot/` | The live answer engine | `Copilot`, `QuestionDetector`, `InterviewMode`, `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `LedgerBuilder`, `Retriever`, `ScriptParser`, `TeleprompterTracker` |
+| `Screen/` | Screenshots for the vision model | `ScreenCapture`, `ScreenTask` |
+| `Overlay/` | The floating panel and its views | `OverlayPanel`, `OverlayView`, `AnswerCard`, `TranscriptStrip`, `MarkedTextView`, `StealthCheck` |
+| `Windows/` | Regular windows | Settings, Profiles, History, Debrief, Insights, Mock and Phone setup |
+| `History/` | Saved sessions, reports, flags, recovery, QA | `SessionRecord`, `SessionStore`, `SessionFlag`, `AnswerRating`, `ReportGenerator`, `SessionRecovery`, `DebriefModel`, `CopilotQA` |
+| `Trace/` | Per-session event journal | `Tracer`, `Trace`, `TraceEvent`, `TraceValue`, `TraceType`, `TraceTimeline`, `SignalDetector` |
+| `Tuning/` | Improving the copilot from recorded sessions | `Replayer`, `AnswerJudge`, `EvalCase`, `EvalStore`, `EvalRunner`, `Insights`, `CLI` |
+| `Extras/` | Phone Mode and mock interviews | `PhoneServer`, `MockInterviewer` |
+| `MCP/` | MCP server and client setup | `MCPServer`, `MCPTools`, `MCPPrompts`, `ConnectorInstaller` |
+| `Storage/` | Files, Keychain, file watching | `Store`, `Keychain`, `DataWatcher` |
+
+## State
+
+`AppState` (`@MainActor @Observable`) is the root object. It is created once by `AppDelegate`, injected into every SwiftUI view with `.environment(state)`, and owns:
+
+- `settings: AppSettings`. Saved to `settings.json` on every change; hotkeys are re-registered when they change.
+- `transcript: Transcript` and `transcriber: LiveTranscriber`.
+- `copilot: Copilot`: answers, current answer, mode lock, Story Ledger, teleprompter state.
+- `profiles: ProfileStore`, `sessions: SessionStore`, `mock: MockInterviewer`, the Phone Mode server.
+- The current session: its ID, the `Tracer`, flags, autosave timers and the audio recorder.
+- `llm`: a fresh `LLMClient` for the current settings (`LLMService`, or `FakeLLM` with `IVIEW_FAKE_LLM=1`). Tests can override it with `llmOverride`.
+
+Hotkeys, overlay buttons and Phone Mode actions all funnel into `AppState.handle(_:)` or methods on `Copilot`.
+
+## The live pipeline
+
+```
+ mic ──► MicCapture ──► (echo cancellation) ──► STT engine "me" ─────┐
+                                                                     ├─► Transcript ──► onTurnEnd(interviewer) ──► Copilot.onInterviewerTurn
+ call app ─► SystemAudioTap (Core Audio process tap) ─► STT engine "interviewer" ┘        │                               │
+                                                                                         └─► onText(me) ──► teleprompter    ▼
+                                                                         heuristic gate ─► QuestionDetector (fast model) ─► startAnswer
+                                                                                                                             │
+                                          ┌──────────────── instant line (fast model, ~1 s) ◄───────────────────────────────┤
+                                          └──────────────── full script (main or vision model, streamed) ◄─────────────────┘
+                                                                         │
+                                         Story Ledger update · optional verification · teleprompter tracking · trace events
+```
+
+1. **Capture.** There are two independent audio streams, so speakers never need to be separated: the mic is "me", and system audio (everything except iView) is "interviewer". See [audio-and-speech.md](audio-and-speech.md).
+2. **Transcribe.** Each stream has its own engine. Engines emit `interim`, `final` and `utteranceEnd` events. `Transcript` assembles utterances and fires `onTurnEnd` when a speaker pauses.
+3. **Detect.** On an interviewer turn end, a free heuristic decides whether it's worth a model call. If so, the fast model returns `{needsAnswer, question, mode, isFollowUp}` as JSON. See [copilot.md](copilot.md).
+4. **Answer.** `Copilot.startAnswer` cancels any answer still streaming. It builds prompts with `AnswerPrompt`, then streams an instant line (fast model) and the full script (main model, or vision with screenshots) in parallel.
+5. **After.** When the answer finishes:
+   - invented facts go into the Story Ledger;
+   - optional verification runs;
+   - the teleprompter follows your speech against the script's points.
+6. **Record.** Every step is written to the session trace (see [tracing.md](tracing.md)). The session record is autosaved.
+
+## Session lifecycle
+
+`AppState.startSession` does the following:
+
+1. Creates a session ID and a `Tracer`, and sets `Trace.current`.
+2. Writes `session.start` with the build, settings, prompt version and a profile snapshot.
+3. Saves a running `SessionRecord` (`endReason = nil`), starts autosave (every 30 s, and 3 s after each interviewer turn), and starts the transcriber.
+
+`stopSession` then:
+
+1. Stops audio, logs teleprompter coverage and cancels streams.
+2. Writes `session.stop` and runs `SignalDetector` to add automatic flags.
+3. Saves the final record and closes the trace.
+4. Generates the coaching report for long enough sessions.
+
+An empty session (under 20 s with nothing captured) is discarded. On launch, `SessionRecovery` finishes any trace without a `session.stop`.
+
+## Concurrency
+
+- UI state, `AppState`, `Copilot`, `Transcript`, `LiveTranscriber`, `ProfileStore` and `SessionStore` are `@MainActor`.
+- Audio callbacks run on Core Audio threads. They hand buffers to engines through lock-protected slots (`EngineSlot`, `RecorderSlot`) and never touch main-actor state directly.
+- `Tracer` writes on its own serial queue and is safe from any thread. `Trace.current` is a lock-protected global.
+- Model calls are `AsyncThrowingStream`s consumed in `Task`s. Cancelling the task cancels the HTTP request.
+- The language mode is Swift 5 (`swiftLanguageMode(.v5)`), with strict-concurrency warnings treated as things to fix.
+
+## Windows
+
+`WindowManager` (in `AppDelegate.swift`) owns the overlay `OverlayPanel` and lazily created `AppWindow`s for Settings, Profiles & Prep, Session History, Mock Interview and Phone Mode.
+
+All windows use `sharingType = .none`, so they are hidden from capture. The app is `LSUIElement`, so it has no Dock icon and no ⌘-Tab entry.

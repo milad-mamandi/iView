@@ -1,0 +1,90 @@
+# LLM layer
+
+The code is in `Sources/iView/LLM/`. iView calls providers over raw HTTP with server-sent events, using no SDKs, because there is no official Swift SDK.
+
+## Roles
+
+Code never names a model. It asks for a **role**, and `LLMService` resolves the role to a provider and model from settings:
+
+| Role | Used by | Default |
+|---|---|---|
+| `fast` | Question detection, instant line, verification, small talk | `anthropic` · `claude-haiku-5-5` |
+| `main` | Full scripts, refinement, prep, reports, mock questions, Copilot QA, judging | `anthropic` · `claude-sonnet-5-5` |
+| `vision` | Screen analysis | `anthropic` · `claude-sonnet-5-5` |
+
+## Requests
+
+`LLMRequest` is provider-neutral:
+
+| Field | Meaning |
+|---|---|
+| `system` | System prompt |
+| `messages` | `[LLMMessage]` (user or assistant text, plus optional images) |
+| `maxTokens` | Output limit |
+| `effort` | `low`, `medium` or `high` |
+| `minimalLatency` | Turn reasoning off where the model allows it (classification, instant line) |
+| `usage` | Set by `LLMClient.stream`; providers fill it with tokens and the stop reason |
+
+## Providers
+
+| Provider | Endpoint | Mapping |
+|---|---|---|
+| `AnthropicProvider` | `POST /v1/messages` (`anthropic-version: 2026-10-21`) | The system prompt is sent as a cached block (`cache_control: ephemeral`), since profile and documents are stable within a session. `output_config.effort` comes from `effort`. Haiku with `minimalLatency` gets `thinking: disabled`. Opus 5/5.5, Sonnet 5.5 and Fable models send `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta, so a safety decline is retried on a fallback model. A `refusal` stop reason raises `LLMError.refused`. |
+| `OpenAIProvider` | `POST /v1/chat/completions` | System as the first message, images as data URLs, `max_completion_tokens`, `reasoning_effort` for reasoning models (`minimal` when `minimalLatency`), `stream_options.include_usage`. |
+| `OpenAIProvider(isOllama:)` | Ollama's OpenAI-compatible endpoint | `max_tokens`, no key. |
+| `GeminiProvider` | `models/<model>:streamGenerateContent?alt=sse` | `systemInstruction`, inline images, `maxOutputTokens`, `thinkingBudget: 0` when `minimalLatency`. Thought parts are skipped, and a `SAFETY` finish raises `refused`. |
+
+Each provider has a static `parse(_ payload:, usage:)` that turns one SSE `data:` payload into visible text, records usage, and throws on error events. These are unit-tested with recorded payloads (`LLMParsingTests`). `listModels()` backs the model pickers in Settings.
+
+Keys come from the Keychain (`Keychain.get(.anthropic)` and so on). A missing key raises `LLMError.missingKey`, which tells you where to add one.
+
+## The client and tracing
+
+`LLMClient` is the protocol every caller uses:
+
+```swift
+protocol LLMClient: Sendable {
+    func model(_ role: ModelRole) -> ModelRef
+    func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error>
+}
+```
+
+The protocol extension provides `stream(_:_:purpose:answerID:)`, `complete` and `completeJSON`. **Always call these, never `rawStream`**, because they record the call in the current session trace:
+
+| Event | Contents |
+|---|---|
+| `llm.call` | Purpose, role, provider, model, system prompt and messages (as blobs), image count, max tokens, effort |
+| `llm.first` | Time to first token |
+| `llm.done` | Total time, characters, input, output and cache tokens, stop reason, served model, response (blob) |
+| `llm.error` / `llm.cancelled` | Same, with the error |
+
+`LLMPurpose` labels why a call was made, so latency and cost can be broken down:
+
+- `instant`, `full`, `refine`, `verify`, `detect`;
+- `report`, `qa`, `prep`, `mock`, `ask`, `judge`;
+- `other`.
+
+`completeJSON` extracts the first balanced `{…}` or `[…]` from the reply (`JSONExtract`, which tolerates code fences and prose) and decodes it.
+
+## Implementations
+
+- **`LLMService`:** real providers, configured from `AppSettings`. `LLMService.client(settings:)` returns it, or `FakeLLM` when `IVIEW_FAKE_LLM=1`.
+- **`FakeLLM`:** scripted and key-free, with a per-word stream delay. Its default responder:
+  - returns detection JSON (answering when the last interviewer line looks like a question);
+  - returns "OK" for verification and an instant line for instant prompts;
+  - returns valid JSON for the judge and QA;
+  - returns a canned answer with `⟦invented⟧` markers for everything else.
+
+  Pass a custom `responder` in tests.
+- **`AppState.llmOverride`:** lets tests inject any client into the running app state.
+
+## Errors
+
+`LLMError` covers:
+
+- `missingKey`;
+- `http(status, body)`, where the body is shown truncated;
+- `refused(category)`;
+- `badResponse`.
+
+Failures in a full answer show on the answer card and are traced as `answer.failed`. A failed instant line is logged and ignored.

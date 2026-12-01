@@ -1,0 +1,141 @@
+# Tracing and logging
+
+The code is in `Sources/iView/Trace/` and `Sources/iView/App/Log.swift`.
+
+There are two separate channels:
+
+| | Trace | Log |
+|---|---|---|
+| Purpose | Exactly what happened in one interview, so it can be reviewed and replayed | Operational problems with the app (launch, permissions, storage, failures) |
+| Contains content? | Yes: transcript, prompts, responses (local only) | Never; events only |
+| Where | `traces/<session>/trace.jsonl` + `blobs/` | Unified log (subsystem `app.iview`) + `logs/iview-YYYY-MM-DD.log` |
+
+## Trace format
+
+Each session gets an append-only JSON Lines file. Every line is one `TraceEvent`:
+
+```json
+{"t":"2026-12-01T14:03:41.512Z","ms":65512,"type":"detect.result","answerID":null,
+ "data":{"action":"answered","question":"How would you shard the users table?","mode":"systemDesign","ms":812,"utterance":"…"}}
+```
+
+| Field | Meaning |
+|---|---|
+| `t` | ISO-8601 time with milliseconds |
+| `ms` | Milliseconds since the session started |
+| `type` | Event type (see the reference below) |
+| `answerID` | The answer the event belongs to, if any |
+| `data` | Event fields (`TraceValue`: string, number, bool, null, array, object) |
+
+Large text is stored once in `blobs/<hash>.txt`, where the hash is the first 12 bytes of SHA-256 as hex. Events reference the hash. This covers system prompts, message transcripts, responses, answer texts and the profile snapshot, so the big system prompt is written once per session rather than once per call.
+
+**Durability.** `Tracer` writes each event on a serial queue and flushes immediately. On reopen it starts on a fresh line, and readers skip a line cut short by a crash. Reading is `Tracer.read(id)` / `Tracer.parse(data)`; blobs come from `Tracer.blob(id, hash)`.
+
+**Writing from code.** Anything without access to `AppState` uses the global:
+
+```swift
+Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "previous": Trace.blob(previous)])
+```
+
+`Trace.current` is set at Start and cleared at Stop. Between sessions, calls do nothing.
+
+## Event reference
+
+| Type | Fields | Written by |
+|---|---|---|
+| `session.start` | `version`, `commit`, `settings` (JSON string), `language`, `mock`, `promptVersion`, `prompts` (name → hash), `profileID`, `profileName`, `role`, `company`, `profile` (blob) | `AppState.beginRecording` |
+| `session.stop` | `reason` (`completed`, `startFailed`, `interrupted`), `utterances`, `answers`, `flags`, `error`, `recovered` | Stop, start failure, recovery |
+| `stt.final` | `utterance`, `speaker` (`me` or `interviewer`), `text` (the new chunk) | `Transcript.apply` |
+| `stt.turnEnd` | `utterance`, `speaker`, `text` (full), `start`, `end`, `manual` | `Transcript.apply`, `addManual` |
+| `stt.engine` | `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `error` | `LiveTranscriber` |
+| `audio.silent` | `speaker`, `state` (`silent` with `since`, `resumed` with `seconds`) | Silence watch |
+| `audio.start` | `speaker`, `file`, `start` | `SessionAudioRecorder` |
+| `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score` | `Copilot.onInterviewerTurn` |
+| `detect.call` | `force`, `utterance` | `Copilot.detect` |
+| `detect.result` | `action` (`answered`, `noQuestion`, `similarToLast`, `emptyTranscript`, `superseded`), `force`, `utterance`, `ms`, `needsAnswer`, `question`, `mode`, `isFollowUp`, `answer` | `Copilot.detect` |
+| `detect.error` | `error`, `force`, `utterance`, `answer` (fallback answer, if any) | `Copilot.detect` |
+| `llm.call` | `call`, `purpose`, `role`, `provider`, `model`, `system` (blob), `messages` (blob), `images`, `maxTokens`, `effort`, `minimalLatency` | `LLMClient.stream` |
+| `llm.first` | `call`, `ttftMs` | `LLMClient.stream` |
+| `llm.done` | `call`, `purpose`, `model`, `ttftMs`, `totalMs`, `chars`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `stopReason`, `servedModel`, `response` (blob) | `LLMClient.stream` |
+| `llm.error` / `llm.cancelled` | As `llm.done`, plus `error`; no `response` | `LLMClient.stream` |
+| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked` | `Copilot.startAnswer` |
+| `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
+| `answer.failed` | `error` | Full-answer stream |
+| `answer.cancelled` | `supersededBy`, `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming` |
+| `answer.verify` | `ok`, `text` | `Copilot.verify` |
+| `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
+| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, or a hotkey action name), `source` | Copilot entry points, `AppState.handle` |
+| `teleprompter` | `covered`, `total` | When leaving an answer, and at Stop |
+| `notice` | `kind`, `text` | `AppState.show` |
+| `flag` | `flag`, `at`, `source`, `category`, `signal`, `note`, `answer`, `utterance` | `AppState.flag` |
+| `flag.update` | `flag`, `category`, `note` | `AppState.updateFlag` |
+
+The type names are constants in `TraceType`. Use them instead of string literals.
+
+## Reading a trace
+
+`TraceTimeline` rebuilds a session from its events:
+
+- `utterances`, `answers`, `flags`, `calls` (model calls with timings and tokens);
+- `settings` and `profile` (snapshots from `session.start`);
+- `detection(for: answerID)`;
+- `record(base:)`, which rebuilds a whole `SessionRecord`.
+
+The Debrief, Copilot QA, Insights, replay, evals and crash recovery all use it.
+
+```bash
+# quick looks with jq
+jq -c 'select(.type=="llm.done") | {purpose:.data.purpose, model:.data.model, ttft:.data.ttftMs, total:.data.totalMs}' trace.jsonl
+jq -c 'select(.type|startswith("detect"))' trace.jsonl
+```
+
+## Saving and recovery
+
+- **At Start:** a running `SessionRecord` (`endReason: null`) is written immediately.
+- **While running:** it is autosaved every 30 s and 3 s after each interviewer turn or flag.
+- **At Stop:** the final record (`endReason: "completed"`) gets the automatic flags. Sessions under 20 s with nothing captured are discarded.
+- **On launch:** `SessionRecovery.run` finds traces without `session.stop`. It rebuilds each record from the trace, which is more complete than the last autosave, marks it `interrupted`, adds automatic flags, and appends `session.stop {reason: interrupted, recovered: true}`. Empty ones are deleted.
+
+## Automatic signals
+
+`SignalDetector.flags(in:)` turns trace patterns into `SessionFlag`s with `source: auto` and a stable `signal` name. Thresholds are in `SignalDetector.Thresholds`, and descriptions in `SignalDetector.descriptions`.
+
+| Signal | Category | Rule |
+|---|---|---|
+| `answerNowAfterSkip` | missedQuestion | Answer now within 20 s of a `detect.skip` / `noQuestion` / `similarToLast` (only with auto-answer on) |
+| `answerNowAfterAuto` | wrongQuestion | Answer now within 20 s of an automatic answer |
+| `answerNowNoDetection` | missedQuestion | Answer now with no detection in the last 20 s |
+| `unansweredQuestion` | missedQuestion | An interviewer turn with heuristic score ≥ 0.6 and no answer started within 30 s |
+| `supersededQuickly` | wrongQuestion | An automatic answer replaced within 5 s |
+| `slowDetection` | tooSlow | Detection took more than 2.5 s |
+| `slowInstant` | tooSlow | Instant line first token after more than 2 s |
+| `slowAnswer` | tooSlow | Full answer first token after more than 4 s (low effort) or 10 s (heavier modes) |
+| `refined` | weakAnswer | You asked for a rewrite |
+| `answerFailed` / `detectFailed` | other | Model errors |
+| `verifierContradiction` | wrongFacts | The verifier didn't say OK |
+| `scriptUnused` | weakAnswer | Coverage under 20% of 3 or more points while you spoke for 20 s or more |
+| `sttLost` / `sttFallback` / `systemAudioFailed` | transcriptError | From `stt.engine` |
+| `silentChannel` | transcriptError | A channel silent for 2 minutes or more while the other side took at least 3 turns |
+
+Flags of the same category within 15 s are deduplicated.
+
+## Logging
+
+```swift
+Log.info(.session, "Session \(id) started")
+Log.warning(.stt, "Deepgram unavailable, falling back to on-device")
+Log.error(.llm, "\(purpose) call to \(provider):\(model) failed: \(error.localizedDescription)")
+```
+
+- **Categories:** `app`, `audio`, `stt`, `llm`, `copilot`, `hotkeys`, `mcp`, `storage`, `trace`, `session`.
+- **Destinations:** everything goes to the unified log. Warnings and errors are also appended to `logs/iview-YYYY-MM-DD.log`. Files older than 14 days are pruned at launch.
+- **File mirroring is off** under unit tests, and with `IVIEW_LOG_FILE=0`.
+- **Never log** transcript text, prompts, responses or keys.
+
+```bash
+log stream --predicate 'subsystem == "app.iview"' --level info     # live
+log show --last 1h --predicate 'subsystem == "app.iview"'          # recent
+tail -f ~/Library/Application\ Support/iView/logs/iview-$(date +%F).log
+```
+
+`BuildInfo.gitCommit` is stamped into `Info.plist` (`IViewGitCommit`) by `bundle.sh`, with a `-dirty` suffix for uncommitted changes. It is recorded at launch and in every trace.
