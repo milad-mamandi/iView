@@ -36,10 +36,11 @@ final class AppleSpeechEngine: STTEngine {
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
             ?? AudioResampler.speech16k
-        resampler = AudioResampler(target: format)
-
         let (stream, builder) = AsyncStream<AnalyzerInput>.makeStream()
-        inputBuilder = builder
+        lock.withLock {
+            resampler = AudioResampler(target: format)
+            inputBuilder = builder
+        }
         self.analyzer = analyzer
         self.transcriber = transcriber
         try await analyzer.start(inputSequence: stream)
@@ -82,18 +83,25 @@ final class AppleSpeechEngine: STTEngine {
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
-        guard let resampler, let out = resampler.convert(buffer) else { return }
-        inputBuilder?.yield(AnalyzerInput(buffer: out))
+        // Called on the audio thread; `stop` clears these on another thread.
+        let (resampler, builder) = lock.withLock { (self.resampler, self.inputBuilder) }
+        guard let resampler, let builder, let out = resampler.convert(buffer) else { return }
+        builder.yield(AnalyzerInput(buffer: out))
     }
 
     func stop() async {
         silenceTimer?.cancel()
         silenceTimer = nil
-        inputBuilder?.finish()
+        let builder = lock.withLock { () -> AsyncStream<AnalyzerInput>.Continuation? in
+            let b = inputBuilder
+            inputBuilder = nil
+            resampler = nil
+            return b
+        }
+        builder?.finish()
         try? await analyzer?.finalizeAndFinishThroughEndOfInput()
         resultsTask?.cancel()
         analyzer = nil
         transcriber = nil
-        inputBuilder = nil
     }
 }

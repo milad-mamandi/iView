@@ -183,7 +183,8 @@ struct Replayer {
         let answers = record.answers.isEmpty ? tl.answers : record.answers
         let retriever = Retriever(profile: profile)
         return answers.compactMap { a in
-            guard a.kind == .answer, !a.full.isEmpty else { return nil }
+            // Cut-off answers aren't a fair "original" to judge a new answer against.
+            guard a.kind == .answer, !a.full.isEmpty, a.status != .cancelled else { return nil }
             let flags = record.flags.filter { $0.answerID == a.id }
             let rating = record.rating(for: a.id)
             if flaggedOnly && flags.isEmpty && rating?.good != false { return nil }

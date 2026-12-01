@@ -53,6 +53,10 @@ struct QuestionDetector {
 
     func system() -> String { Self.systemPrompt }
 
+    /// Added when the candidate pressed Answer now.
+    static let answerNowInstruction =
+        "The candidate pressed 'answer now': set needsAnswer to true and extract the most recent unanswered question or request, unless there is clearly none."
+
     static var systemPrompt: String {
         let modes = InterviewMode.allCases.map { "- \($0.rawValue): \($0.definition)" }.joined(separator: "\n")
         return """
@@ -77,7 +81,7 @@ struct QuestionDetector {
         var prompt = "RECENT TRANSCRIPT (oldest first):\n\(transcript)\n"
         if let lastQuestion { prompt += "\nPREVIOUS QUESTION ALREADY ANSWERED: \(lastQuestion)\n" }
         if force {
-            prompt += "\nThe candidate pressed 'answer now': set needsAnswer to true and extract the most recent unanswered question or request, unless there is clearly none.\n"
+            prompt += "\n" + Self.answerNowInstruction + "\n"
         }
         prompt += "\nClassify the interviewer's latest turn."
         let request = LLMRequest(system: Self.systemPrompt, messages: [.user(prompt)], maxTokens: 600, effort: .low, minimalLatency: true)

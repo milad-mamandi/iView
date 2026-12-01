@@ -90,7 +90,7 @@ struct TraceTimeline {
             case TraceType.answerCancelled:
                 guard var a = byID[id] else { continue }
                 if let full = text(e["full"]) { a.full = full }
-                a.status = a.full.isEmpty ? .cancelled : .done
+                a.status = .cancelled
                 byID[id] = a
             case TraceType.answerFailed:
                 byID[id]?.status = .failed

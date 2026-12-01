@@ -10,12 +10,12 @@ This page is the developer reference for the tools that improve the copilot from
 |---|---|
 | `copilot.preamble`, `copilot.instant`, `copilot.refine`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
 | `copilot.markers` | `Copilot/PromptLibrary.swift` (`markerRules`) |
-| `detector.system` | `Copilot/QuestionDetector.swift` (`systemPrompt`) |
+| `detector.system`, `detector.answerNow` | `Copilot/QuestionDetector.swift` (`systemPrompt`, `answerNowInstruction`) |
 | `prep.system`, `prep.output` | `Context/PrepGenerator.swift` (`coachIntro`, `outputSpec`) |
 | `mock.interviewer`, `mock.opening` | `Extras/MockInterviewer.swift` (`interviewerInstructions`, `openingRequest`) |
-| `report.system`, `report.ask` | `History/ReportGenerator.swift` (`systemIntro`, `askSystem`) |
-| `qa.system` | `History/CopilotQA.swift` (`system`) |
-| `judge.system` | `Tuning/AnswerJudge.swift` (`system`) |
+| `report.system`, `report.output`, `report.ask` | `History/ReportGenerator.swift` (`systemIntro`, `outputSpec`, `askSystem`) |
+| `qa.system`, `qa.output` | `History/CopilotQA.swift` (`system`, `outputSpec`) |
+| `judge.system`, `judge.compare`, `judge.grade` | `Tuning/AnswerJudge.swift` (`system`, `compareInstruction`, `gradeInstruction`) |
 | `creativity.strict` / `.balanced` / `.bold` | `App/Settings.swift` (`Creativity.guidance`) + `PromptLibrary.creativityRules` |
 | `mode.<mode>` (15) | `Copilot/InterviewMode.swift` (`playbook`, rendered with default answer settings) |
 

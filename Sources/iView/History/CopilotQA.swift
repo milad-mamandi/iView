@@ -68,6 +68,18 @@ enum CopilotQA {
     threshold, or code. Write fixChange as the actual edit (new wording, new threshold), not "improve X".
     """
 
+    static let outputSpec = """
+    Return ONLY one JSON object:
+    {
+      "summary": "two or three sentences: how the copilot did and the biggest problem",
+      "scores": {"detection": 1-10, "latency": 1-10, "answerQuality": 1-10, "transcription": 1-10},
+      "findings": [ {"category": "detection | routing | latency | answer quality | consistency | transcription | ux",
+                     "severity": "high | medium | low", "title": "short", "evidence": ["mm:ss what happened"],
+                     "likelyCause": "why it happened", "fixTarget": "prompt:… | setting:… | heuristic:… | code:…",
+                     "fixChange": "the concrete change"} ]
+    }
+    """
+
     static func targets() -> String {
         """
         PROMPTS (fixTarget "prompt:<name>"): \(PromptRegistry.entries.map(\.name).joined(separator: ", "))
@@ -87,15 +99,7 @@ enum CopilotQA {
         ## SESSION TRACE DIGEST
         \(digest)
 
-        Return ONLY one JSON object:
-        {
-          "summary": "two or three sentences: how the copilot did and the biggest problem",
-          "scores": {"detection": 1-10, "latency": 1-10, "answerQuality": 1-10, "transcription": 1-10},
-          "findings": [ {"category": "detection | routing | latency | answer quality | consistency | transcription | ux",
-                         "severity": "high | medium | low", "title": "short", "evidence": ["mm:ss what happened"],
-                         "likelyCause": "why it happened", "fixTarget": "prompt:… | setting:… | heuristic:… | code:…",
-                         "fixChange": "the concrete change"} ]
-        }
+        \(Self.outputSpec)
         """)], maxTokens: 8_000, effort: .medium)
     }
 

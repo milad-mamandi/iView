@@ -39,6 +39,7 @@ enum Store {
         do {
             let data = try encoder.encode(value)
             try data.write(to: url, options: .atomic)
+            OwnWrites.shared.note(url)
         } catch {
             Log.error(.storage, "Failed to save \(url.lastPathComponent): \(error.localizedDescription)")
         }
@@ -57,11 +58,63 @@ enum Store {
         return urls.filter { $0.pathExtension == "json" }.compactMap { load(T.self, from: $0) }
     }
 
-    static func delete(_ url: URL) { try? FileManager.default.removeItem(at: url) }
+    static func delete(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+        OwnWrites.shared.note(url)
+    }
 
     /// Wipes every profile, session and setting (API keys are removed separately).
     static func deleteAll() {
         try? FileManager.default.removeItem(at: root)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+}
+
+/// Remembers this process's own writes to the data folder, so the folder watcher can tell them
+/// apart from changes made by another process (the MCP server under Claude, the CLI).
+final class OwnWrites: @unchecked Sendable {
+    static let shared = OwnWrites()
+    private let lock = NSLock()
+    /// File path → modification date right after our write (`distantPast` after our delete).
+    private var written: [String: Date] = [:]
+
+    func note(_ url: URL) {
+        let path = url.standardizedFileURL.path
+        let date = Store.modificationDate(path) ?? .distantPast
+        lock.withLock { written[path] = date }
+    }
+
+    func isOwn(_ path: String, _ date: Date?) -> Bool {
+        lock.withLock { written[path] == (date ?? .distantPast) }
+    }
+}
+
+extension Store {
+    static func modificationDate(_ path: String) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    }
+
+    /// Modification dates of the files the app reloads on outside changes (settings, profiles, sessions).
+    static func watchedFiles() -> [String: Date] {
+        var out: [String: Date] = [:]
+        let settings = root.appendingPathComponent("settings.json").standardizedFileURL.path
+        if let d = modificationDate(settings) { out[settings] = d }
+        for name in ["profiles", "sessions"] {
+            let urls = (try? FileManager.default.contentsOfDirectory(at: dir(name), includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for url in urls where url.pathExtension == "json" {
+                let d = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                out[url.standardizedFileURL.path] = d
+            }
+        }
+        return out
+    }
+
+    /// Paths that changed between two snapshots because of another process, not this one.
+    static func externalChanges(from old: [String: Date], to new: [String: Date]) -> Set<String> {
+        var changed = Set<String>()
+        for path in Set(old.keys).union(new.keys) where old[path] != new[path] {
+            if !OwnWrites.shared.isOwn(path, new[path]) { changed.insert(path) }
+        }
+        return changed
     }
 }

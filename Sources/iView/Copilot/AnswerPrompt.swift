@@ -140,7 +140,8 @@ enum LedgerBuilder {
     /// The ledger as it stood just before `date`: prep facts plus everything invented earlier.
     static func ledger(before date: Date, answers: [CopilotAnswer], profile: Profile?) -> [LedgerFact] {
         var ledger = profile?.prep?.ledger ?? []
-        for a in answers where a.createdAt < date && !a.full.isEmpty {
+        // Live, only finished answers add to the ledger (see Copilot.didFinish).
+        for a in answers where a.createdAt < date && !a.full.isEmpty && a.status != .cancelled {
             ledger += facts(from: a, existing: ledger)
         }
         return ledger
@@ -168,15 +169,21 @@ enum PromptRegistry {
             Entry(name: "copilot.verify", text: AnswerPrompt.verifyInstruction, file: answer),
             Entry(name: "copilot.markers", text: PromptLibrary.markerRules, file: "Sources/iView/Copilot/PromptLibrary.swift (markerRules)"),
             Entry(name: "detector.system", text: QuestionDetector.systemPrompt, file: "Sources/iView/Copilot/QuestionDetector.swift (systemPrompt)"),
+            Entry(name: "detector.answerNow", text: QuestionDetector.answerNowInstruction,
+                  file: "Sources/iView/Copilot/QuestionDetector.swift (answerNowInstruction)"),
             Entry(name: "prep.system", text: PrepGenerator.coachIntro, file: "Sources/iView/Context/PrepGenerator.swift (coachIntro)"),
             Entry(name: "prep.output", text: PrepGenerator.outputSpec, file: "Sources/iView/Context/PrepGenerator.swift (outputSpec)"),
             Entry(name: "mock.interviewer", text: MockInterviewer.interviewerInstructions,
                   file: "Sources/iView/Extras/MockInterviewer.swift (interviewerInstructions)"),
             Entry(name: "mock.opening", text: MockInterviewer.openingRequest, file: "Sources/iView/Extras/MockInterviewer.swift (openingRequest)"),
             Entry(name: "report.system", text: ReportGenerator.systemIntro, file: "Sources/iView/History/ReportGenerator.swift (systemIntro)"),
+            Entry(name: "report.output", text: ReportGenerator.outputSpec, file: "Sources/iView/History/ReportGenerator.swift (outputSpec)"),
             Entry(name: "report.ask", text: ReportGenerator.askSystem, file: "Sources/iView/History/ReportGenerator.swift (askSystem)"),
             Entry(name: "qa.system", text: CopilotQA.system, file: "Sources/iView/History/CopilotQA.swift (system)"),
+            Entry(name: "qa.output", text: CopilotQA.outputSpec, file: "Sources/iView/History/CopilotQA.swift (outputSpec)"),
             Entry(name: "judge.system", text: AnswerJudge.system, file: "Sources/iView/Tuning/AnswerJudge.swift (system)"),
+            Entry(name: "judge.compare", text: AnswerJudge.compareInstruction, file: "Sources/iView/Tuning/AnswerJudge.swift (compareInstruction)"),
+            Entry(name: "judge.grade", text: AnswerJudge.gradeInstruction, file: "Sources/iView/Tuning/AnswerJudge.swift (gradeInstruction)"),
         ]
         out += Creativity.allCases.map {
             Entry(name: "creativity.\($0.rawValue)", text: PromptLibrary.creativityRules($0),
