@@ -1,0 +1,68 @@
+# Data and privacy
+
+iView has no backend and no accounts. All data stays on your Mac in one folder, except what is sent to the model and speech providers you choose.
+
+## What leaves your Mac
+
+| Destination | What is sent | When |
+|---|---|---|
+| Your LLM provider (Anthropic, OpenAI or Gemini) | Prompts: the profile brief (resume, job description, notes, stories), recent transcript, retrieved excerpts, screenshots for screen analysis | Each detection, answer, verification, prep, report, QA, replay and eval call |
+| Deepgram (only if selected) | Both audio streams, 16 kHz mono | While a session runs |
+| Ollama / on-device speech | Nothing leaves the Mac | — |
+| Phone Mode | The current answer, over your local network to devices that have the tokenized link | While Phone Mode is on |
+
+Nothing is sent anywhere else. iView has no telemetry.
+
+## The data folder
+
+The default is `~/Library/Application Support/iView`. Set `IVIEW_DATA_DIR=<folder>` to use another one; tests and scratch runs do this. Settings → Overlay & Privacy → **Open data folder** shows it in Finder.
+
+```
+iView/
+├── settings.json                     AppSettings (no keys)
+├── profiles/<uuid>.json              Profile: resume text, JD, notes, stories, prep pack
+├── sessions/<uuid>.json              SessionRecord: transcript, answers, ledger, report, flags, ratings, QA
+├── traces/<uuid>/
+│   ├── trace.jsonl                   one event per line (see tracing.md)
+│   ├── blobs/<hash>.txt              full prompts, responses and the profile snapshot, stored once each
+│   ├── me.m4a, interviewer.m4a       only with Record interview audio on
+├── logs/iview-YYYY-MM-DD.log         warnings and errors, kept 14 days
+└── evals/
+    ├── cases/<uuid>.json             regression test cases built from your labels
+    └── runs/<timestamp>-replay|eval/ report.md, results.json
+```
+
+All JSON is plain and human-readable, and decoding is tolerant: files from older versions still load, with new fields defaulted.
+
+**API keys** live in the macOS Keychain (service `com.local.iview`), never in the data folder.
+
+## What is never stored
+
+- **Screenshots.** They stay in memory for one analysis.
+- **Audio**, unless you turn on **Record interview audio** (off by default).
+- **Keys** in files or logs.
+- **Transcript and prompt text in logs.** Logs describe events ("Deepgram failed mid-session"), never content. Content lives only in the session's local trace.
+
+## Deleting data
+
+- **One session:** Session History → trash icon. This removes the record, its trace, its blobs and any audio.
+- **Everything:** Settings → Overlay & Privacy → **Delete all data…** removes profiles, sessions, traces, logs, evals, settings and all API keys from the Keychain.
+- **Test cases:** delete files in `evals/cases/`.
+
+## Stealth
+
+The overlay and every iView window set `NSWindow.sharingType = .none`. macOS then excludes them from screen sharing (Zoom, Meet, Teams…), screenshots and screen recordings.
+
+Other properties:
+
+- The overlay is a non-activating panel, so clicking it doesn't take focus from your call app.
+- iView has no Dock icon and no ⌘-Tab entry.
+- No bot joins the call, because audio is captured locally.
+
+**Self-test.** The first time you start a session after launch, iView checks that the overlay really is hidden. You can re-run the check any time by clicking the eye badge in the toolbar.
+
+1. It captures the overlay's screen area the way a screen-sharing app would.
+2. It hides the overlay and captures again.
+3. It compares the two captures. If they differ, the toolbar shows a red **Visible in screen share** warning; in that case use Phone Mode or don't share that screen.
+
+`IVIEW_DEBUG_VISIBLE=1` makes windows capturable, for screenshots and demos only.
