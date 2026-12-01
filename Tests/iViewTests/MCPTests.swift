@@ -2,8 +2,13 @@ import Testing
 import Foundation
 @testable import iView
 
+/// Every suite that changes global state (`Store.root`, `Trace.current`) lives inside this one,
+/// so they run one test at a time.
+@Suite(.serialized) struct DataFolderTests {}
+
+extension DataFolderTests {
 @MainActor
-@Suite(.serialized) struct MCPServerTests {
+@Suite struct MCPServerTests {
 
     func call(_ server: MCPServer, _ json: String) throws -> [String: Any] {
         let out = try #require(server.handle(json))
@@ -105,6 +110,8 @@ import Foundation
         let msgs = (r["result"] as? [String: Any])?["messages"] as? [[String: Any]]
         #expect(((msgs?.first?["content"] as? [String: Any])?["text"] as? String)?.contains("Hooli") == true)
     }
+}
+
 }
 
 @Suite struct ConnectorInstallerTests {

@@ -172,7 +172,9 @@ final class AppState {
         }
     }
 
-    var llm: any LLMClient { LLMService.client(settings: settings) }
+    var llm: any LLMClient { llmOverride ?? LLMService.client(settings: settings) }
+    /// Replaces the model client (tests).
+    @ObservationIgnored var llmOverride: (any LLMClient)?
 
     func registerHotkeys() {
         HotkeyManager.shared.register(settings.hotkeys) { [weak self] action in

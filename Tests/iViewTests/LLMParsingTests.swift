@@ -95,7 +95,11 @@ import Foundation
         let s = u.snapshot
         #expect(s.inputTokens == 10 && s.outputTokens == 10 && s.stopReason == "STOP" && s.servedModel == "gemini-3-flash")
     }
+}
 
+extension DataFolderTests {
+/// Uses the global current trace, so it runs with the other global-state suites.
+@Suite struct TracedStreamTests {
     @Test func tracedStreamRecordsTheCall() async throws {
         let tracer = tempTracer()
         Trace.current = tracer
@@ -117,4 +121,5 @@ import Foundation
         tracer.flush()
         #expect(try String(contentsOf: tracer.dir.appendingPathComponent("blobs/\(blob).txt"), encoding: .utf8) == "hello there")
     }
+}
 }

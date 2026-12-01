@@ -189,8 +189,9 @@ struct SignalDetectorTests {
     }
 }
 
+extension DataFolderTests {
 @MainActor
-@Suite(.serialized) struct SessionRecoveryTests {
+@Suite struct SessionRecoveryTests {
     @Test func rebuildsAnInterruptedSessionFromItsTrace() throws {
         useFreshDataDir()
         let store = SessionStore()
@@ -231,6 +232,8 @@ struct SignalDetectorTests {
         #expect(!Tracer.exists(empty.sessionID))
         #expect(Tracer.exists(current.sessionID))
     }
+}
+
 }
 
 struct SessionRecordCompatibilityTests {

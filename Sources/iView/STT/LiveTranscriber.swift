@@ -52,10 +52,19 @@ final class LiveTranscriber {
         set { recorderSlot.recorder = newValue }
     }
 
+    /// Off with `IVIEW_NO_AUDIO=1` (tests and scripted runs): sessions run on typed input only.
+    @ObservationIgnored var audioEnabled = ProcessInfo.processInfo.environment["IVIEW_NO_AUDIO"] != "1"
+
     init(transcript: Transcript) { self.transcript = transcript }
 
     func start(settings: AppSettings) async throws {
         self.settings = settings
+        guard audioEnabled else {
+            engineName = "No audio"
+            running = true
+            Trace.log(TraceType.sttEngine, ["state": "started", "engine": "none", "mic": false, "systemAudio": false])
+            return
+        }
         guard await MicCapture.requestPermission() else { throw AudioError.micDenied }
 
         try await startEngines(useDeepgram: wantsDeepgram)
