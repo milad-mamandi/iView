@@ -35,6 +35,7 @@ struct DebriefTab: View {
                 Label("This session is still running. Labels can be added once it stops.", systemImage: "record.circle")
                     .font(.caption).foregroundStyle(.orange)
             }
+            if let qa = session.qa { QASection(report: qa) }
             if timeline?.events.isEmpty == true {
                 Label("No trace for this session (it was recorded before tracing existed), so timings and model calls aren't available.",
                       systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
@@ -85,6 +86,17 @@ struct DebriefTab: View {
             if session.endReason == .interrupted {
                 Label("Recovered after a crash", systemImage: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
             }
+            Button(state.qaInProgress.contains(session.id) ? "Reviewing…" : (session.qa == nil ? "Copilot QA" : "Redo QA")) {
+                state.generateQA(session.id)
+            }
+            .disabled(state.qaInProgress.contains(session.id) || session.inProgress)
+            .help("Ask the main model where the copilot failed in this session and what to change (one model call)")
+            Button("Copy for Claude Code") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(CopilotQA.markdown(session.qa, model: model), forType: .string)
+                state.show(.info, "Copied the QA findings and trace digest.")
+            }
+            .help("Copies the QA findings, a digest of the trace and the replay command, for fixing iView with Claude Code")
         }
         .font(.caption)
         .labelStyle(.titleAndIcon)
@@ -475,5 +487,49 @@ final class DebriefAudio {
         players.forEach { $0.stop() }
         players = []
         isPlaying = false
+    }
+}
+
+/// The Copilot QA findings for a session.
+private struct QASection: View {
+    let report: CopilotQAReport
+    @Local private var expanded = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(report.summary).textSelection(.enabled)
+                if !report.scores.isEmpty {
+                    HStack(spacing: 12) {
+                        ForEach(report.scores.sorted { $0.key < $1.key }, id: \.key) { k, v in
+                            Text("\(k) \(v)/10").foregroundStyle(scoreColor(v))
+                        }
+                    }
+                    .font(.caption.bold())
+                }
+                ForEach(report.findings) { f in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(f.severity.uppercased()).font(.caption2.bold())
+                                .foregroundStyle(f.severity == "high" ? .red : f.severity == "medium" ? .orange : .secondary)
+                            Text(f.title).font(.system(size: 12, weight: .semibold))
+                            Text(f.category).font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(f.evidence, id: \.self) { Text("• \($0)").font(.caption).foregroundStyle(.secondary) }
+                        Text("Cause: \(f.likelyCause)").font(.caption)
+                        Text("Fix \(f.fixTarget): \(f.fixChange)").font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 260)
+        } label: {
+            Text("Copilot QA · \(report.findings.count) findings · prompts \(report.promptVersion.isEmpty ? "?" : report.promptVersion)")
+                .font(.headline)
+        }
     }
 }

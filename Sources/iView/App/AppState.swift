@@ -48,6 +48,7 @@ final class AppState {
     let profiles = ProfileStore()
     let sessions = SessionStore()
     var reportsInProgress: Set<UUID> = []
+    var qaInProgress: Set<UUID> = []
     /// True while the current session is a mock interview.
     var isMockSession = false
     var settingsAutoAnswerBeforeMock = true
@@ -483,6 +484,23 @@ final class AppState {
         if pendingFlag?.id == id { pendingFlag = nil }
         Trace.log(TraceType.flagUpdate, ["flag": .id(id), "category": .s(category?.rawValue), "note": note.map { .string($0) } ?? .null])
         scheduleAutosave()
+    }
+
+    /// Reviews how the copilot did in a session (on demand; one model call).
+    func generateQA(_ id: UUID) {
+        guard let session = sessions.session(id), !qaInProgress.contains(id) else { return }
+        qaInProgress.insert(id)
+        let model = DebriefModel(session: session, timeline: TraceTimeline.load(id))
+        let llm = self.llm
+        Task {
+            defer { qaInProgress.remove(id) }
+            do {
+                let report = try await CopilotQA.generate(model: model, llm: llm)
+                sessions.update(id) { $0.qa = report }
+            } catch {
+                show(.error, "Copilot QA failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// Called after "Delete all data" so in-memory copies are dropped too.
