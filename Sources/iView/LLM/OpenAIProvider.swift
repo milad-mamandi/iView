@@ -51,7 +51,7 @@ struct OpenAIProvider: LLMProvider {
 
     func stream(_ request: LLMRequest, model: String) -> AsyncThrowingStream<String, Error> {
         SSE.streamPOST(url: baseURL.appendingPathComponent("v1/chat/completions"), headers: headers,
-                       body: body(for: request, model: model), handle: Self.parse)
+                       body: body(for: request, model: model), handle: { try Self.parse($0) })
     }
 
     func listModels() async throws -> [String] {
