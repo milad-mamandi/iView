@@ -70,3 +70,30 @@ struct CopilotQATests {
         #expect(md.contains("[high] Design prompts skipped") && md.contains("scripts/replay.sh"))
     }
 }
+
+struct InsightsTests {
+    @Test func groupsByBuildAndPromptVersion() {
+        var b1 = TraceBuilder()
+        let a = b1.answer(at: 1)
+        b1.add(TraceType.llmCall, at: 1, answer: a, ["call": "i", "purpose": "instant", "model": "haiku"])
+        b1.add(TraceType.llmDone, at: 2, answer: a, ["call": "i", "ttftMs": 700, "totalMs": 900, "inputTokens": 100, "outputTokens": 10])
+        b1.add(TraceType.uiAction, at: 5, ["action": "answerNow"])
+        var r1 = b1.timeline.record(base: nil)
+        r1.gitCommit = "abc"; r1.promptVersion = "p1"
+        r1.flags = [SessionFlag(at: Date(), source: .hotkey, category: .missedQuestion)]
+        var b2 = TraceBuilder()
+        _ = b2.answer(at: 1)
+        var r2 = b2.timeline.record(base: nil)
+        r2.gitCommit = "def"; r2.promptVersion = "p2"
+        r2.startedAt = r1.startedAt.addingTimeInterval(86_400)
+        let timelines = [r1.id: b1.timeline, r2.id: b2.timeline]
+        let groups = Insights.compute(sessions: [r1, r2], timeline: { timelines[$0]! })
+        #expect(groups.map(\.id) == ["def·p2", "abc·p1"]) // newest first
+        let old = groups[1]
+        #expect(old.answers == 1 && old.answerNow == 1 && old.count(.missedQuestion) == 1)
+        #expect(old.instantTTFT == [700] && old.inputTokens == 100)
+        #expect(old.per10(old.count(.missedQuestion)) == 10)
+        #expect(Insights.percentile([100, 200, 300, 400, 500], 0.9) == 500)
+        #expect(Insights.markdown(groups).contains("| abc · prompts p1 |"))
+    }
+}
