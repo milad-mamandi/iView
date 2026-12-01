@@ -183,6 +183,14 @@ struct FakeLLM: LLMClient {
             return #"{"needsAnswer": \#(needs), "question": "\#(escaped)", "mode": "behavioral", "isFollowUp": false}"#
         }
         if prompt.contains("Reply with exactly \"OK\"") { return "OK" }
+        if request.system == AnswerJudge.system {
+            return prompt.contains("## SCRIPT A")
+                ? #"{"winner": "tie", "scoreA": 6, "scoreB": 6, "reason": "Fake judge: no real comparison."}"#
+                : #"{"score": 6, "pass": false, "reason": "Fake judge: no real grading."}"#
+        }
+        if request.system == CopilotQA.system {
+            return #"{"summary": "Fake QA review.", "scores": {"detection": 5}, "findings": []}"#
+        }
         if prompt.contains("INSTANT MODE") { return "Great question. At my last role I led this.\n- Context\n- Action\n- Result" }
         return "At my last company I ⟦led a team of five⟧ to rebuild the payments service. We cut latency by ⟦40%⟧ and I'd do it the same way again."
     }

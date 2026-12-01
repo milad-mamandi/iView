@@ -97,3 +97,147 @@ struct InsightsTests {
         #expect(Insights.markdown(groups).contains("| abc · prompts p1 |"))
     }
 }
+
+/// A scripted model that answers judge prompts with `judge` and everything else with FakeLLM defaults or `answer`.
+func scriptedLLM(judge: String = #"{"winner":"B","scoreA":4,"scoreB":8,"reason":"B answers the question"}"#,
+                 answer: String? = nil) -> FakeLLM {
+    FakeLLM(delay: .zero, responder: { role, req in
+        if req.system == AnswerJudge.system { return judge }
+        if let answer, !req.system.contains("Reply with ONLY a JSON object: {\"needsAnswer\"") { return answer }
+        return FakeLLM.defaultResponse(role, req)
+    })
+}
+
+struct ReplayerTests {
+    func missedQuestionSession() -> (TraceBuilder, SessionRecord, UUID) {
+        var b = TraceBuilder()
+        let u = UUID()
+        b.utterance(.interviewer, "Can you walk me through the architecture you built?", from: 1, to: 4, id: u)
+        b.add(TraceType.detectResult, at: 5, ["utterance": .id(u), "action": "noQuestion", "needsAnswer": false, "ms": 700])
+        b.utterance(.me, "Sure, so…", from: 8, to: 20)
+        b.utterance(.interviewer, "Okay great.", from: 21, to: 22)
+        var r = b.timeline.record(base: nil)
+        r.flags = [SessionFlag(at: b.at(9), source: .hotkey, category: .missedQuestion)]
+        return (b, r, u)
+    }
+
+    @Test func labelsComeFromFlags() {
+        let (b, r, u) = missedQuestionSession()
+        let cases = Replayer.detectionCases(b.timeline, record: r)
+        #expect(cases.count == 2)
+        let c = cases[0]
+        #expect(c.utterance.id == u && c.expected == true && c.original == .noQuestion)
+        #expect(c.transcript.contains("walk me through") && !c.transcript.contains("Sure, so"))
+        #expect(cases[1].expected == nil)
+    }
+
+    @Test func verdicts() {
+        let yes = Replayer.Decision.answered(question: "q", mode: "technical")
+        #expect(Replayer.verdict(original: .noQuestion, new: yes, expected: true) == .fixed)
+        #expect(Replayer.verdict(original: yes, new: .skipped("lowScore"), expected: true) == .regressed)
+        #expect(Replayer.verdict(original: .noQuestion, new: .noQuestion, expected: true) == .stillWrong)
+        #expect(Replayer.verdict(original: yes, new: .noQuestion, expected: nil) == .changed)
+        #expect(Replayer.verdict(original: .noQuestion, new: .skipped("trivial"), expected: nil) == .same)
+    }
+
+    @Test func detectionReplayShowsTheFix() async {
+        let (b, r, _) = missedQuestionSession()
+        let results = await Replayer(llm: scriptedLLM()).replayDetection(Replayer.detectionCases(b.timeline, record: r))
+        #expect(results[0].verdict == .fixed) // the fake detector answers clear questions
+        #expect(results[1].new == .skipped("lowScore"))
+        let md = Replayer.Report(sessions: [r], detection: results).markdown
+        #expect(md.contains("Fixed: 1") && md.contains("### fixed:"))
+    }
+
+    @Test func answerReplayRebuildsPromptsAndJudges() async {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Why are you leaving?", from: 1, to: 3)
+        let a = b.answer(at: 4, question: "Why are you leaving?", full: "Old answer")
+        b.utterance(.interviewer, "Later question that must not leak", from: 30, to: 32)
+        var r = b.timeline.record(base: nil)
+        r.ratings = [AnswerRating(answerID: a, good: false, wanted: "be positive about my current team")]
+        let cases = Replayer.answerCases(b.timeline, record: r, flaggedOnly: true)
+        #expect(cases.count == 1)
+        #expect(cases[0].user.contains("Why are you leaving?") && !cases[0].user.contains("must not leak"))
+        #expect(cases[0].wanted == "be positive about my current team")
+        let results = await Replayer(llm: scriptedLLM(answer: "New answer")).replayAnswers(cases)
+        #expect(results[0].newAnswer == "New answer")
+        #expect(results[0].winner != nil) // B wins; which side that is depends on the random order
+        #expect(Replayer.answerCases(b.timeline, record: b.timeline.record(base: nil), flaggedOnly: true).isEmpty)
+    }
+
+    @Test func judgeOrderIsUndone() async throws {
+        let judge = AnswerJudge(llm: scriptedLLM())
+        let (w1, _) = try await judge.compare(question: "q", interviewer: "", profileBrief: "", wanted: nil, first: "old", second: "new", swap: false)
+        let (w2, _) = try await judge.compare(question: "q", interviewer: "", profileBrief: "", wanted: nil, first: "old", second: "new", swap: true)
+        #expect(w1 == 2 && w2 == 1) // "B" is `second` unswapped, `first` when swapped
+    }
+}
+
+struct EvalTests {
+    @Test func detectionCasePassesAndFails() async {
+        let (b, r, _) = ReplayerTests().missedQuestionSession()
+        let dc = Replayer.detectionCases(b.timeline, record: r)[0]
+        let runner = EvalRunner(llm: scriptedLLM())
+        #expect(await runner.run(.detection(dc, shouldAnswer: true, record: r)).pass)
+        #expect(!(await runner.run(.detection(dc, shouldAnswer: false, record: r)).pass))
+    }
+
+    @Test func answerCaseUsesJudgeAndRequiredPhrases() async {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Why are you leaving?", from: 1, to: 3)
+        let a = b.answer(at: 4, question: "Why are you leaving?")
+        var r = b.timeline.record(base: nil)
+        r.ratings = [AnswerRating(answerID: a, good: false, wanted: "mention growth")]
+        let ac = Replayer.answerCases(b.timeline, record: r, flaggedOnly: true)[0]
+        var c = EvalCase.answer(ac, wanted: "mention growth", record: r)
+        c.mustInclude = ["growth"]
+        let passing = scriptedLLM(judge: #"{"score":8,"pass":true,"reason":"ok"}"#, answer: "I want more ⟦growth⟧ in scope.")
+        #expect(await EvalRunner(llm: passing).run(c).pass)
+        let missing = scriptedLLM(judge: #"{"score":8,"pass":true,"reason":"ok"}"#, answer: "I want a change.")
+        let result = await EvalRunner(llm: missing).run(c)
+        #expect(!result.pass && result.detail.contains("missing: growth"))
+        // Round trip.
+        let back = try? Store.decoder.decode(EvalCase.self, from: Store.encoder.encode(c))
+        #expect(back?.id == c.id && back?.wanted == c.wanted && back?.settings == c.settings && back?.conversation == c.conversation)
+    }
+}
+
+struct CLIParseTests {
+    @Test func parsesOptions() throws {
+        let o = try CLI.parse(["--replay", "abc123", "--stage", "all", "--flagged", "--limit", "5", "--model", "main=openai:gpt-5", "--yes"])
+        #expect(o.target == "abc123" && o.stage == "all" && o.flagged && o.limit == 5 && o.yes)
+        #expect(o.models[.main] == ModelRef(provider: .openai, model: "gpt-5"))
+        #expect(try CLI.parse(["--replay", "--flagged"]).target == "last")
+        #expect(throws: CLI.UsageError.self) { try CLI.parse(["--replay", "x", "--stage", "nope"]) }
+        #expect(throws: CLI.UsageError.self) { try CLI.parse(["--replay", "x", "--model", "main=gpt"]) }
+    }
+}
+
+extension DataFolderTests {
+@MainActor
+@Suite struct EvalStoreTests {
+    @Test func promotesLabeledMomentsOnce() {
+        useFreshDataDir()
+        // A traced session on disk with a missed question and a 👎 answer.
+        let id = UUID()
+        let t = Tracer(sessionID: id, start: Date().addingTimeInterval(-60))
+        t.log(TraceType.sessionStart, at: t.start)
+        let u = UUID()
+        t.log(TraceType.sttTurnEnd, ["utterance": .id(u), "speaker": "interviewer", "text": "Walk me through your design?"])
+        let a = UUID()
+        t.log(TraceType.answerStart, answerID: a, ["kind": "answer", "mode": "systemDesign", "question": "Walk me through your design?"])
+        t.log(TraceType.answerDone, answerID: a, ["full": .string(t.blob("Weak answer"))])
+        t.close()
+        var r = TraceTimeline.load(id).record(base: nil)
+        r.flags = [SessionFlag(at: Date(), source: .hotkey, category: .missedQuestion, utteranceID: u)]
+        r.ratings = [AnswerRating(answerID: a, good: false, wanted: "start with requirements")]
+        #expect(EvalStore.promoteLabels(sessions: [r]) == 2)
+        #expect(EvalStore.promoteLabels(sessions: [r]) == 0)
+        let cases = EvalStore.all()
+        #expect(Set(cases.map(\.kind)) == [.detection, .answer])
+        #expect(cases.first { $0.kind == .answer }?.wanted == "start with requirements")
+        #expect(cases.first { $0.kind == .detection }?.shouldAnswer == true)
+    }
+}
+}

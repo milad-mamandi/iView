@@ -6,6 +6,11 @@ if CommandLine.arguments.contains("--mcp") {
     exit(0)
 }
 
+// `iView --replay …` / `iView --eval …`: tuning tools (see Sources/iView/Tuning/CLI.swift).
+if CommandLine.arguments.contains("--replay") || CommandLine.arguments.contains("--eval") {
+    exit(CLI.run(Array(CommandLine.arguments.dropFirst())))
+}
+
 // A menu-bar-only (LSUIElement) app: no Dock icon, no Cmd-Tab entry.
 MainActor.assumeIsolated {
     let app = NSApplication.shared
