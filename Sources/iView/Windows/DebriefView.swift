@@ -1,0 +1,479 @@
+import AVFoundation
+import SwiftUI
+
+/// Review a session moment by moment: what was asked, what the copilot did and how fast,
+/// what you flagged (and what was flagged automatically). Rate answers and fix flags here;
+/// replay and the Copilot QA report build on these labels.
+struct DebriefTab: View {
+    @Environment(AppState.self) private var state
+    let session: SessionRecord
+    @Local private var timeline: TraceTimeline?
+    @Local private var filter = DebriefModel.Filter.problems
+    @Local private var selection: String?
+    @Local private var audio = DebriefAudio()
+
+    var body: some View {
+        Group {
+            if let timeline {
+                let model = DebriefModel(session: session, timeline: timeline)
+                content(model)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: session.id) { timeline = TraceTimeline.load(session.id) }
+        .onChange(of: session.endedAt) { timeline = TraceTimeline.load(session.id) }
+        .onDisappear { audio.stop() }
+    }
+
+    @ViewBuilder
+    private func content(_ model: DebriefModel) -> some View {
+        let items = model.filtered(filter)
+        VStack(alignment: .leading, spacing: 8) {
+            header(model)
+            if session.inProgress {
+                Label("This session is still running. Labels can be added once it stops.", systemImage: "record.circle")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if timeline?.events.isEmpty == true {
+                Label("No trace for this session (it was recorded before tracing existed), so timings and model calls aren't available.",
+                      systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+            }
+            HSplitView {
+                List(items, selection: $selection) { item in
+                    DebriefRow(model: model, item: item).tag(item.id)
+                }
+                .frame(minWidth: 340)
+                .overlay {
+                    if items.isEmpty {
+                        ContentUnavailableView(filter == .all ? "Nothing recorded" : "Nothing here",
+                                               systemImage: filter == .flags ? "flag" : "checkmark.circle",
+                                               description: Text(filter == .problems ? "No flags, failures or bad ratings." : ""))
+                    }
+                }
+                Group {
+                    if let id = selection, let item = model.items.first(where: { $0.id == id }) {
+                        ScrollView {
+                            DebriefInspector(model: model, item: item, audio: audio, editable: !session.inProgress)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        ContentUnavailableView("Select a moment", systemImage: "text.magnifyingglass",
+                                               description: Text("See the detected question, prompts, timings and tokens, and rate the answer."))
+                    }
+                }
+                .frame(minWidth: 360, maxWidth: .infinity)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func header(_ model: DebriefModel) -> some View {
+        let s = model.summary
+        return HStack(spacing: 14) {
+            Picker("Show", selection: $filter) {
+                ForEach(DebriefModel.Filter.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            Label("\(s.manual) flagged by you", systemImage: "flag.fill").foregroundStyle(.red)
+            Label("\(s.auto) automatic", systemImage: "flag").foregroundStyle(.orange)
+            Label("\(s.answers) answers", systemImage: "text.bubble")
+            if let ttft = s.medianTTFT { Label("median first words \(ms(ttft))", systemImage: "timer") }
+            Spacer()
+            if session.endReason == .interrupted {
+                Label("Recovered after a crash", systemImage: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
+            }
+        }
+        .font(.caption)
+        .labelStyle(.titleAndIcon)
+    }
+}
+
+func ms(_ v: Int?) -> String {
+    guard let v else { return "–" }
+    return v >= 1000 ? String(format: "%.1f s", Double(v) / 1000) : "\(v) ms"
+}
+
+// MARK: Rows
+
+private struct DebriefRow: View {
+    let model: DebriefModel
+    let item: DebriefItem
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(model.offset(item.at)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary).frame(width: 42, alignment: .leading)
+            Image(systemName: icon).foregroundStyle(color).frame(width: 16)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 12, weight: isBold ? .semibold : .regular)).lineLimit(3)
+                badges
+            }
+        }
+        .padding(.vertical, 2)
+        .opacity(isDimmed ? 0.55 : 1)
+    }
+
+    private var isBold: Bool { if case .answer = item.kind { true } else if case .flag = item.kind { true } else { false } }
+
+    private var isDimmed: Bool {
+        if case .answer(let a) = item.kind { return a.status == .cancelled }
+        return false
+    }
+
+    private var icon: String {
+        switch item.kind {
+        case .utterance(let u): u.speaker == .me ? "person.fill" : "person.wave.2.fill"
+        case .answer(let a): a.status == .failed ? "exclamationmark.bubble.fill" : "text.bubble.fill"
+        case .flag(let f): f.isAuto ? "flag" : "flag.fill"
+        case .system: "exclamationmark.triangle"
+        }
+    }
+
+    private var color: Color {
+        switch item.kind {
+        case .utterance(let u): u.speaker == .me ? .green : .orange
+        case .answer(let a): a.status == .failed ? .red : .blue
+        case .flag(let f): f.isAuto ? .orange : .red
+        case .system: .yellow
+        }
+    }
+
+    private var title: String {
+        switch item.kind {
+        case .utterance(let u): u.text
+        case .answer(let a): a.question
+        case .flag(let f):
+            [f.category?.label ?? (f.isAuto ? "Automatic flag" : "Flag"), f.note].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .system(let e): DebriefInspector.describe(e)
+        }
+    }
+
+    @ViewBuilder private var badges: some View {
+        switch item.kind {
+        case .answer(let a):
+            let m = model.metrics(for: a.id)
+            HStack(spacing: 6) {
+                Text(a.mode.label)
+                if let d = m.detectMs { Text("detect \(ms(d))") }
+                if let i = m.instantTTFTms { Text("first line \(ms(i))") }
+                if let f = m.fullTTFTms { Text("answer \(ms(f))") }
+                if a.status == .cancelled { Text("replaced") }
+                if let r = model.session.rating(for: a.id) { Image(systemName: r.good ? "hand.thumbsup.fill" : "hand.thumbsdown.fill") }
+                if !model.flags(forAnswer: a.id).isEmpty { Image(systemName: "flag.fill").foregroundStyle(.red) }
+            }
+            .font(.caption2).foregroundStyle(.secondary)
+        case .utterance(let u) where u.speaker == .interviewer:
+            if let d = model.detection(forUtterance: u.id) {
+                Text(DebriefInspector.describeDetection(d)).font(.caption2).foregroundStyle(.secondary)
+            }
+        case .flag(let f) where f.isAuto:
+            Text(f.signal ?? "").font(.caption2.monospaced()).foregroundStyle(.secondary)
+        default: EmptyView()
+        }
+    }
+}
+
+// MARK: Inspector
+
+private struct BlobSheet: Identifiable {
+    var id: String { title }
+    var title: String
+    var text: String
+}
+
+private struct DebriefInspector: View {
+    @Environment(AppState.self) private var state
+    let model: DebriefModel
+    let item: DebriefItem
+    let audio: DebriefAudio
+    let editable: Bool
+    @Local private var sheet: BlobSheet?
+    @Local private var wanted = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(model.offset(item.at)).font(.headline.monospacedDigit())
+                Text(item.at.formatted(date: .omitted, time: .standard)).foregroundStyle(.secondary)
+                Spacer()
+                if model.session.hasAudio { audioButton }
+            }
+            switch item.kind {
+            case .utterance(let u): utterance(u)
+            case .answer(let a): answer(a)
+            case .flag(let f): flag(f)
+            case .system(let e): Text(Self.describe(e)).textSelection(.enabled)
+            }
+        }
+        .sheet(item: $sheet) { s in
+            VStack(alignment: .leading) {
+                HStack {
+                    Text(s.title).font(.headline)
+                    Spacer()
+                    Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s.text, forType: .string) }
+                    Button("Done") { sheet = nil }.keyboardShortcut(.defaultAction)
+                }
+                ScrollView { Text(s.text).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+            }
+            .padding()
+            .frame(minWidth: 640, minHeight: 480)
+        }
+    }
+
+    private var audioButton: some View {
+        Button {
+            audio.isPlaying ? audio.stop() : audio.play(sessionID: model.session.id, at: item.at, starts: model.audioStarts)
+        } label: {
+            Label(audio.isPlaying ? "Stop" : "Play this moment", systemImage: audio.isPlaying ? "stop.fill" : "play.fill")
+        }
+    }
+
+    // Utterance
+
+    @ViewBuilder private func utterance(_ u: Utterance) -> some View {
+        Text(u.speaker == .me ? "You said" : "Interviewer said").font(.caption.bold()).foregroundStyle(.secondary)
+        Text(u.text).textSelection(.enabled)
+        if u.speaker == .interviewer {
+            Text("Auto-detect").font(.caption.bold()).foregroundStyle(.secondary)
+            Text(model.detection(forUtterance: u.id).map(Self.describeDetection) ?? "No decision recorded for this turn.")
+                .textSelection(.enabled)
+            Text("Heuristic question score: \(String(format: "%.2f", QuestionDetector.heuristicScore(u.text)))")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if editable {
+            flagMenu(answer: nil, utterance: u.id, at: u.end)
+        }
+    }
+
+    // Answer
+
+    @ViewBuilder private func answer(_ a: CopilotAnswer) -> some View {
+        let m = model.metrics(for: a.id)
+        let calls = model.timeline.calls(for: a.id)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Interviewer asked").font(.caption.bold()).foregroundStyle(.secondary)
+            ForEach(model.interviewerContext(before: a.createdAt)) { u in Text("“\(u.text)”").italic().textSelection(.enabled) }
+            Text("Copilot answered").font(.caption.bold()).foregroundStyle(.secondary).padding(.top, 4)
+            Text(a.question).font(.system(size: 13, weight: .semibold)).textSelection(.enabled)
+            Text("\(a.mode.label) · \(a.kind.rawValue) · \(a.status.rawValue)\(trigger(a).map { " · \($0)" } ?? "")")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+            GridRow { Text("Detect").bold(); Text(ms(m.detectMs)) }
+            GridRow { Text("First line").bold(); Text(ms(m.instantTTFTms)) }
+            GridRow { Text("Answer starts").bold(); Text(ms(m.fullTTFTms)) }
+            GridRow { Text("Answer done").bold(); Text(ms(m.fullTotalMs)) }
+            GridRow { Text("Tokens").bold(); Text("\(m.inputTokens) in (\(m.cacheReadTokens) cached) · \(m.outputTokens) out") }
+        }
+        .font(.caption)
+        if !calls.isEmpty {
+            Text("Model calls").font(.caption.bold()).foregroundStyle(.secondary)
+            ForEach(calls) { c in callRow(c) }
+        }
+        if !a.instant.isEmpty {
+            Text("First line").font(.caption.bold()).foregroundStyle(.secondary)
+            MarkedTextView.window(a.instant, size: 12)
+        }
+        Text("Script").font(.caption.bold()).foregroundStyle(.secondary)
+        MarkedTextView.window(a.full.isEmpty ? "(no text)" : a.full, size: 12)
+        if let v = a.verification {
+            Text("Verifier: \(v)").font(.caption).foregroundStyle(v.hasPrefix("✓") ? .green : .orange).textSelection(.enabled)
+        }
+        if !a.refinements.isEmpty {
+            Text("Refined: \(a.refinements.joined(separator: " → "))").font(.caption).foregroundStyle(.secondary)
+        }
+        if let e = a.error { Text("Error: \(e)").font(.caption).foregroundStyle(.red).textSelection(.enabled) }
+        if editable { rating(a) ; flagMenu(answer: a.id, utterance: nil, at: a.createdAt) }
+    }
+
+    private func trigger(_ a: CopilotAnswer) -> String? {
+        model.timeline.events.first { $0.type == TraceType.answerStart && $0.answerID == a.id }?["trigger"]?.string
+    }
+
+    private func callRow(_ c: TraceTimeline.Call) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text(c.purpose).bold()
+                Text("\(c.provider) · \(c.model)").foregroundStyle(.secondary)
+                Text("effort \(c.effort)").foregroundStyle(.secondary)
+                Spacer()
+                Text("\(ms(c.ttftMs)) / \(ms(c.totalMs))")
+            }
+            HStack(spacing: 8) {
+                Text("\(c.inputTokens ?? 0) in · \(c.cacheReadTokens ?? 0) cached · \(c.outputTokens ?? 0) out · \(c.stopReason ?? (c.cancelled ? "cancelled" : c.error != nil ? "error" : "–"))")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                blobButton("System", c.systemHash, title: "System prompt · \(c.purpose)")
+                blobButton("Messages", c.messagesHash, title: "Messages · \(c.purpose)")
+                blobButton("Response", c.responseHash, title: "Response · \(c.purpose)")
+            }
+            if let e = c.error { Text(e).foregroundStyle(.red).textSelection(.enabled) }
+        }
+        .font(.caption)
+        .padding(6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+    }
+
+    @ViewBuilder private func blobButton(_ label: String, _ hash: String?, title: String) -> some View {
+        if let hash, let text = model.timeline.blob(hash) {
+            Button(label) { sheet = BlobSheet(title: title, text: text) }.buttonStyle(.link)
+        }
+    }
+
+    @ViewBuilder private func rating(_ a: CopilotAnswer) -> some View {
+        let current = model.session.rating(for: a.id)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Was this answer useful?").font(.caption.bold()).foregroundStyle(.secondary)
+            HStack {
+                Button { rate(a.id, good: true) } label: { Image(systemName: current?.good == true ? "hand.thumbsup.fill" : "hand.thumbsup") }
+                Button { rate(a.id, good: false) } label: { Image(systemName: current?.good == false ? "hand.thumbsdown.fill" : "hand.thumbsdown") }
+                if current != nil { Button("Clear") { clearRating(a.id) }.buttonStyle(.link) }
+            }
+            if current?.good == false {
+                TextField("What did you need instead? (used to judge future versions)", text: $wanted, axis: .vertical)
+                    .lineLimit(2...5)
+                    .onAppear { wanted = current?.wanted ?? "" }
+                    .onSubmit { rate(a.id, good: false) }
+                Button("Save") { rate(a.id, good: false) }.disabled(wanted == (current?.wanted ?? ""))
+            }
+        }
+    }
+
+    private func rate(_ id: UUID, good: Bool) {
+        state.sessions.update(model.session.id) { s in
+            s.ratings.removeAll { $0.answerID == id }
+            s.ratings.append(AnswerRating(answerID: id, good: good, wanted: good ? "" : wanted))
+        }
+    }
+
+    private func clearRating(_ id: UUID) {
+        state.sessions.update(model.session.id) { $0.ratings.removeAll { $0.answerID == id } }
+    }
+
+    // Flag
+
+    @ViewBuilder private func flag(_ f: SessionFlag) -> some View {
+        Text(f.isAuto ? "Flagged automatically" : "Flagged by you (\(f.source.rawValue))").font(.caption.bold()).foregroundStyle(.secondary)
+        if let signal = f.signal {
+            Text("\(signal): \(SignalDetector.descriptions[signal] ?? "")").font(.caption).foregroundStyle(.secondary)
+        }
+        if let id = f.answerID, let a = model.answers[id] {
+            Text("Answer on screen: \(a.question)").font(.caption).textSelection(.enabled)
+        }
+        if let id = f.utteranceID, let u = (model.session.utterances + model.timeline.utterances).first(where: { $0.id == id }) {
+            Text("Last words: “\(u.text)”").font(.caption).italic().textSelection(.enabled)
+        }
+        if editable {
+            Picker("What went wrong", selection: Binding(get: { f.category }, set: { c in updateFlag(f.id) { $0.category = c } })) {
+                Text("Not set").tag(SessionFlag.Category?.none)
+                ForEach(SessionFlag.Category.allCases) { Text($0.label).tag(Optional($0)) }
+            }
+            .fixedSize()
+            TextField("Note", text: Binding(get: { f.note }, set: { v in updateFlag(f.id) { $0.note = v } }), axis: .vertical)
+                .lineLimit(2...6)
+            Button("Remove flag", role: .destructive) {
+                state.sessions.update(model.session.id) { $0.flags.removeAll { $0.id == f.id } }
+            }
+        } else {
+            Text([f.category?.label, f.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+        }
+    }
+
+    private func updateFlag(_ id: UUID, _ change: @escaping (inout SessionFlag) -> Void) {
+        state.sessions.update(model.session.id) { s in
+            if let i = s.flags.firstIndex(where: { $0.id == id }) { change(&s.flags[i]) }
+        }
+    }
+
+    private func flagMenu(answer: UUID?, utterance: UUID?, at: Date) -> some View {
+        Menu("Flag this…") {
+            ForEach(SessionFlag.Category.allCases) { c in
+                Button(c.label) {
+                    state.sessions.update(model.session.id) {
+                        $0.flags.append(SessionFlag(at: at, source: .review, category: c, answerID: answer, utteranceID: utterance))
+                    }
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    // Descriptions
+
+    static func describe(_ e: TraceEvent) -> String {
+        switch e.type {
+        case TraceType.sttEngine:
+            switch e["state"]?.string {
+            case "lost": "Speech-to-text dropped: \(e["error"]?.string ?? "")"
+            case "fallback": "Switched to on-device speech-to-text"
+            case "systemAudioFailed": "Interviewer audio unavailable: \(e["error"]?.string ?? "")"
+            default: "Speech-to-text error: \(e["error"]?.string ?? "")"
+            }
+        case TraceType.audioSilent: "No \(e["speaker"]?.string == "me" ? "microphone" : "interviewer") audio for over a minute"
+        case TraceType.detectError: "Question detection failed: \(e["error"]?.string ?? "")"
+        case TraceType.notice: e["text"]?.string ?? "Notice"
+        default: e.type
+        }
+    }
+
+    static func describeDetection(_ e: TraceEvent) -> String {
+        if e.type == TraceType.detectSkip {
+            let reason = switch e["reason"]?.string {
+            case "lowScore": "didn't look like a question"
+            case "trivial": "just an acknowledgement"
+            case "autoAnswerOff": "auto-answer was off"
+            default: e["reason"]?.string ?? "?"
+            }
+            return "Skipped without asking the model: \(reason) (score \(String(format: "%.2f", e["score"]?.double ?? 0)))"
+        }
+        let took = e["ms"]?.int.map { " in \(ms($0))" } ?? ""
+        switch e["action"]?.string {
+        case "answered": return "Answered as “\(e["question"]?.string ?? "")” (\(e["mode"]?.string ?? ""))\(took)"
+        case "noQuestion": return "Model said no answer was needed\(took)"
+        case "similarToLast": return "Skipped: same as the previous question\(took)"
+        case "superseded": return "Replaced by a newer turn before it finished"
+        default: return e["action"]?.string ?? "?"
+        }
+    }
+}
+
+// MARK: Audio
+
+/// Plays both recorded channels from a few seconds before a moment.
+@MainActor
+@Observable
+final class DebriefAudio {
+    private(set) var isPlaying = false
+    @ObservationIgnored private var players: [AVAudioPlayer] = []
+    @ObservationIgnored private var stopTask: Task<Void, Never>?
+
+    func play(sessionID: UUID, at moment: Date, starts: [Speaker: Date], lead: TimeInterval = 4, length: TimeInterval = 40) {
+        stop()
+        for (speaker, start) in starts {
+            let url = SessionAudioRecorder.url(sessionID: sessionID, speaker: speaker)
+            guard let p = try? AVAudioPlayer(contentsOf: url) else { continue }
+            let offset = moment.timeIntervalSince(start) - lead
+            guard offset < p.duration else { continue }
+            p.currentTime = max(0, offset)
+            p.prepareToPlay()
+            players.append(p)
+        }
+        guard !players.isEmpty else { return }
+        let when = players[0].deviceCurrentTime + 0.05
+        players.forEach { $0.play(atTime: when) }
+        isPlaying = true
+        stopTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(length))
+            self?.stop()
+        }
+    }
+
+    func stop() {
+        stopTask?.cancel()
+        players.forEach { $0.stop() }
+        players = []
+        isPlaying = false
+    }
+}

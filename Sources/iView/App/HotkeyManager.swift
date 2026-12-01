@@ -51,7 +51,7 @@ final class HotkeyManager {
                 refs.append(ref)
                 actions[id] = action
             } else {
-                NSLog("iView: could not register hotkey \(combo.display) for \(action.rawValue) (\(status))")
+                Log.warning(.hotkeys, "Could not register hotkey \(combo.display) for \(action.rawValue) (\(status))")
             }
         }
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Builds a prep pack (pitch, gap analysis, stories, question bank…) from the resume and JD.
 struct PrepGenerator {
-    var llm: LLMService
+    var llm: any LLMClient
     var answer: AnswerSettings
     var language: String
 
@@ -58,7 +58,7 @@ struct PrepGenerator {
         let request = LLMRequest(system: system(for: profile), messages: [.user(userPrompt(for: profile))],
                                  maxTokens: 32_000, effort: .medium)
         var text = ""
-        for try await chunk in llm.stream(.main, request) {
+        for try await chunk in llm.stream(.main, request, purpose: .prep) {
             text += chunk
             let n = text.count
             await progress(n)

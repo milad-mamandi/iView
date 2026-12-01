@@ -16,6 +16,10 @@ struct HistoryRootView: View {
                             Text(s.startedAt.formatted(date: .abbreviated, time: .shortened))
                             Text("· \(max(1, Int(s.duration / 60))) min")
                             if let r = s.report { Text("· \(r.overallScore)/10").foregroundStyle(scoreColor(r.overallScore)) }
+                            let flags = s.flags.filter { !$0.isAuto }.count
+                            if flags > 0 { Label("\(flags)", systemImage: "flag.fill").foregroundStyle(.red).labelStyle(.titleAndIcon) }
+                            if s.inProgress { Text("· recording").foregroundStyle(.red) }
+                            if s.endReason == .interrupted { Text("· recovered").foregroundStyle(.orange) }
                         }
                         .font(.caption).foregroundStyle(.secondary)
                     }
@@ -74,6 +78,7 @@ private struct SessionDetail: View {
             }
             .padding()
             TabView {
+                DebriefTab(session: session).tabItem { Text("Debrief (\(session.flags.count) flags)") }
                 ReportTab(session: session).tabItem { Text("Report") }
                 TranscriptTab(session: session).tabItem { Text("Transcript") }
                 AnswersTab(session: session).tabItem { Text("Suggested answers (\(session.answers.count))") }
@@ -84,7 +89,7 @@ private struct SessionDetail: View {
         .confirmationDialog("Delete this session?", isPresented: $confirmDelete) {
             Button("Delete session", role: .destructive) { state.sessions.delete(session.id) }
         } message: {
-            Text("Its transcript, answers and report are removed permanently.")
+            Text("Its transcript, answers, report, trace and any recorded audio are removed permanently.")
         }
     }
 

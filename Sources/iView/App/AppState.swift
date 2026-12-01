@@ -23,6 +23,17 @@ final class AppState {
     var isRunning = false
     var sessionStart: Date?
     var notice: Notice?
+    /// The session being recorded (set at Start, cleared at Stop).
+    private(set) var currentSessionID: UUID?
+    /// Flags raised in the current session.
+    private(set) var flags: [SessionFlag] = []
+    /// The flag just raised, while its category chips are on screen.
+    var pendingFlag: SessionFlag?
+    @ObservationIgnored private(set) var tracer: Tracer?
+    @ObservationIgnored private var audioRecorder: SessionAudioRecorder?
+    @ObservationIgnored private var recordedAudio = false
+    @ObservationIgnored private var autosaveTimer: Timer?
+    @ObservationIgnored private var autosaveSoon: DispatchWorkItem?
 
     struct Notice: Equatable {
         enum Kind { case info, warning, error }
@@ -62,7 +73,10 @@ final class AppState {
         transcriber.onNotice = { [weak self] kind, text in self?.show(kind, text) }
         transcript.onTurnEnd = { [weak self] u in
             guard let self else { return }
-            if u.speaker == .interviewer { self.copilot.onInterviewerTurn(u) }
+            if u.speaker == .interviewer {
+                self.copilot.onInterviewerTurn(u)
+                self.scheduleAutosave()
+            }
             if u.speaker == .me, self.mock.active { self.mock.candidateFinishedTurn() }
         }
         transcript.onText = { [weak self] speaker, text, interim in
@@ -76,6 +90,13 @@ final class AppState {
 
     /// Called once the overlay exists.
     func didLaunch() {
+        Log.prune()
+        Log.info(.app, "Launched \(BuildInfo.version) (\(BuildInfo.gitCommit))")
+        let recovered = SessionRecovery.run(sessions: sessions)
+        if recovered > 0 {
+            show(.warning, recovered == 1 ? "Recovered an interrupted session. It's in Session History."
+                                          : "Recovered \(recovered) interrupted sessions. They're in Session History.")
+        }
         if settings.phoneModeEnabled { setPhoneMode(true) }
         dataWatcher = DataWatcher(directories: [Store.root, Store.dir("profiles"), Store.dir("sessions")]) { [weak self] in
             MainActor.assumeIsolated { self?.reloadExternalChanges() }
@@ -146,11 +167,14 @@ final class AppState {
         case "next": copilot.navigate(1)
         case "recap": copilot.recap()
         case "screen": analyzeScreen(.analyze)
+        case "flag": flag(source: .phone)
         default: break
         }
     }
 
-    var llm: LLMService { LLMService(settings: settings) }
+    var llm: any LLMClient { llmOverride ?? LLMService.client(settings: settings) }
+    /// Replaces the model client (tests).
+    @ObservationIgnored var llmOverride: (any LLMClient)?
 
     func registerHotkeys() {
         HotkeyManager.shared.register(settings.hotkeys) { [weak self] action in
@@ -159,8 +183,13 @@ final class AppState {
     }
 
     func handle(_ action: HotkeyAction) {
+        if ![.answer, .previous, .next, .recap, .followUps].contains(action) {
+            // Copilot actions trace themselves (they can also come from buttons).
+            Trace.log(TraceType.uiAction, ["action": .string(action.rawValue), "source": "hotkey"])
+        }
         switch action {
         case .startStop: toggleSession()
+        case .flag: flag(source: .hotkey)
         case .toggleHidden: overlayHidden.toggle()
         case .toggleClickThrough:
             clickThrough.toggle()
@@ -224,7 +253,7 @@ final class AppState {
                 queuedShots = []
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
                                     mode: copilot.modeLock ?? .coding, isFollowUp: false, kind: .screen,
-                                    images: images, extra: task.instruction)
+                                    images: images, extra: task.instruction, trigger: "screen")
             } catch { show(.error, error.localizedDescription) }
         }
     }
@@ -239,8 +268,10 @@ final class AppState {
     func startSession() {
         guard !isRunning else { return }
         isRunning = true
-        sessionStart = Date()
+        let start = Date()
+        sessionStart = start
         transcript.reset()
+        beginRecording(start: start)
         sessionWillStart()
         Task {
             do {
@@ -254,8 +285,9 @@ final class AppState {
             } catch {
                 await transcriber.stop()
                 isRunning = false
-                sessionStart = nil
                 show(.error, error.localizedDescription)
+                abandonRecording(reason: error.localizedDescription)
+                sessionStart = nil
             }
         }
     }
@@ -278,17 +310,34 @@ final class AppState {
     }
 
     func sessionDidStop() {
+        copilot.logTeleprompter()
         copilot.cancelAll()
-        guard settings.saveTranscripts, let start = sessionStart,
-              !transcript.utterances.isEmpty || !copilot.answers.isEmpty else { return }
-        let p = activeProfile
-        let record = SessionRecord(startedAt: start, endedAt: Date(), profileID: p?.id, profileName: p?.name ?? "No profile",
-                                   role: p?.targetRole ?? "", company: p?.company ?? "", language: settings.language,
-                                   isMock: isMockSession, utterances: transcript.utterances,
-                                   answers: copilot.answers.filter { !$0.full.isEmpty }, ledger: copilot.ledger)
-        sessions.save(record)
+        autosaveTimer?.invalidate()
+        autosaveTimer = nil
+        autosaveSoon?.cancel()
+        pendingFlag = nil
+        transcriber.recorder = nil
+        recordedAudio = audioRecorder?.finish() ?? false
+        audioRecorder = nil
+        guard let id = currentSessionID, let tracer, var record = currentRecord(endReason: .completed) else { return }
+        let trivial = record.duration < 20 && record.utterances.isEmpty && record.answers.isEmpty && flags.isEmpty
+        tracer.log(TraceType.sessionStop, ["reason": "completed", "utterances": .n(record.utterances.count),
+                                           "answers": .n(record.answers.count), "flags": .n(flags.count)])
+        tracer.flush()
+        record.flags += SignalDetector.flags(in: TraceTimeline.load(id))
+        tracer.close()
+        Trace.current = nil
+        self.tracer = nil
+        currentSessionID = nil
         let wasMock = isMockSession
         isMockSession = false
+        if trivial {
+            sessions.delete(id)
+            show(.info, "Nothing was captured, so the session wasn't saved.")
+            return
+        }
+        sessions.save(record)
+        Log.info(.session, "Session \(id) saved: \(record.utterances.count) utterances, \(record.answers.count) answers, \(record.flags.count) flags")
         let interviewerTurns = record.utterances.filter { $0.speaker == .interviewer }.count
         if (record.duration >= 5 * 60 && interviewerTurns >= 3) || (wasMock && interviewerTurns >= 2) {
             generateReport(record.id)
@@ -315,6 +364,124 @@ final class AppState {
         }
     }
 
+    // MARK: Recording
+
+    private func beginRecording(start: Date) {
+        let id = UUID()
+        currentSessionID = id
+        flags = []
+        let t = Tracer(sessionID: id, start: start)
+        tracer = t
+        Trace.current = t
+        let p = activeProfile
+        var data: [String: TraceValue] = [
+            "version": .string(BuildInfo.version), "commit": .string(BuildInfo.gitCommit),
+            "settings": .string(settingsJSON), "language": .string(settings.language), "mock": .bool(isMockSession),
+            "profileID": .id(p?.id), "profileName": .s(p?.name), "role": .s(p?.targetRole), "company": .s(p?.company),
+        ]
+        if let p, let json = try? Store.encoder.encode(p) { data["profile"] = .string(t.blob(String(decoding: json, as: UTF8.self))) }
+        t.log(TraceType.sessionStart, at: start, data)
+        Log.info(.session, "Session \(id) started")
+        recordedAudio = false
+        if settings.recordAudio {
+            audioRecorder = SessionAudioRecorder(directory: Tracer.directory(for: id))
+            transcriber.recorder = audioRecorder
+        }
+        if let r = currentRecord(endReason: nil) { sessions.save(r) }
+        autosaveTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.autosave() }
+        }
+    }
+
+    /// Start failed (permissions, missing key…): drop the empty session.
+    private func abandonRecording(reason: String) {
+        transcriber.recorder = nil
+        audioRecorder?.finish()
+        audioRecorder = nil
+        autosaveTimer?.invalidate()
+        autosaveTimer = nil
+        tracer?.log(TraceType.sessionStop, ["reason": "startFailed", "error": .string(reason)])
+        tracer?.close()
+        Trace.current = nil
+        tracer = nil
+        if let id = currentSessionID { sessions.delete(id) }
+        currentSessionID = nil
+        isMockSession = false
+        Log.error(.session, "Session failed to start: \(reason)")
+    }
+
+    private var settingsJSON: String {
+        (try? Store.encoder.encode(settings)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+
+    /// The current session as a record (nil `endReason` = still running).
+    func currentRecord(endReason: SessionRecord.EndReason?) -> SessionRecord? {
+        guard let id = currentSessionID, let start = sessionStart else { return nil }
+        let p = activeProfile
+        var r = SessionRecord(id: id, startedAt: start, endedAt: Date(), profileID: p?.id, profileName: p?.name ?? "No profile",
+                              role: p?.targetRole ?? "", company: p?.company ?? "", language: settings.language,
+                              isMock: isMockSession, utterances: transcript.utterances,
+                              answers: copilot.answers.filter { !$0.full.isEmpty }, ledger: copilot.ledger)
+        r.flags = flags
+        r.appVersion = BuildInfo.version
+        r.gitCommit = BuildInfo.gitCommit
+        r.settingsSnapshot = settingsJSON
+        r.endReason = endReason
+        r.hasAudio = recordedAudio || audioRecorder != nil
+        // Keep anything edited in Session History while the session runs.
+        if let saved = sessions.session(id) {
+            r.notes = saved.notes
+            r.ratings = saved.ratings
+            r.report = saved.report
+        }
+        return r
+    }
+
+    func autosave() {
+        guard isRunning, let r = currentRecord(endReason: nil) else { return }
+        sessions.save(r)
+    }
+
+    /// Saves a few seconds after activity, so a crash loses at most that much.
+    private func scheduleAutosave() {
+        autosaveSoon?.cancel()
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.autosave() } }
+        autosaveSoon = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    // MARK: Flags
+
+    /// Marks this moment as a problem to review later. Category and note are optional.
+    func flag(source: SessionFlag.Source, category: SessionFlag.Category? = nil, note: String = "") {
+        guard isRunning, currentSessionID != nil else {
+            show(.info, "Start a session to flag moments.")
+            return
+        }
+        let f = SessionFlag(at: Date(), source: source, category: category, note: note,
+                            answerID: copilot.current?.id, utteranceID: transcript.utterances.last?.id)
+        flags.append(f)
+        pendingFlag = f
+        Trace.log(TraceType.flag, f.traceData)
+        Log.info(.session, "Flag raised (\(source.rawValue))")
+        scheduleAutosave()
+        let id = f.id
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(8))
+            if self.pendingFlag?.id == id { self.pendingFlag = nil }
+        }
+    }
+
+    /// Sets the category or note of a flag raised in this session.
+    func updateFlag(_ id: UUID, category: SessionFlag.Category? = nil, note: String? = nil) {
+        guard let i = flags.firstIndex(where: { $0.id == id }) else { return }
+        if let category { flags[i].category = category }
+        if let note { flags[i].note = note }
+        if pendingFlag?.id == id { pendingFlag = nil }
+        Trace.log(TraceType.flagUpdate, ["flag": .id(id), "category": .s(category?.rawValue), "note": note.map { .string($0) } ?? .null])
+        scheduleAutosave()
+    }
+
     /// Called after "Delete all data" so in-memory copies are dropped too.
     func dataWasReset() {
         profiles.reload()
@@ -323,6 +490,9 @@ final class AppState {
     }
 
     func show(_ kind: Notice.Kind, _ text: String) {
+        let level: String = switch kind { case .info: "info"; case .warning: "warning"; case .error: "error" }
+        Trace.log(TraceType.notice, ["kind": .string(level), "text": .string(text)])
+        if kind != .info { Log.write(kind == .error ? .error : .warning, .app, text) }
         let n = Notice(kind: kind, text: text)
         notice = n
         Task { @MainActor in

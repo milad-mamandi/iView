@@ -74,26 +74,45 @@ final class Copilot {
 
     /// Called whenever the interviewer finishes a turn.
     func onInterviewerTurn(_ u: Utterance) {
-        guard app.settings.autoAnswer, !QuestionDetector.isTrivial(u.text) else { return }
-        let words = u.text.split(separator: " ").count
         let score = QuestionDetector.heuristicScore(u.text)
+        func skip(_ reason: String) {
+            Trace.log(TraceType.detectSkip, ["utterance": .id(u.id), "reason": .string(reason), "score": .n(score)])
+        }
+        guard app.settings.autoAnswer else { return skip("autoAnswerOff") }
+        guard !QuestionDetector.isTrivial(u.text) else { return skip("trivial") }
+        let words = u.text.split(separator: " ").count
         // Skip short non-questions without spending a model call.
-        guard score >= 0.3 || words >= 8 else { return }
-        detect(force: false)
+        guard score >= 0.3 || words >= 8 else { return skip("lowScore") }
+        detect(force: false, utterance: u.id)
     }
 
     /// Hotkey / button: answer whatever was just asked, even if auto-answer missed it.
-    func answerNow() { detect(force: true) }
+    func answerNow() {
+        Trace.log(TraceType.uiAction, ["action": "answerNow"])
+        detect(force: true, utterance: app.transcript.lastUtterance(of: .interviewer)?.id)
+    }
 
-    private func detect(force: Bool) {
+    private func detect(force: Bool, utterance: UUID?) {
+        if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
         let transcript = app.transcript.formatted(maxChars: 3500)
         let lastQ = answers.last(where: { $0.kind == .answer })?.question
         let detector = QuestionDetector(llm: app.llm)
+        let started = Date()
+        Trace.log(TraceType.detectCall, ["force": .bool(force), "utterance": .id(utterance)])
         classifyTask = Task {
             defer { if !Task.isCancelled { detecting = false } }
+            func result(_ action: String, _ r: QuestionDetector.Result? = nil, answer: UUID? = nil) {
+                Trace.log(TraceType.detectResult, [
+                    "action": .string(action), "force": .bool(force), "utterance": .id(utterance),
+                    "ms": .n(Int(Date().timeIntervalSince(started) * 1000)),
+                    "needsAnswer": r.map { .bool($0.needsAnswer) } ?? .null, "question": .s(r?.question),
+                    "mode": .s(r?.mode), "isFollowUp": r?.isFollowUp.map { .bool($0) } ?? .null, "answer": .id(answer),
+                ])
+            }
             guard !transcript.isEmpty else {
+                result("emptyTranscript")
                 if force { app.show(.info, "No question detected yet. Type one below.") }
                 return
             }
@@ -101,19 +120,27 @@ final class Copilot {
                 let r = try await detector.classify(transcript: transcript, lastQuestion: lastQ, force: force)
                 guard !Task.isCancelled else { return }
                 guard r.needsAnswer, !r.question.isEmpty else {
+                    result("noQuestion", r)
                     if force { app.show(.info, "No question detected. Type one below.") }
                     return
                 }
-                if !force, let last = answers.last, last.kind == .answer, Self.similar(last.question, r.question) { return }
-                startAnswer(question: r.question, mode: modeLock ?? r.interviewMode, isFollowUp: r.isFollowUp ?? false)
+                if !force, let last = answers.last, last.kind == .answer, Self.similar(last.question, r.question) {
+                    return result("similarToLast", r)
+                }
+                let id = startAnswer(question: r.question, mode: modeLock ?? r.interviewMode, isFollowUp: r.isFollowUp ?? false,
+                                     trigger: force ? "answerNow" : "auto")
+                result("answered", r, answer: id)
             } catch {
                 guard !Task.isCancelled else { return }
+                var fallback: UUID?
                 if force || QuestionDetector.heuristicScore(transcript.components(separatedBy: "\n").last ?? "") >= 0.6 {
                     // Classifier failed: still answer the last interviewer line.
                     if let lastLine = app.transcript.lastUtterance(of: .interviewer)?.text {
-                        startAnswer(question: lastLine, mode: modeLock ?? .general, isFollowUp: false)
+                        fallback = startAnswer(question: lastLine, mode: modeLock ?? .general, isFollowUp: false, trigger: "detectFallback")
                     }
                 }
+                Trace.log(TraceType.detectError, ["error": .string(error.localizedDescription), "force": .bool(force),
+                                                  "utterance": .id(utterance), "answer": .id(fallback)])
                 app.show(.warning, "Question detection failed: \(error.localizedDescription)")
             }
         }
@@ -123,24 +150,33 @@ final class Copilot {
     func ask(_ text: String) {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        if let lock = modeLock { startAnswer(question: q, mode: lock, isFollowUp: false); return }
+        Trace.log(TraceType.uiAction, ["action": "ask", "text": .string(q)])
+        if let lock = modeLock { startAnswer(question: q, mode: lock, isFollowUp: false, trigger: "typed"); return }
         detecting = true
         let detector = QuestionDetector(llm: app.llm)
         Task {
             let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, force: true)
             detecting = false
-            startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false)
+            startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: "typed")
         }
     }
 
     // MARK: Answering
 
+    @discardableResult
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
-                     kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil) {
-        cancelStreaming()
-        refreshRetriever()
+                     kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
+                     trigger: String = "manual") -> UUID {
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
+        cancelStreaming(supersededBy: answer.id)
+        logTeleprompter()
+        refreshRetriever()
         answer.screenshotCount = images.count
+        Trace.log(TraceType.answerStart, answerID: answer.id, [
+            "kind": .string(kind.rawValue), "mode": .string(mode.rawValue), "question": .string(question),
+            "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger), "screenshots": .n(images.count),
+            "modeLocked": .bool(modeLock != nil),
+        ])
         answers.append(answer)
         currentIndex = answers.count - 1
         stageIndex = 0
@@ -157,7 +193,7 @@ final class Copilot {
         if wantsInstant {
             started.append(stream(id: answer.id, role: .fast, into: \.instant, request: LLMRequest(
                 system: system, messages: [.user(user + "\n\n" + Self.instantInstruction)],
-                maxTokens: 300, effort: .low, minimalLatency: true), finishesAnswer: false))
+                maxTokens: 300, effort: .low, minimalLatency: true), purpose: .instant, finishesAnswer: false))
         }
         let heavy: Set<InterviewMode> = [.coding, .systemDesign, .sqlData, .productCase]
         let role: ModelRole = images.isEmpty ? (mode == .smallTalk ? .fast : .main) : .vision
@@ -165,8 +201,9 @@ final class Copilot {
             system: system, messages: [.user(user, images: images)],
             maxTokens: heavy.contains(mode) || !images.isEmpty ? 12_000 : 4_000,
             effort: heavy.contains(mode) || !images.isEmpty ? .medium : .low,
-            minimalLatency: mode == .smallTalk), finishesAnswer: true))
+            minimalLatency: mode == .smallTalk), purpose: .full, finishesAnswer: true))
         tasks[answer.id] = started
+        return answer.id
     }
 
     /// Rewrites the current answer following an instruction ("shorter", "add a metric"…).
@@ -176,6 +213,7 @@ final class Copilot {
         let previous = answers[i].full
         guard !previous.isEmpty else { return }
         cancel(id)
+        Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(instruction), "previous": Trace.blob(previous)])
         answers[i].refinements.append(instruction)
         answers[i].full = ""
         answers[i].status = .streaming
@@ -186,10 +224,11 @@ final class Copilot {
             .assistant(previous),
             .user("Revise the answer: \(instruction). Return the complete revised answer only, same format and markers."),
         ], maxTokens: 8_000, effort: .low)
-        tasks[id] = [stream(id: id, role: p.images.isEmpty ? .main : .vision, into: \.full, request: req, finishesAnswer: true)]
+        tasks[id] = [stream(id: id, role: p.images.isEmpty ? .main : .vision, into: \.full, request: req, purpose: .refine, finishesAnswer: true)]
     }
 
     func recap() {
+        Trace.log(TraceType.uiAction, ["action": "recap"])
         startAnswer(question: "Recap so far", mode: .general, isFollowUp: false, kind: .recap, extra: """
         Instead of answering a question, give the candidate a quick recap of the interview so far:
         **Covered**: topics and questions so far (one line each).
@@ -200,6 +239,7 @@ final class Copilot {
     }
 
     func predictFollowUps() {
+        Trace.log(TraceType.uiAction, ["action": "followUps"])
         let last = answers.last { $0.kind == .answer }
         startAnswer(question: "Likely follow-ups" + (last.map { " to: \($0.question)" } ?? ""), mode: .general,
                     isFollowUp: false, kind: .followUps, extra: """
@@ -209,17 +249,18 @@ final class Copilot {
     }
 
     func questionsToAsk() {
+        Trace.log(TraceType.uiAction, ["action": "askThem"])
         startAnswer(question: "Questions to ask the interviewer", mode: .reverseQuestions, isFollowUp: false, kind: .askThem)
     }
 
     // MARK: Streaming
 
     private func stream(id: UUID, role: ModelRole, into key: WritableKeyPath<CopilotAnswer, String>,
-                        request: LLMRequest, finishesAnswer: Bool) -> Task<Void, Never> {
+                        request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool) -> Task<Void, Never> {
         let llm = app.llm
         return Task {
             do {
-                for try await chunk in llm.stream(role, request) {
+                for try await chunk in llm.stream(role, request, purpose: purpose, answerID: id) {
                     guard !Task.isCancelled else { return }
                     mutate(id) { a in
                         a[keyPath: key] += chunk
@@ -234,8 +275,9 @@ final class Copilot {
                 guard !Task.isCancelled else { return }
                 if finishesAnswer {
                     mutate(id) { $0.status = .failed; $0.error = error.localizedDescription }
+                    Trace.log(TraceType.answerFailed, answerID: id, ["error": .string(error.localizedDescription)])
                 } else {
-                    NSLog("iView: instant line failed: \(error.localizedDescription)")
+                    Log.warning(.copilot, "Instant line failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -243,6 +285,10 @@ final class Copilot {
 
     private func didFinish(_ id: UUID) {
         guard let a = answers.first(where: { $0.id == id }) else { return }
+        Trace.log(TraceType.answerDone, answerID: id, [
+            "chars": .n(a.full.count), "full": Trace.blob(a.full), "instant": a.instant.isEmpty ? .null : Trace.blob(a.instant),
+            "refinements": .n(a.refinements.count),
+        ])
         recordLedger(from: a)
         retrack()
         if app.settings.verifyAnswers, a.kind == .answer,
@@ -265,8 +311,9 @@ final class Copilot {
         let llm = app.llm
         let id = a.id
         Task {
-            if let text = try? await llm.complete(.fast, request) {
+            if let text = try? await llm.complete(.fast, request, purpose: .verify, answerID: id) {
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                Trace.log(TraceType.answerVerify, answerID: id, ["ok": .bool(t.uppercased().hasPrefix("OK")), "text": .string(t)])
                 mutate(id) { $0.verification = t.uppercased().hasPrefix("OK") ? "✓ Consistent with your resume and earlier claims" : t }
             }
         }
@@ -294,9 +341,13 @@ final class Copilot {
         tasks[id] = nil
     }
 
-    private func cancelStreaming() {
+    private func cancelStreaming(supersededBy next: UUID? = nil) {
         for a in answers where a.isActive {
             cancel(a.id)
+            Trace.log(TraceType.answerCancelled, answerID: a.id, [
+                "supersededBy": .id(next), "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
+                "full": a.full.isEmpty ? .null : Trace.blob(a.full),
+            ])
             mutate(a.id) { $0.status = $0.full.isEmpty ? .cancelled : .done }
         }
     }
@@ -368,6 +419,7 @@ final class Copilot {
 
     func navigate(_ delta: Int) {
         guard let i = currentIndex else { return }
+        Trace.log(TraceType.uiAction, ["action": .string(delta < 0 ? "previous" : "next")])
         if let a = current, a.mode == .systemDesign {
             let count = ScriptParser.stages(a.full).count
             let next = stageIndex + delta
@@ -375,6 +427,7 @@ final class Copilot {
         }
         let j = min(max(0, i + delta), answers.count - 1)
         guard j != i else { return }
+        logTeleprompter()
         currentIndex = j
         stageIndex = delta < 0 && answers[j].mode == .systemDesign ? max(0, ScriptParser.stages(answers[j].full).count - 1) : 0
         resetTracking()
@@ -385,6 +438,12 @@ final class Copilot {
         guard current != nil, !interim else { return }
         if tracker == nil { retrack() }
         if tracker?.hear(text) == true { publishTracking() }
+    }
+
+    /// Records how much of the current script the candidate covered, before moving off it.
+    func logTeleprompter() {
+        guard let a = current, a.kind == .answer || a.kind == .screen, !trackedPoints.isEmpty else { return }
+        Trace.log(TraceType.teleprompter, answerID: a.id, ["covered": .n(covered.count), "total": .n(trackedPoints.count)])
     }
 
     private func resetTracking() {

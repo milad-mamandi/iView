@@ -66,8 +66,21 @@ struct SessionRecord: Codable, Hashable, Identifiable {
     var ledger: [LedgerFact]
     var report: SessionReport?
     var notes: String = ""
+    var flags: [SessionFlag] = []
+    var ratings: [AnswerRating] = []
+    var appVersion: String = ""
+    var gitCommit: String = ""
+    /// Settings in effect (JSON), so results can be compared across configurations.
+    var settingsSnapshot: String = ""
+    /// nil while the session is still running.
+    var endReason: EndReason? = .completed
+    var hasAudio = false
+
+    enum EndReason: String, Codable { case completed, interrupted }
 
     var duration: TimeInterval { endedAt.timeIntervalSince(startedAt) }
+    var inProgress: Bool { endReason == nil }
+    func rating(for answerID: UUID) -> AnswerRating? { ratings.first { $0.answerID == answerID } }
     var title: String {
         let who = [role, company].filter { !$0.isEmpty }.joined(separator: " · ")
         return (isMock ? "Mock · " : "") + (who.isEmpty ? profileName : who)
@@ -93,12 +106,93 @@ struct SessionRecord: Codable, Hashable, Identifiable {
             if !r.thankYouEmail.isEmpty { md += "### Thank-you email\n\n\(r.thankYouEmail)\n\n" }
         }
         if !notes.isEmpty { md += "## Notes\n\n\(notes)\n\n" }
+        if !flags.isEmpty {
+            md += "## Flags\n\n"
+            for f in flags.sorted(by: { $0.at < $1.at }) {
+                let t = Int(f.at.timeIntervalSince(startedAt))
+                let what = [f.category?.label, f.signal.map { "`\($0)`" }, f.note.isEmpty ? nil : f.note].compactMap { $0 }.joined(separator: " · ")
+                let answer = f.answerID.flatMap { id in answers.first { $0.id == id } }.map { " (answer: \($0.question))" } ?? ""
+                md += "- \(String(format: "%02d:%02d", t / 60, t % 60)) \(f.isAuto ? "auto" : "by me, \(f.source.rawValue)"): \(what)\(answer)\n"
+            }
+            md += "\n"
+        }
+        if !ratings.isEmpty {
+            md += "## Answer ratings\n\n"
+            for r in ratings {
+                let q = answers.first { $0.id == r.answerID }?.question ?? "answer"
+                md += "- \(r.good ? "👍" : "👎") \(q)\(r.wanted.isEmpty ? "" : " — needed instead: \(r.wanted)")\n"
+            }
+            md += "\n"
+        }
         md += "## Transcript\n\n" + utterances.map { "**\($0.speaker == .me ? "Me" : "Interviewer"):** \($0.text)" }.joined(separator: "\n\n") + "\n\n"
         md += "## Suggested answers\n\n"
         for a in answers where !a.full.isEmpty {
             md += "### \(a.question) _(\(a.mode.label))_\n\n\(MarkedText.plain(a.full))\n\n"
         }
         return md
+    }
+}
+
+extension SessionRecord {
+    private enum CodingKeys: String, CodingKey {
+        case id, startedAt, endedAt, profileID, profileName, role, company, language, isMock, utterances, answers, ledger
+        case report, notes, flags, ratings, appVersion, gitCommit, settingsSnapshot, endReason, hasAudio
+    }
+
+    /// Tolerant: files from older versions (or hand-edited ones) still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        endedAt = (try? c.decode(Date.self, forKey: .endedAt)) ?? startedAt
+        profileID = try? c.decode(UUID.self, forKey: .profileID)
+        profileName = (try? c.decode(String.self, forKey: .profileName)) ?? ""
+        role = (try? c.decode(String.self, forKey: .role)) ?? ""
+        company = (try? c.decode(String.self, forKey: .company)) ?? ""
+        language = (try? c.decode(String.self, forKey: .language)) ?? "en"
+        isMock = (try? c.decode(Bool.self, forKey: .isMock)) ?? false
+        utterances = (try? c.decode([Utterance].self, forKey: .utterances)) ?? []
+        answers = (try? c.decode([CopilotAnswer].self, forKey: .answers)) ?? []
+        ledger = (try? c.decode([LedgerFact].self, forKey: .ledger)) ?? []
+        report = try? c.decode(SessionReport.self, forKey: .report)
+        notes = (try? c.decode(String.self, forKey: .notes)) ?? ""
+        flags = (try? c.decode([SessionFlag].self, forKey: .flags)) ?? []
+        ratings = (try? c.decode([AnswerRating].self, forKey: .ratings)) ?? []
+        appVersion = (try? c.decode(String.self, forKey: .appVersion)) ?? ""
+        gitCommit = (try? c.decode(String.self, forKey: .gitCommit)) ?? ""
+        settingsSnapshot = (try? c.decode(String.self, forKey: .settingsSnapshot)) ?? ""
+        // Missing key = an older, finished session; an explicit null = still running.
+        if c.contains(.endReason) {
+            endReason = try? c.decode(EndReason.self, forKey: .endReason)
+        } else {
+            endReason = .completed
+        }
+        hasAudio = (try? c.decode(Bool.self, forKey: .hasAudio)) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(startedAt, forKey: .startedAt)
+        try c.encode(endedAt, forKey: .endedAt)
+        try c.encodeIfPresent(profileID, forKey: .profileID)
+        try c.encode(profileName, forKey: .profileName)
+        try c.encode(role, forKey: .role)
+        try c.encode(company, forKey: .company)
+        try c.encode(language, forKey: .language)
+        try c.encode(isMock, forKey: .isMock)
+        try c.encode(utterances, forKey: .utterances)
+        try c.encode(answers, forKey: .answers)
+        try c.encode(ledger, forKey: .ledger)
+        try c.encodeIfPresent(report, forKey: .report)
+        try c.encode(notes, forKey: .notes)
+        try c.encode(flags, forKey: .flags)
+        try c.encode(ratings, forKey: .ratings)
+        try c.encode(appVersion, forKey: .appVersion)
+        try c.encode(gitCommit, forKey: .gitCommit)
+        try c.encode(settingsSnapshot, forKey: .settingsSnapshot)
+        if let endReason { try c.encode(endReason, forKey: .endReason) } else { try c.encodeNil(forKey: .endReason) }
+        try c.encode(hasAudio, forKey: .hasAudio)
     }
 }
 
@@ -111,7 +205,7 @@ final class SessionStore {
 
     func reload() {
         let loaded = Store.loadAll(SessionRecord.self, in: "sessions").sorted { $0.startedAt > $1.startedAt }
-        if loaded.map(\.id) != sessions.map(\.id) || loaded.map(\.report) != sessions.map(\.report) { sessions = loaded }
+        if loaded != sessions { sessions = loaded }
     }
 
     func session(_ id: UUID?) -> SessionRecord? { sessions.first { $0.id == id } }
@@ -124,6 +218,14 @@ final class SessionStore {
     func delete(_ id: UUID) {
         sessions.removeAll { $0.id == id }
         Store.delete(url(id))
+        Tracer.delete(id)
+    }
+
+    /// Applies a change to a saved session and writes it.
+    func update(_ id: UUID, _ change: (inout SessionRecord) -> Void) {
+        guard var s = session(id) else { return }
+        change(&s)
+        save(s)
     }
 
     private func url(_ id: UUID) -> URL { Store.dir("sessions").appendingPathComponent("\(id.uuidString).json") }

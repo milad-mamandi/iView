@@ -326,9 +326,16 @@ struct PrivacySettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Data") {
-                Toggle("Save transcripts and answers after each session", isOn: $state.settings.saveTranscripts)
-                Text("Audio and screenshots are never written to disk. Saved data lives in ~/Library/Application Support/iView.")
+                Text("Every session is saved: transcript, suggested answers, flags, and a trace of what the copilot did and how long it took. Delete any session from Session History.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Record interview audio", isOn: $state.settings.recordAudio)
+                Text(state.settings.recordAudio
+                     ? "Both sides are saved as audio files next to each session, so you can replay a flagged moment. Screenshots are never saved."
+                     : "Audio and screenshots are never written to disk.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Saved data lives in ~/Library/Application Support/iView.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Open data folder") { NSWorkspace.shared.open(Store.root) }
                 Button("Delete all data…", role: .destructive) { confirmDelete = true }
             }
         }

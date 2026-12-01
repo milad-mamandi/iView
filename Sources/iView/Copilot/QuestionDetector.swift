@@ -49,7 +49,7 @@ struct QuestionDetector {
 
     // MARK: LLM classification
 
-    var llm: LLMService
+    var llm: any LLMClient
 
     func system() -> String {
         let modes = InterviewMode.allCases.map { "- \($0.rawValue): \($0.definition)" }.joined(separator: "\n")
@@ -79,6 +79,6 @@ struct QuestionDetector {
         }
         prompt += "\nClassify the interviewer's latest turn."
         let request = LLMRequest(system: system(), messages: [.user(prompt)], maxTokens: 600, effort: .low, minimalLatency: true)
-        return try await llm.completeJSON(.fast, request, as: Result.self)
+        return try await llm.completeJSON(.fast, request, as: Result.self, purpose: .detect)
     }
 }

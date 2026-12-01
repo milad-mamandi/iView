@@ -1,0 +1,176 @@
+import Foundation
+
+/// Finds likely problems in a session's trace and turns them into automatic flags, so you don't
+/// have to catch everything with the hotkey. Each rule has a stable `signal` name for filtering
+/// and for aggregating across sessions.
+enum SignalDetector {
+    struct Thresholds {
+        var instantTTFTms = 2_000
+        var fullTTFTms = 4_000
+        /// For heavier answers (coding, system design, screenshots) that think longer by design.
+        var heavyTTFTms = 10_000
+        var detectMs = 2_500
+        var answerNowWindow: TimeInterval = 20
+        var supersededWithin: TimeInterval = 5
+        var unansweredWindow: TimeInterval = 30
+        var unansweredScore = 0.6
+        var silentSeconds: TimeInterval = 120
+        var silentOtherTurns = 3
+        var scriptCoverage = 0.2
+        var scriptPoints = 3
+        var spokeSeconds: TimeInterval = 20
+        var dedupeWindow: TimeInterval = 15
+    }
+
+    /// Every signal name with what it means (shown in the debrief and in docs).
+    static let descriptions: [String: String] = [
+        "answerNowAfterSkip": "You pressed Answer now right after auto-detect decided not to answer.",
+        "answerNowNoDetection": "You pressed Answer now and auto-detect hadn't run for this question.",
+        "answerNowAfterAuto": "You pressed Answer now even though an automatic answer had just started (it probably answered the wrong question).",
+        "unansweredQuestion": "The interviewer asked what looks like a question and no answer followed.",
+        "supersededQuickly": "An automatic answer was replaced within seconds (probably triggered before the question was finished).",
+        "slowDetection": "Detecting the question took too long.",
+        "slowInstant": "The first line took too long to appear.",
+        "slowAnswer": "The full answer took too long to start.",
+        "refined": "You asked for the answer to be rewritten.",
+        "answerFailed": "The answer failed with an error.",
+        "detectFailed": "Question detection failed with an error.",
+        "verifierContradiction": "The verifier found a contradiction with your resume or earlier claims.",
+        "scriptUnused": "You spoke at length but covered little of the suggested script.",
+        "sttLost": "The speech-to-text connection dropped.",
+        "sttFallback": "Speech-to-text fell back to the on-device engine.",
+        "systemAudioFailed": "The interviewer's audio couldn't be captured.",
+        "silentChannel": "One audio channel was silent for minutes while the other side kept talking.",
+    ]
+
+    static func flags(in tl: TraceTimeline, thresholds th: Thresholds = Thresholds()) -> [SessionFlag] {
+        let events = tl.events
+        guard !events.isEmpty else { return [] }
+        let autoAnswer = tl.settings?.autoAnswer ?? true
+        let utterances = tl.utterances
+        let calls = tl.calls
+        let answerStarts = events.filter { $0.type == TraceType.answerStart }
+        var out: [SessionFlag] = []
+
+        func add(_ signal: String, _ category: SessionFlag.Category, at: Date, answer: UUID? = nil, utterance: UUID? = nil, note: String? = nil) {
+            if out.contains(where: { $0.category == category && abs($0.at.timeIntervalSince(at)) < th.dedupeWindow
+                && ($0.answerID == answer || answer == nil || $0.answerID == nil) }) { return }
+            out.append(SessionFlag(at: at, source: .auto, category: category, signal: signal,
+                                   note: note ?? descriptions[signal] ?? "", answerID: answer, utteranceID: utterance))
+        }
+
+        func answerTriggered(after t: Date) -> UUID? {
+            answerStarts.first { $0.t >= t && $0.t.timeIntervalSince(t) < 10 && $0["trigger"]?.string == "answerNow" }?.answerID
+        }
+
+        // 1. Answer-now presses: the clearest sign auto-detection missed or misread a question.
+        for e in events where e.type == TraceType.uiAction && e["action"]?.string == "answerNow" {
+            let recent = events.last { d in
+                (d.type == TraceType.detectResult || d.type == TraceType.detectSkip) && d.t <= e.t
+                    && e.t.timeIntervalSince(d.t) <= th.answerNowWindow && d["force"]?.bool != true
+            }
+            let answer = answerTriggered(after: e.t)
+            guard autoAnswer else { continue }
+            if let d = recent, d.type == TraceType.detectSkip || ["noQuestion", "similarToLast"].contains(d["action"]?.string ?? "") {
+                let why = d.type == TraceType.detectSkip ? "skipped (\(d["reason"]?.string ?? "?"))" : "said \(d["action"]?.string ?? "")"
+                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: d["utterance"]?.uuid,
+                    note: "You pressed Answer now right after auto-detect \(why).")
+            } else if let d = recent, d["action"]?.string == "answered" {
+                add("answerNowAfterAuto", .wrongQuestion, at: e.t, answer: d["answer"]?.uuid)
+            } else {
+                add("answerNowNoDetection", .missedQuestion, at: e.t, answer: answer)
+            }
+        }
+
+        // 2. Interviewer questions that got no answer at all.
+        if autoAnswer {
+            for e in events where e.type == TraceType.sttTurnEnd && e["speaker"]?.string == "interviewer" && e["manual"]?.bool != true {
+                let text = e["text"]?.string ?? ""
+                guard QuestionDetector.heuristicScore(text) >= th.unansweredScore else { continue }
+                let answered = answerStarts.contains { $0.t >= e.t.addingTimeInterval(-2) && $0.t.timeIntervalSince(e.t) <= th.unansweredWindow }
+                if !answered {
+                    add("unansweredQuestion", .missedQuestion, at: e.t, utterance: e["utterance"]?.uuid,
+                        note: "No answer followed: “\(text.prefix(120))”")
+                }
+            }
+        }
+
+        // 3. Automatic answers replaced within seconds.
+        for e in events where e.type == TraceType.answerCancelled {
+            guard let id = e.answerID, let start = answerStarts.first(where: { $0.answerID == id }),
+                  start["trigger"]?.string == "auto", e["supersededBy"]?.uuid != nil,
+                  e.t.timeIntervalSince(start.t) < th.supersededWithin else { continue }
+            add("supersededQuickly", .wrongQuestion, at: start.t, answer: id)
+        }
+
+        // 4. Latency.
+        for e in events where e.type == TraceType.detectResult && e["action"]?.string == "answered" {
+            if let ms = e["ms"]?.int, ms > th.detectMs {
+                add("slowDetection", .tooSlow, at: e.t, answer: e["answer"]?.uuid, note: "Detecting the question took \(ms) ms.")
+            }
+        }
+        for c in calls {
+            guard let ttft = c.ttftMs, !c.cancelled, c.error == nil else { continue }
+            if c.purpose == "instant", ttft > th.instantTTFTms {
+                add("slowInstant", .tooSlow, at: c.started, answer: c.answerID, note: "First line took \(ttft) ms (\(c.model)).")
+            } else if c.purpose == "full" {
+                let limit = c.effort == "low" ? th.fullTTFTms : th.heavyTTFTms
+                if ttft > limit {
+                    add("slowAnswer", .tooSlow, at: c.started, answer: c.answerID, note: "The answer took \(ttft) ms to start (\(c.model)).")
+                }
+            }
+        }
+
+        // 5. Answer quality signals.
+        for e in events {
+            switch e.type {
+            case TraceType.answerRefine:
+                add("refined", .weakAnswer, at: e.t, answer: e.answerID, note: "You asked to rewrite it: “\(e["instruction"]?.string ?? "")”")
+            case TraceType.answerFailed:
+                add("answerFailed", .other, at: e.t, answer: e.answerID, note: "Answer failed: \(e["error"]?.string ?? "unknown error")")
+            case TraceType.detectError:
+                add("detectFailed", .other, at: e.t, answer: e["answer"]?.uuid, note: "Detection failed: \(e["error"]?.string ?? "unknown error")")
+            case TraceType.answerVerify where e["ok"]?.bool == false:
+                add("verifierContradiction", .wrongFacts, at: e.t, answer: e.answerID, note: e["text"]?.string)
+            default: break
+            }
+        }
+
+        // 6. Scripts you didn't follow while talking at length.
+        for e in events where e.type == TraceType.teleprompter {
+            guard let id = e.answerID, let start = answerStarts.first(where: { $0.answerID == id }),
+                  let total = e["total"]?.int, total >= th.scriptPoints else { continue }
+            let covered = Double(e["covered"]?.int ?? 0) / Double(total)
+            let spoke = utterances.filter { $0.speaker == .me && $0.start >= start.t && $0.start <= e.t }
+                .reduce(0) { $0 + max(0, $1.end.timeIntervalSince($1.start)) }
+            if covered < th.scriptCoverage, spoke >= th.spokeSeconds {
+                add("scriptUnused", .weakAnswer, at: start.t, answer: id,
+                    note: "You spoke for \(Int(spoke)) s but covered \(Int(covered * 100))% of the script.")
+            }
+        }
+
+        // 7. Speech-to-text and audio problems.
+        for e in events where e.type == TraceType.sttEngine {
+            switch e["state"]?.string {
+            case "lost": add("sttLost", .transcriptError, at: e.t, note: "Speech-to-text dropped: \(e["error"]?.string ?? "")")
+            case "fallback": add("sttFallback", .transcriptError, at: e.t)
+            case "systemAudioFailed": add("systemAudioFailed", .transcriptError, at: e.t, note: e["error"]?.string)
+            default: break
+            }
+        }
+        for e in events where e.type == TraceType.audioSilent && e["state"]?.string == "silent" {
+            guard let name = e["speaker"]?.string, let speaker = Speaker(traceName: name) else { continue }
+            let since = e["since"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+            let resumed = events.first { $0.type == TraceType.audioSilent && $0["state"]?.string == "resumed"
+                && $0["speaker"]?.string == name && $0.t > e.t }?.t ?? tl.end ?? e.t
+            let seconds = resumed.timeIntervalSince(since)
+            let otherTurns = utterances.filter { $0.speaker != speaker && $0.start >= since && $0.start <= resumed }.count
+            if seconds >= th.silentSeconds, otherTurns >= th.silentOtherTurns {
+                add("silentChannel", .transcriptError, at: since,
+                    note: "No \(speaker == .me ? "microphone" : "interviewer") audio for \(Int(seconds / 60)) min while the other side took \(otherTurns) turns.")
+            }
+        }
+
+        return out.sorted { $0.at < $1.at }
+    }
+}

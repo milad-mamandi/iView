@@ -1,0 +1,81 @@
+import Testing
+import Foundation
+@testable import iView
+
+@MainActor
+func waitUntil(_ timeout: Duration = .seconds(5), _ condition: () -> Bool) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        guard ContinuousClock.now < deadline else { Issue.record("Timed out waiting"); return }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+}
+
+extension DataFolderTests {
+/// A whole session through the real app state, with a scripted model and no audio.
+@MainActor
+@Suite struct AppFlowTests {
+    @Test func sessionIsSavedWithTraceFlagsAndSignals() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.transcriber.audioEnabled = false
+
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        let id = try #require(app.currentSessionID)
+        #expect(app.sessions.session(id)?.inProgress == true)
+
+        // A clear question gets answered automatically.
+        app.transcript.apply(.final("Tell me about a time you led a project?"), from: .interviewer)
+        app.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { app.copilot.answers.first?.status == .done }
+
+        // A fragment auto-detect skips; the candidate presses Answer now.
+        app.transcript.apply(.final("and the outcome"), from: .interviewer)
+        app.transcript.apply(.utteranceEnd, from: .interviewer)
+        app.copilot.answerNow()
+        try await waitUntil { app.copilot.answers.count == 2 && app.copilot.answers[1].status == .done }
+
+        app.flag(source: .hotkey)
+        let flag = try #require(app.flags.first)
+        app.updateFlag(flag.id, category: .weakAnswer, note: "too generic")
+
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+
+        let r = try #require(app.sessions.session(id))
+        #expect(r.endReason == .completed)
+        #expect(r.utterances.map(\.text) == ["Tell me about a time you led a project?", "and the outcome"])
+        #expect(r.answers.count == 2)
+        #expect(r.flags.contains { $0.source == .hotkey && $0.category == .weakAnswer && $0.note == "too generic" })
+        #expect(r.flags.contains { $0.signal == "answerNowAfterSkip" })
+        #expect(r.settingsSnapshot.contains("autoAnswer"))
+
+        let tl = TraceTimeline.load(id)
+        #expect(tl.stopped)
+        #expect(Set(tl.calls.map(\.purpose)).isSuperset(of: ["detect", "instant", "full"]))
+        #expect(tl.calls.allSatisfy { $0.totalMs != nil && $0.outputTokens != nil })
+        #expect(tl.events.contains { $0.type == TraceType.detectSkip && $0["reason"]?.string == "lowScore" })
+        #expect(tl.answers.map(\.id) == r.answers.map(\.id))
+        #expect(tl.profile == nil) // no active profile in a fresh data folder
+
+        // Nothing left to recover on the next launch.
+        #expect(SessionRecovery.run(sessions: app.sessions) == 0)
+    }
+
+    @Test func emptySessionsAreDiscarded() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.transcriber.audioEnabled = false
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        let id = try #require(app.currentSessionID)
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+        #expect(app.sessions.session(id) == nil)
+        #expect(!Tracer.exists(id))
+    }
+}
+}

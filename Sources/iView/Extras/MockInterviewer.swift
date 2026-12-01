@@ -107,7 +107,7 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
             ? "Open the interview with a one-sentence friendly greeting and your first question."
             : "Conversation so far:\n\(convo)\n\nThis is question \(asked + 1) of \(config.questionCount). Ask your next question."
         do {
-            let q = try await app.llm.complete(.main, LLMRequest(system: system, messages: [.user(user)], maxTokens: 600, effort: .low))
+            let q = try await app.llm.complete(.main, LLMRequest(system: system, messages: [.user(user)], maxTokens: 600, effort: .low), purpose: .mock)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard active, !q.isEmpty else { return }
             asked += 1

@@ -2,13 +2,13 @@ import Testing
 import Foundation
 @testable import iView
 
+/// Every suite that changes global state (`Store.root`, `Trace.current`) lives inside this one,
+/// so they run one test at a time.
+@Suite(.serialized) struct DataFolderTests {}
+
+extension DataFolderTests {
 @MainActor
-@Suite(.serialized) struct MCPServerTests {
-    init() {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iview-mcp-\(UUID().uuidString)")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        Store.root = dir
-    }
+@Suite struct MCPServerTests {
 
     func call(_ server: MCPServer, _ json: String) throws -> [String: Any] {
         let out = try #require(server.handle(json))
@@ -22,6 +22,7 @@ import Foundation
     }
 
     @Test func initializeNegotiatesVersion() throws {
+        useFreshDataDir()
         let s = MCPServer()
         let r = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
         let result = try #require(r["result"] as? [String: Any])
@@ -32,10 +33,12 @@ import Foundation
     }
 
     @Test func notificationsGetNoResponse() {
+        useFreshDataDir()
         #expect(MCPServer().handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
     }
 
     @Test func errorsForBadInput() throws {
+        useFreshDataDir()
         let s = MCPServer()
         #expect((try call(s, "not json")["error"] as? [String: Any])?["code"] as? Int == -32700)
         #expect((try call(s, #"{"jsonrpc":"2.0","id":2,"method":"nope"}"#)["error"] as? [String: Any])?["code"] as? Int == -32601)
@@ -43,6 +46,7 @@ import Foundation
     }
 
     @Test func toolsListHasValidSchemas() throws {
+        useFreshDataDir()
         let r = try call(MCPServer(), #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
         let tools = try #require((r["result"] as? [String: Any])?["tools"] as? [[String: Any]])
         #expect(tools.count == MCPTools.definitions.count)
@@ -56,6 +60,7 @@ import Foundation
     }
 
     @Test func profileLifecycle() throws {
+        useFreshDataDir()
         let s = MCPServer()
         var (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_story","arguments":{"title":"x","situation":"s","action":"a","result":"r"}}}"#))
         #expect(isError)
@@ -89,6 +94,7 @@ import Foundation
     }
 
     @Test func importFileAsResume() throws {
+        useFreshDataDir()
         let s = MCPServer()
         _ = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"P"}}}"#)
         let file = Store.root.appendingPathComponent("cv.txt")
@@ -99,10 +105,13 @@ import Foundation
     }
 
     @Test func promptsRender() throws {
+        useFreshDataDir()
         let r = try call(MCPServer(), #"{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"prepare_interview","arguments":{"company":"Hooli"}}}"#)
         let msgs = (r["result"] as? [String: Any])?["messages"] as? [[String: Any]]
         #expect(((msgs?.first?["content"] as? [String: Any])?["text"] as? String)?.contains("Hooli") == true)
     }
+}
+
 }
 
 @Suite struct ConnectorInstallerTests {
@@ -163,4 +172,14 @@ final class Flag: @unchecked Sendable {
     private var _value = false
     var value: Bool { lock.withLock { _value } }
     func set() { lock.withLock { _value = true } }
+}
+
+/// Points the app's data folder at an empty temp folder. Call it first thing in a synchronous
+/// @MainActor test body: main-actor tests then can't interleave, so no other test swaps the
+/// folder underneath it.
+@MainActor
+func useFreshDataDir() {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iview-test-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    Store.root = dir
 }

@@ -40,14 +40,14 @@ enum Store {
             let data = try encoder.encode(value)
             try data.write(to: url, options: .atomic)
         } catch {
-            NSLog("iView: failed to save \(url.lastPathComponent): \(error)")
+            Log.error(.storage, "Failed to save \(url.lastPathComponent): \(error.localizedDescription)")
         }
     }
 
     static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         do { return try decoder.decode(T.self, from: data) } catch {
-            NSLog("iView: failed to decode \(url.lastPathComponent): \(error)")
+            Log.error(.storage, "Failed to decode \(url.lastPathComponent): \(error)")
             return nil
         }
     }

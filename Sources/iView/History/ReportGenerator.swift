@@ -2,7 +2,7 @@ import Foundation
 
 /// Post-interview coaching: what was asked, how the candidate actually answered, how to do better.
 struct ReportGenerator {
-    var llm: LLMService
+    var llm: any LLMClient
     var profile: Profile?
     var language: String
 
@@ -34,13 +34,13 @@ struct ReportGenerator {
         }
         """
         let request = LLMRequest(system: system, messages: [.user(user)], maxTokens: 16_000, effort: .medium)
-        var report = try await llm.completeJSON(.main, request, as: SessionReport.self)
+        var report = try await llm.completeJSON(.main, request, as: SessionReport.self, purpose: .report)
         report.generatedAt = Date()
         return report
     }
 
     /// Answers a question across saved sessions ("What did I say about Kafka at Stripe?").
-    static func askAboutSessions(_ question: String, sessions: [SessionRecord], llm: LLMService) async throws -> String {
+    static func askAboutSessions(_ question: String, sessions: [SessionRecord], llm: any LLMClient) async throws -> String {
         var context = ""
         for s in sessions.prefix(30) {
             var block = "### \(s.title) — \(s.startedAt.formatted(date: .abbreviated, time: .omitted)) (\(Int(s.duration / 60)) min)\n"
@@ -57,6 +57,6 @@ struct ReportGenerator {
         You answer questions about the user's past job interviews using only the session records provided. \
         Quote what was said when useful, cite which session, and say so when the records don't contain the answer.
         """, messages: [.user("## SESSIONS\n\(context)\n## QUESTION\n\(question)")], maxTokens: 4_000, effort: .low)
-        return try await llm.complete(.main, request)
+        return try await llm.complete(.main, request, purpose: .ask)
     }
 }

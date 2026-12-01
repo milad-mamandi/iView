@@ -70,4 +70,56 @@ import Foundation
         #expect(JSONExtract.firstObject(in: text) == "{\"a\": \"x}y\", \"b\": [1,2]}")
         #expect(JSONExtract.firstObject(in: "no json") == nil)
     }
+
+    @Test func anthropicUsage() throws {
+        let u = LLMUsage()
+        _ = try AnthropicProvider.parse(#"{"type":"message_start","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":1200,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0,"output_tokens":1}}}"#, usage: u)
+        _ = try AnthropicProvider.parse(#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":87}}"#, usage: u)
+        #expect(u.snapshot == LLMUsage.Snapshot(inputTokens: 1200, outputTokens: 87, cacheReadTokens: 1000, cacheWriteTokens: 0,
+                                               stopReason: "end_turn", servedModel: "claude-haiku-5-5"))
+    }
+
+    @Test func openAIUsage() throws {
+        let u = LLMUsage()
+        _ = try OpenAIProvider.parse(#"{"model":"gpt-5","choices":[{"delta":{},"finish_reason":"stop"}]}"#, usage: u)
+        _ = try OpenAIProvider.parse(#"{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":9,"prompt_tokens_details":{"cached_tokens":32}}}"#, usage: u)
+        let s = u.snapshot
+        #expect(s.inputTokens == 50 && s.outputTokens == 9 && s.cacheReadTokens == 32 && s.stopReason == "stop" && s.servedModel == "gpt-5")
+        let body = OpenAIProvider(apiKey: "k").body(for: LLMRequest(system: "s", messages: [.user("u")]), model: "gpt-5")
+        #expect((body["stream_options"] as? [String: Any])?["include_usage"] as? Bool == true)
+    }
+
+    @Test func geminiUsage() throws {
+        let u = LLMUsage()
+        _ = try GeminiProvider.parse(#"{"candidates":[{"content":{"parts":[{"text":"A"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4,"thoughtsTokenCount":6},"modelVersion":"gemini-3-flash"}"#, usage: u)
+        let s = u.snapshot
+        #expect(s.inputTokens == 10 && s.outputTokens == 10 && s.stopReason == "STOP" && s.servedModel == "gemini-3-flash")
+    }
+}
+
+extension DataFolderTests {
+/// Uses the global current trace, so it runs with the other global-state suites.
+@Suite struct TracedStreamTests {
+    @Test func tracedStreamRecordsTheCall() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil }
+        let llm = FakeLLM(delay: .milliseconds(1), responder: { _, _ in "hello there" })
+        let answer = UUID()
+        let text = try await llm.complete(.main, LLMRequest(system: "sys", messages: [.user("q")]), purpose: .full, answerID: answer)
+        #expect(text == "hello there")
+        tracer.flush()
+        let events = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
+            .filter { $0.answerID == answer }
+        #expect(events.map(\.type) == [TraceType.llmCall, TraceType.llmFirst, TraceType.llmDone])
+        let done = events[2]
+        #expect(done["purpose"]?.string == "full")
+        #expect(done["chars"]?.int == 11)
+        #expect(done["outputTokens"]?.int != nil)
+        #expect(done["ttftMs"]?.int != nil)
+        let blob = try #require(done["response"]?.string)
+        tracer.flush()
+        #expect(try String(contentsOf: tracer.dir.appendingPathComponent("blobs/\(blob).txt"), encoding: .utf8) == "hello there")
+    }
+}
 }
