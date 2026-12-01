@@ -34,21 +34,22 @@ struct DebriefModel {
         var id: String { rawValue }
     }
 
-    let session: SessionRecord
-    let timeline: TraceTimeline
+    /// The session this debrief shows.
+    let recorded: RecordedSession
+    var session: SessionRecord { recorded.record }
+    var timeline: TraceTimeline { recorded.timeline }
     let items: [DebriefItem]
     let answers: [UUID: CopilotAnswer]
 
     init(_ recorded: RecordedSession) {
-        session = recorded.record
-        timeline = recorded.timeline
+        self.recorded = recorded
         answers = Dictionary(recorded.answers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         var items: [DebriefItem] = []
         items += recorded.utterances.map { DebriefItem(id: "u-\($0.id)", at: $0.start, kind: .utterance($0)) }
         items += recorded.answers.map { DebriefItem(id: "a-\($0.id)", at: $0.createdAt, kind: .answer($0)) }
         items += recorded.flags.map { DebriefItem(id: "f-\($0.id)", at: $0.at, kind: .flag($0)) }
-        for e in timeline.events where Self.isSystemEvent(e) {
+        for e in recorded.timeline.events where Self.isSystemEvent(e) {
             items.append(DebriefItem(id: "e-\(e.type)-\(e.ms)-\(items.count)", at: e.t, kind: .system(e)))
         }
         self.items = items.sorted { $0.at < $1.at }
@@ -94,13 +95,12 @@ struct DebriefModel {
 
     /// What auto-detect decided for an interviewer turn (skip, no question, answered…).
     func detection(forUtterance id: UUID) -> TraceEvent? {
-        timeline.events.last { $0["utterance"]?.uuid == id && Detection(event: $0) != nil }
+        recorded.detection(forUtterance: id)
     }
 
     /// The interviewer's words just before an answer started (what was actually asked).
     func interviewerContext(before date: Date, maxTurns: Int = 2) -> [Utterance] {
-        let utterances = session.utterances.isEmpty ? timeline.utterances : session.utterances
-        return Array(utterances.filter { $0.speaker == .interviewer && $0.start <= date }.suffix(maxTurns))
+        Array(recorded.utterances.filter { $0.speaker == .interviewer && $0.start <= date }.suffix(maxTurns))
     }
 
     func isProblem(_ item: DebriefItem) -> Bool {

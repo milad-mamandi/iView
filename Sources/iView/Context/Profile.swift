@@ -146,6 +146,17 @@ extension PrepPack {
 }
 
 struct Profile: Codable, Hashable, Identifiable {
+    /// One saved version of a profile: an edit gives it a new `updatedAt`.
+    struct Version: Hashable {
+        var id: UUID
+        var updatedAt: Date
+    }
+
+    var version: Version { Version(id: id, updatedAt: updatedAt) }
+
+    /// The profile as JSON, for snapshots in the session trace.
+    var json: String? { (try? Store.encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } }
+
     var id = UUID()
     var name: String = "New profile"
     var candidateName: String = ""

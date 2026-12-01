@@ -63,9 +63,8 @@ import Foundation
             .fallback(question: "q", error: "boom"), .failed("boom"), .unknown,
         ]
         for d in all {
-            let (type, data) = d.trace
-            let e = TraceEvent(t: Date(), ms: 0, type: type, answerID: nil, data: data.merging(["answer": .id(d.answers ? UUID() : nil)]) { a, _ in a })
-            #expect(Detection(event: e) == d, "\(d)")
+            let (type, data) = d.trace(turn: "okay")
+            #expect(Detection(event: TraceEvent(t: Date(), ms: 0, type: type, answerID: nil, data: data)) == d, "\(d)")
         }
         // Older traces: a fallback was an error with an answer id; superseded isn't a decision.
         let old = TraceEvent(t: Date(), ms: 0, type: TraceType.detectError, answerID: nil, data: ["error": "boom", "answer": .id(UUID())])

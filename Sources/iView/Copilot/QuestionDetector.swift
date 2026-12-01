@@ -23,7 +23,8 @@ struct QuestionDetector {
         "go ahead", "solve", "compare", "difference between",
     ]
 
-    /// 0…1: how likely this text is a prompt the candidate must respond to.
+    /// 0…1: how likely this text is a prompt the candidate must respond to. Detection uses it through
+    /// `prefilter` and the fallback; it's also shown in the debrief and drives the `unansweredQuestion` signal.
     static func heuristicScore(_ raw: String) -> Double {
         let text = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let words = text.split(whereSeparator: { $0.isWhitespace })
@@ -79,10 +80,10 @@ struct QuestionDetector {
         """
     }
 
-    func classify(transcript: String, lastQuestion: String?, force: Bool) async throws -> Result {
+    func classify(transcript: String, lastQuestion: String?, answerNow: Bool) async throws -> Result {
         var prompt = "RECENT TRANSCRIPT (oldest first):\n\(transcript)\n"
         if let lastQuestion { prompt += "\nPREVIOUS QUESTION ALREADY ANSWERED: \(lastQuestion)\n" }
-        if force {
+        if answerNow {
             prompt += "\n" + Self.answerNowInstruction + "\n"
         }
         prompt += "\nClassify the interviewer's latest turn."
@@ -133,7 +134,7 @@ struct QuestionDetector {
         if !answerNow, let skip = Self.prefilter(input.turn) { return .skipped(skip) }
         guard !input.transcript.isEmpty else { return .skipped(.emptyTranscript) }
         do {
-            let r = try await classify(transcript: input.transcript, lastQuestion: input.lastQuestion, force: answerNow)
+            let r = try await classify(transcript: input.transcript, lastQuestion: input.lastQuestion, answerNow: answerNow)
             guard r.needsAnswer, !r.question.isEmpty else { return .noQuestion }
             if !answerNow, let last = input.lastQuestion, Self.isRepeat(r.question, of: last) {
                 return .repeatQuestion(question: r.question)

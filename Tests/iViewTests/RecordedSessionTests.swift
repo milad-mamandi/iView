@@ -22,7 +22,7 @@ struct RecordedSessionTests {
 
     @Test func aFinishedRecordKeepsItsReviewAndTakesContentFromTheTrace() {
         let (b, flag, cutOff) = session()
-        var saved = b.timeline.record(base: nil)
+        var saved = RecordedSession(record: nil, timeline: b.timeline).record
         saved.endReason = .completed
         saved.profileName = "Right job" // switched mid-session; the trace's start says "P"
         saved.flags.removeAll { $0.id == flag.id } // deleted in review
@@ -52,10 +52,25 @@ struct RecordedSessionTests {
         #expect(RecordedSession(record: nil, timeline: b.timeline).flags.map(\.id) == [flag.id])
     }
 
+    @Test func replaySeesTheConversationAsLiveDid() {
+        var b = TraceBuilder()
+        let me = UUID(), q = UUID()
+        b.utterance(.interviewer, "Tell me about your last role", from: 1, to: 3)
+        b.add(TraceType.sttFinal, at: 5, ["utterance": .id(me), "speaker": .string(Speaker.me.traceName), "text": "Sure, so"])
+        b.utterance(.interviewer, "How big was the team?", from: 6, to: 7, id: q)
+        b.add(TraceType.sttFinal, at: 9, ["utterance": .id(me), "speaker": .string(Speaker.me.traceName), "text": "I led five people"])
+        let s = RecordedSession(record: nil, timeline: b.timeline)
+        // At the second question you had said only "Sure, so": the rest came later.
+        let asked = s.utterances(asOf: b.at(7)).first { $0.id == me }
+        #expect(asked?.text == "Sure, so")
+        let c = Replayer.detectionCases(s).first { $0.utterance.id == q }
+        #expect(c?.input.transcript.contains("Sure, so") == true && c?.input.transcript.contains("five people") == false)
+    }
+
     @Test func answersOnlyTheRecordHasAreKept() {
         var b = TraceBuilder()
         b.utterance(.interviewer, "Hi", from: 1, to: 2)
-        var saved = b.timeline.record(base: nil)
+        var saved = RecordedSession(record: nil, timeline: b.timeline).record
         saved.endReason = .completed
         saved.answers = [CopilotAnswer(kind: .answer, question: "From before tracing", mode: .general)]
         saved.answers[0].full = "text"

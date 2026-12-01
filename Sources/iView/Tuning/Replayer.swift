@@ -34,10 +34,8 @@ struct Replayer {
     }
 
     /// What live decided for an automatic turn (Answer now presses are left out).
-    static func originalDecision(_ tl: TraceTimeline, utterance: UUID) -> Detection {
-        tl.events.last { e in
-            e["utterance"]?.uuid == utterance && e["force"]?.bool != true && Detection(event: e) != nil
-        }.flatMap(Detection.init(event:)) ?? .unknown
+    static func originalDecision(_ s: RecordedSession, utterance: UUID) -> Detection {
+        s.detection(forUtterance: utterance, automaticOnly: true).flatMap(Detection.init(event:)) ?? .unknown
     }
 
     /// One case per interviewer turn, with the conversation as it was when the turn ended. Turns that
@@ -64,9 +62,9 @@ struct Replayer {
             }
         }
         return interviewerTurns.compactMap { u, at in
-            let original = originalDecision(tl, utterance: u.id)
+            let original = originalDecision(s, utterance: u.id)
             if original == .skipped(.autoAnswerOff) { return nil }
-            let input = QuestionDetector.input(turn: u, conversation: utterances.filter { $0.start <= at },
+            let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: at),
                                                answers: answers.filter { $0.createdAt < at })
             return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
                                  expected: expected[u.id]?.0, labelReason: expected[u.id]?.1)
@@ -142,14 +140,13 @@ struct Replayer {
                             adjust: (inout AppSettings) -> Void = { _ in }) -> [AnswerCase] {
         var settings = s.settings ?? AppSettings()
         adjust(&settings)
-        let utterances = s.utterances, answers = s.answers
+        let answers = s.answers
         // One retriever per profile version the session used.
-        var retrievers: [String: Retriever] = [:]
+        var retrievers: [Profile.Version?: Retriever] = [:]
         func retriever(for p: Profile?) -> Retriever {
-            let key = p.map { "\($0.id)-\($0.updatedAt.timeIntervalSince1970)" } ?? "none"
-            if let r = retrievers[key] { return r }
+            if let r = retrievers[p?.version] { return r }
             let r = Retriever(profile: p)
-            retrievers[key] = r
+            retrievers[p?.version] = r
             return r
         }
         return answers.compactMap { a in
@@ -159,14 +156,14 @@ struct Replayer {
             let rating = s.rating(for: a.id)
             if flaggedOnly && flags.isEmpty && rating?.good != false { return nil }
             let profile = s.profile(at: a.createdAt)
-            let upTo = utterances.filter { $0.start <= a.createdAt }
+            let upTo = s.utterances(asOf: a.createdAt)
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
-            let detection = s.timeline.detection(for: a.id)
+            let detection = s.detection(for: a.id)
             let isFollowUp = detection?["isFollowUp"]?.bool ?? false
             let previousTier = answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
             let builder = AnswerPrompt(profile: profile, settings: settings,
                                        ledger: LedgerBuilder.ledger(before: a.createdAt, answers: answers, profile: profile),
-                                       conversation: Transcript.format(upTo, maxChars: 5000),
+                                       conversation: Transcript.format(upTo, maxChars: AnswerPrompt.conversationChars),
                                        lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever(for: profile),
                                        rightNow: s.localFacts(at: a.createdAt)?.promptBlock(a.createdAt) ?? "")
             return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,

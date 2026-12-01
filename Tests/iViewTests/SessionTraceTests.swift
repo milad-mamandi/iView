@@ -74,7 +74,7 @@ struct TraceTimelineTests {
         var b = TraceBuilder()
         b.utterance(.interviewer, "Why this company?", from: 1, to: 3)
         _ = b.answer(at: 4)
-        let r = b.timeline.record(base: nil)
+        let r = RecordedSession(record: nil, timeline: b.timeline).record
         #expect(r.utterances.count == 1 && r.answers.count == 1)
         #expect(r.startedAt == b.start)
         #expect(r.profileName == "P")
@@ -322,7 +322,7 @@ struct DebriefModelTests {
         b.add(TraceType.llmCall, at: 4, answer: a, ["call": "i", "purpose": "instant", "model": "haiku", "effort": "low"])
         b.add(TraceType.llmDone, at: 5, answer: a, ["call": "i", "ttftMs": 600, "totalMs": 1100, "inputTokens": 3000, "outputTokens": 40])
         b.add(TraceType.sttEngine, at: 30, ["state": "lost", "error": "socket"])
-        var record = b.timeline.record(base: nil)
+        var record = RecordedSession(record: nil, timeline: b.timeline).record
         record.flags = [SessionFlag(at: b.at(10), source: .hotkey, category: .weakAnswer, answerID: a)]
         let m = DebriefModel(RecordedSession(record: record, timeline: b.timeline))
         #expect(m.metrics(for: a).detectMs == 900)

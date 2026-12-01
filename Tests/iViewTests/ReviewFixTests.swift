@@ -64,7 +64,7 @@ struct CutOffAnswerTests {
         b.add(TraceType.answerCancelled, at: 5, answer: a, ["supersededBy": .id(UUID()), "chars": 9, "full": partial])
         let tl = b.timeline
         #expect(tl.answers.first?.status == .cancelled)
-        let record = tl.record(base: nil)
+        let record = RecordedSession(record: nil, timeline: tl).record
         #expect(record.answers.first?.status == .cancelled)
         #expect(Replayer.answerCases(RecordedSession(record: record, timeline: tl), flaggedOnly: false).isEmpty)
         #expect(LedgerBuilder.ledger(before: Date.distantFuture, answers: [{

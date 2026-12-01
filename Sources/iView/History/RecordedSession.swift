@@ -88,9 +88,18 @@ struct RecordedSession {
     func localFacts(at date: Date) -> LocalFacts? { timeline.localFacts(at: date) }
 
     func rating(for answerID: UUID) -> AnswerRating? { record.rating(for: answerID) }
-}
 
-extension TraceTimeline {
-    /// The record rebuilt from this trace, joined with `base` (see `RecordedSession`).
-    func record(base: SessionRecord?) -> SessionRecord { RecordedSession(record: base, timeline: self).record }
+    /// The conversation as the live copilot saw it at `date` (see `TraceTimeline.utterances(asOf:)`);
+    /// without a trace, the record's lines that had started by then.
+    func utterances(asOf date: Date) -> [Utterance] {
+        hasTrace && !timeline.utterances.isEmpty ? timeline.utterances(asOf: date) : utterances.filter { $0.start <= date }
+    }
+
+    /// The detection that led to an answer.
+    func detection(for answerID: UUID) -> TraceEvent? { timeline.detection(for: answerID) }
+
+    /// The last decision recorded for an interviewer turn; `automaticOnly` leaves out Answer now presses.
+    func detection(forUtterance id: UUID, automaticOnly: Bool = false) -> TraceEvent? {
+        timeline.detection(forUtterance: id, automaticOnly: automaticOnly)
+    }
 }

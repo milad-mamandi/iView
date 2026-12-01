@@ -1,6 +1,9 @@
 import AppKit
 import Observation
 
+/// How serious a notice shown in the overlay is.
+enum NoticeKind { case info, warning, error }
+
 /// Root observable state shared by the overlay and every window.
 @MainActor
 @Observable
@@ -54,7 +57,7 @@ final class AppState {
     var effectiveSettings: AppSettings { session?.overrides.apply(to: settings) ?? settings }
 
     struct Notice: Equatable {
-        enum Kind { case info, warning, error }
+        typealias Kind = NoticeKind
         var kind: Kind
         var text: String
     }
