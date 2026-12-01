@@ -123,7 +123,15 @@ enum CopilotQA {
         out += "\(s.ratings.filter(\.good).count) 👍 \(s.ratings.filter { !$0.good }.count) 👎\n"
         if m.timeline.events.isEmpty { out += "(No trace: timings and detection decisions unavailable.)\n" }
         out += "\nTIMELINE:\n"
-        for item in m.items {
+        out += digestItems(m, items: m.items, maxChars: maxChars - out.count)
+        return out
+    }
+
+    /// Timeline lines for `items` (all of a session, or a window of it).
+    static func digestItems(_ m: DebriefModel, items: [DebriefItem], maxChars: Int = 60_000) -> String {
+        let s = m.session
+        var out = ""
+        for item in items {
             let t = "[\(m.offset(item.at))]"
             var line: String
             switch item.kind {

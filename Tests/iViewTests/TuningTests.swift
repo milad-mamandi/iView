@@ -241,3 +241,79 @@ extension DataFolderTests {
     }
 }
 }
+
+extension DataFolderTests {
+@MainActor
+@Suite struct CopilotMCPToolTests {
+    func call(_ server: MCPServer, _ name: String, _ args: [String: Any] = [:]) throws -> (String, Bool) {
+        let req: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": name, "arguments": args]]
+        let line = String(decoding: try JSONSerialization.data(withJSONObject: req), as: UTF8.self)
+        let out = try #require(server.handle(line))
+        let obj = try #require(try JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any])
+        let result = obj["result"] as? [String: Any] ?? [:]
+        return (((result["content"] as? [[String: Any]])?.first?["text"] as? String) ?? "", result["isError"] as? Bool ?? false)
+    }
+
+    /// Writes a traced session with a missed question and a hotkey flag into the fresh data folder.
+    func seed() -> SessionRecord {
+        let id = UUID()
+        let start = Date().addingTimeInterval(-300)
+        let t = Tracer(sessionID: id, start: start)
+        t.log(TraceType.sessionStart, at: start, ["profileName": "Seed", "promptVersion": "p0"])
+        let u = UUID()
+        t.log(TraceType.sttTurnEnd, at: start.addingTimeInterval(65), ["utterance": .id(u), "speaker": "interviewer",
+              "text": "Could you walk me through how you'd shard the database?"])
+        t.log(TraceType.detectResult, at: start.addingTimeInterval(66), ["utterance": .id(u), "action": "noQuestion", "ms": 800])
+        t.log(TraceType.llmCall, at: start.addingTimeInterval(65.5), ["call": "c1", "purpose": "detect", "model": "fake",
+              "system": .string(t.blob("DETECTOR SYSTEM PROMPT")), "messages": .string(t.blob("transcript…"))])
+        t.log(TraceType.llmDone, at: start.addingTimeInterval(66), ["call": "c1", "purpose": "detect", "ttftMs": 400, "totalMs": 800])
+        t.log(TraceType.sessionStop, at: start.addingTimeInterval(120))
+        t.close()
+        var r = TraceTimeline.load(id).record(base: nil)
+        r.flags = [SessionFlag(at: start.addingTimeInterval(70), source: .hotkey, category: .missedQuestion, note: "ignored my question")]
+        r.gitCommit = "abc"
+        SessionStore().save(r)
+        return r
+    }
+
+    @Test func improvementToolsReadTracesFlagsAndPrompts() throws {
+        useFreshDataDir()
+        let r = seed()
+        let server = MCPServer()
+        var (text, err) = try call(server, "list_flags")
+        #expect(!err && text.contains("01:10 by user (hotkey): missedQuestion — ignored my question"))
+        (text, _) = try call(server, "list_flags", ["source": "auto"])
+        #expect(text == "No matching flags.")
+        (text, err) = try call(server, "get_session_trace", ["session_id": "last"])
+        #expect(!err && text.contains("model said no answer needed") && text.contains("shard the database"))
+        (text, _) = try call(server, "get_session_trace", ["session_id": r.id.uuidString, "around": "01:05", "window_seconds": 10, "include_prompts": true])
+        #expect(text.contains("DETECTOR SYSTEM PROMPT") && text.contains("CANDIDATE FLAG"))
+        (text, _) = try call(server, "get_prompt")
+        #expect(text.contains("detector.system") && text.contains(PromptRegistry.version))
+        (text, _) = try call(server, "get_prompt", ["name": "detector.system"])
+        #expect(text.contains("QuestionDetector.swift") && text.contains("needsAnswer"))
+        (text, err) = try call(server, "get_prompt", ["name": "nope"])
+        #expect(err)
+        (text, _) = try call(server, "get_insights")
+        #expect(text.contains("| abc · prompts p0 |"))
+        (text, _) = try call(server, "get_copilot_qa", ["session_id": String(r.id.uuidString.prefix(8))])
+        #expect(text.contains("No QA review yet") && text.contains("Trace digest"))
+    }
+
+    @Test func detectionReplayToolFixesTheMissedQuestion() throws {
+        useFreshDataDir()
+        _ = seed()
+        setenv("IVIEW_FAKE_LLM", "1", 1)
+        defer { unsetenv("IVIEW_FAKE_LLM") }
+        let (text, err) = try call(MCPServer(), "run_detection_replay", ["session_id": "last", "labeled_only": true])
+        #expect(!err)
+        #expect(text.contains("Fixed: 1"))
+    }
+
+    @Test func improvePromptRenders() throws {
+        useFreshDataDir()
+        let out = try #require(MCPServer().handle(#"{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"improve_copilot","arguments":{"focus":"latency"}}}"#))
+        #expect(out.contains("run_detection_replay") && out.contains("Focus on: latency"))
+    }
+}
+}

@@ -118,6 +118,23 @@ enum PromptRegistry {
 
     static func text(_ name: String) -> String? { entries.first { $0.name == name }?.text }
 
+    /// Where a prompt is defined, for whoever edits it.
+    static func sourceFile(_ name: String) -> String {
+        switch name.split(separator: ".").first.map(String.init) ?? "" {
+        case "copilot":
+            name == "copilot.instant" ? "Sources/iView/Copilot/Copilot.swift (instantInstruction)"
+                : name == "copilot.markers" ? "Sources/iView/Copilot/PromptLibrary.swift (markerRules)"
+                : "Sources/iView/Copilot/AnswerPrompt.swift"
+        case "detector": "Sources/iView/Copilot/QuestionDetector.swift (systemPrompt)"
+        case "report": "Sources/iView/History/ReportGenerator.swift (systemIntro)"
+        case "qa": "Sources/iView/History/CopilotQA.swift (system)"
+        case "judge": "Sources/iView/Tuning/AnswerJudge.swift (system)"
+        case "creativity": "Sources/iView/App/Settings.swift (Creativity.guidance) and PromptLibrary.creativityRules"
+        case "mode": "Sources/iView/Copilot/InterviewMode.swift (playbook)"
+        default: "Sources/iView"
+        }
+    }
+
     static func fingerprints() -> [String: String] {
         Dictionary(uniqueKeysWithValues: entries.map { ($0.name, Tracer.hash($0.text)) })
     }
