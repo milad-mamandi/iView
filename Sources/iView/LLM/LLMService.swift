@@ -111,15 +111,22 @@ struct LLMService: LLMClient {
         case .anthropic:
             guard let key = Keychain.get(.anthropic) else { throw LLMError.missingKey(.anthropic) }
             return AnthropicProvider(apiKey: key)
-        case .openai:
-            guard let key = Keychain.get(.openai) else { throw LLMError.missingKey(.openai) }
-            return OpenAIProvider(apiKey: key)
+        case .openai, .xai, .mistral, .deepseek, .openrouter:
+            guard let secret = id.secretKey, let key = Keychain.get(secret) else { throw LLMError.missingKey(id) }
+            let flavor: OpenAIProvider.Flavor = switch id {
+            case .xai: .xai
+            case .mistral: .mistral
+            case .deepseek: .deepseek
+            case .openrouter: .openrouter
+            default: .openai
+            }
+            return OpenAIProvider(apiKey: key, flavor: flavor)
         case .gemini:
             guard let key = Keychain.get(.gemini) else { throw LLMError.missingKey(.gemini) }
             return GeminiProvider(apiKey: key)
         case .ollama:
             let url = URL(string: settings.ollamaBaseURL) ?? URL(string: "http://localhost:11434")!
-            return OpenAIProvider(apiKey: nil, baseURL: url, isOllama: true)
+            return OpenAIProvider(apiKey: nil, flavor: .ollama(url))
         }
     }
 

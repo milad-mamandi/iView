@@ -1,10 +1,31 @@
 import Foundation
 
-/// OpenAI Chat Completions streaming. Also used for Ollama's OpenAI-compatible endpoint.
+/// OpenAI Chat Completions streaming, plus every vendor that speaks the same API
+/// (xAI, Mistral, DeepSeek, OpenRouter, Ollama). Each differs in small ways, captured by `Flavor`.
 struct OpenAIProvider: LLMProvider {
+    struct Flavor: Sendable {
+        /// API root including the version segment, e.g. https://api.openai.com/v1.
+        var base: URL
+        /// "max_completion_tokens" (OpenAI) or "max_tokens" (everyone else).
+        var maxTokensKey = "max_tokens"
+        /// Sends `stream_options.include_usage` (only where it's accepted).
+        var streamUsage = false
+        /// Sends `reasoning_effort` for reasoning models (OpenAI only).
+        var reasoningEffort = false
+        /// OpenAI's model list mixes in embeddings, audio, image models… that need filtering.
+        var filterChatModels = false
+
+        static let openai = Flavor(base: URL(string: "https://api.openai.com/v1")!, maxTokensKey: "max_completion_tokens",
+                                   streamUsage: true, reasoningEffort: true, filterChatModels: true)
+        static let xai = Flavor(base: URL(string: "https://api.x.ai/v1")!, streamUsage: true)
+        static let mistral = Flavor(base: URL(string: "https://api.mistral.ai/v1")!)
+        static let deepseek = Flavor(base: URL(string: "https://api.deepseek.com/v1")!, streamUsage: true)
+        static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!)
+        static func ollama(_ root: URL) -> Flavor { Flavor(base: root.appendingPathComponent("v1")) }
+    }
+
     let apiKey: String?
-    var baseURL: URL = URL(string: "https://api.openai.com")!
-    var isOllama = false
+    var flavor: Flavor = .openai
 
     var headers: [String: String] {
         guard let apiKey else { return [:] }
@@ -26,16 +47,11 @@ struct OpenAIProvider: LLMProvider {
             }
         }
         var body: [String: Any] = ["model": model, "messages": messages, "stream": true]
-        if isOllama {
-            body["max_tokens"] = request.maxTokens
-        } else {
-            body["max_completion_tokens"] = request.maxTokens
-            body["stream_options"] = ["include_usage": true]
-            // Reasoning models accept this; others ignore unknown effort only if omitted,
-            // so send it only when the model name suggests a reasoning model.
-            if model.hasPrefix("o") || model.contains("gpt-5") || model.contains("gpt-6") {
-                body["reasoning_effort"] = request.minimalLatency ? "minimal" : request.effort.rawValue
-            }
+        body[flavor.maxTokensKey] = request.maxTokens
+        if flavor.streamUsage { body["stream_options"] = ["include_usage": true] }
+        // Reasoning models accept this; others reject it, so send it only when the model name suggests one.
+        if flavor.reasoningEffort, model.hasPrefix("o") || model.contains("gpt-5") || model.contains("gpt-6") {
+            body["reasoning_effort"] = request.minimalLatency ? "minimal" : request.effort.rawValue
         }
         return body
     }
@@ -60,14 +76,14 @@ struct OpenAIProvider: LLMProvider {
     }
 
     func stream(_ request: LLMRequest, model: String) -> AsyncThrowingStream<String, Error> {
-        SSE.streamPOST(url: baseURL.appendingPathComponent("v1/chat/completions"), headers: headers,
+        SSE.streamPOST(url: flavor.base.appendingPathComponent("chat/completions"), headers: headers,
                        body: body(for: request, model: model), handle: { [usage = request.usage] in try Self.parse($0, usage: usage) })
     }
 
     func listModels() async throws -> [String] {
-        let obj = try await SSE.getJSON(url: baseURL.appendingPathComponent("v1/models"), headers: headers)
+        let obj = try await SSE.getJSON(url: flavor.base.appendingPathComponent("models"), headers: headers)
         let ids = (obj["data"] as? [[String: Any]])?.compactMap { $0["id"] as? String } ?? []
-        if isOllama { return ids.sorted() }
+        guard flavor.filterChatModels else { return ids.sorted() }
         // Keep chat-capable families; the list endpoint also returns embeddings, audio, etc.
         let chat = ids.filter { id in
             !["embedding", "whisper", "tts", "dall-e", "moderation", "audio", "realtime", "transcribe", "image", "search"]

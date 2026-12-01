@@ -2,14 +2,46 @@ import Foundation
 import Carbon.HIToolbox
 
 enum ProviderID: String, Codable, CaseIterable, Identifiable {
-    case anthropic, openai, gemini, ollama
+    case anthropic, openai, gemini, xai, mistral, deepseek, openrouter, ollama
     var id: String { rawValue }
     var label: String {
         switch self {
         case .anthropic: "Anthropic Claude"
         case .openai: "OpenAI"
         case .gemini: "Google Gemini"
+        case .xai: "xAI Grok"
+        case .mistral: "Mistral"
+        case .deepseek: "DeepSeek"
+        case .openrouter: "OpenRouter"
         case .ollama: "Ollama (local)"
+        }
+    }
+
+    /// The Keychain entry holding this provider's API key (Ollama needs none).
+    var secretKey: SecretKey? {
+        switch self {
+        case .anthropic: .anthropic
+        case .openai: .openai
+        case .gemini: .gemini
+        case .xai: .xai
+        case .mistral: .mistral
+        case .deepseek: .deepseek
+        case .openrouter: .openrouter
+        case .ollama: nil
+        }
+    }
+
+    /// Model IDs offered before the provider's own list is fetched.
+    var suggestedModels: [String] {
+        switch self {
+        case .anthropic: AnthropicProvider.defaultModels
+        case .openai: ["gpt-5", "gpt-5-mini"]
+        case .gemini: ["gemini-2.5-pro", "gemini-2.5-flash"]
+        case .xai: ["grok-4", "grok-4-fast"]
+        case .mistral: ["mistral-large-latest", "mistral-medium-latest", "mistral-small-latest"]
+        case .deepseek: ["deepseek-chat", "deepseek-reasoner"]
+        case .openrouter: ["anthropic/claude-sonnet-5.5", "openai/gpt-5", "google/gemini-2.5-pro"]
+        case .ollama: []
         }
     }
 }
@@ -226,6 +258,8 @@ struct AppSettings: Codable, Equatable {
     var captureDisplayID: UInt32?
     /// When problems are flagged automatically after a session (Settings → Answers → Automatic flags).
     var autoFlags = AutoFlagSettings()
+    /// Which model writes each kind of answer (Settings → Models → By question type).
+    var routing = ModelRouting()
 
     static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
         .startStop: .cmdShift(kVK_Return),
@@ -272,6 +306,7 @@ struct AppSettings: Codable, Equatable {
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
         captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
+        routing = (try? c.decode(ModelRouting.self, forKey: .routing)) ?? d.routing
     }
 
     static var fileURL: URL { Store.root.appendingPathComponent("settings.json") }
@@ -328,5 +363,68 @@ extension AutoFlagSettings {
         slowHeavyAnswerSeconds = (try? c.decode(Double.self, forKey: .slowHeavyAnswerSeconds)) ?? d.slowHeavyAnswerSeconds
         silentChannelSeconds = (try? c.decode(Double.self, forKey: .silentChannelSeconds)) ?? d.silentChannelSeconds
         silentChannelOtherTurns = (try? c.decode(Int.self, forKey: .silentChannelOtherTurns)) ?? d.silentChannelOtherTurns
+    }
+}
+
+/// How much model a full answer gets. Speed comes first: the instant line already covers the wait,
+/// and a good prompt carries most technical questions, so extra reasoning is kept for problems
+/// that need it (coding, system design).
+enum AnswerTier: String, Codable, CaseIterable, Identifiable, Comparable {
+    case fast, balanced, deep
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .fast: "Fast"
+        case .balanced: "Balanced"
+        case .deep: "Deep"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .fast: "Fast model, no extra thinking: quickest"
+        case .balanced: "Main model, light thinking"
+        case .deep: "Main model, more thinking and room for code"
+        }
+    }
+    /// The model role this tier uses (screenshots always use the vision role).
+    var role: ModelRole { self == .fast ? .fast : .main }
+
+    static func < (a: AnswerTier, b: AnswerTier) -> Bool {
+        allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)!
+    }
+}
+
+/// Picks the model tier for each answer from the question's type, as detected live, so you don't
+/// need to know the interview type in advance.
+struct ModelRouting: Codable, Hashable {
+    /// Off: every answer uses the main model, with more thinking only for coding and system design.
+    var auto = true
+    /// Per-type overrides of `defaults`.
+    var tiers: [InterviewMode: AnswerTier] = [:]
+
+    static let defaults: [InterviewMode: AnswerTier] = [
+        .smallTalk: .fast, .screening: .fast, .culture: .fast, .salary: .fast, .reverseQuestions: .fast, .general: .fast,
+        .motivation: .balanced, .behavioral: .balanced, .resumeDeepDive: .balanced, .technical: .balanced,
+        .assessment: .balanced, .sqlData: .balanced, .productCase: .balanced,
+        .coding: .deep, .systemDesign: .deep,
+    ]
+
+    func tier(for mode: InterviewMode) -> AnswerTier {
+        guard auto else { return mode == .smallTalk ? .fast : ([.coding, .systemDesign].contains(mode) ? .deep : .balanced) }
+        return tiers[mode] ?? Self.defaults[mode] ?? .balanced
+    }
+
+    private enum CodingKeys: String, CodingKey { case auto, tiers }
+}
+
+extension ModelRouting {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        auto = (try? c.decode(Bool.self, forKey: .auto)) ?? true
+        let stored = (try? c.decode([String: Lossy<AnswerTier>].self, forKey: .tiers)) ?? [:]
+        tiers = [:]
+        for (key, tier) in stored {
+            if let mode = InterviewMode(rawValue: key), let t = tier.value { tiers[mode] = t }
+        }
     }
 }
