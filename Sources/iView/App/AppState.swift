@@ -74,6 +74,12 @@ final class AppState {
     var capturing = false
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
+    /// Place, time zone and today's weather for small talk; refreshed when a session starts.
+    var localFacts: LocalFacts?
+    /// The ready-answers panel is open in the overlay.
+    var showReady = false
+    /// Profiles whose ready answers are being generated.
+    var readyInProgress: Set<UUID> = []
     private(set) var copilot: Copilot!
 
     init() {
@@ -156,6 +162,7 @@ final class AppState {
         switch action {
         case .startStop: toggleSession()
         case .flag: flag(source: .hotkey)
+        case .readyAnswers: showReady.toggle()
         case .toggleHidden: overlayHidden.toggle()
         case .toggleClickThrough:
             clickThrough.toggle()

@@ -8,8 +8,12 @@ struct CopilotPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ActionBar()
-            if let answer = state.copilot.current {
+            if state.showReady {
+                ReadyPanel()
+            } else if let answer = state.copilot.current {
                 AnswerCard(answer: answer)
+            } else if state.isRunning, !state.copilot.readyAnswers.isEmpty {
+                ReadyPanel() // before the first question: the opening small talk is ready
             } else {
                 EmptyCopilot()
             }
@@ -370,5 +374,53 @@ private struct SayNextNudge: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(OV.accent.opacity(0.18)))
             }
         }
+    }
+}
+
+/// Prepared answers for the current phase of the interview (or any phase you pick), including
+/// your place, local time and today's weather for small talk.
+struct ReadyPanel: View {
+    @Environment(AppState.self) private var state
+    @Local private var pinned: InterviewPhase?
+
+    var body: some View {
+        let copilot = state.copilot!
+        let all = copilot.readyAnswers
+        let auto = InterviewPhase.current(lastMode: copilot.answers.last { $0.kind == .answer }?.mode,
+                                          elapsed: state.sessionStart.map { Date().timeIntervalSince($0) } ?? 0)
+        let phase = pinned ?? auto
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Text("READY").font(.system(size: 9, weight: .bold)).foregroundStyle(OV.accent)
+                ForEach(InterviewPhase.allCases) { p in
+                    let count = all.filter { $0.phase == p }.count
+                    Button(p.label) { pinned = (pinned == p ? nil : p) }
+                        .chip(p == phase ? OV.accent : OV.dim)
+                        .disabled(count == 0)
+                        .help(p == auto ? "Current phase (follows the conversation)" : "\(count) ready answers")
+                }
+                Spacer()
+                Button { state.showReady = false } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain).foregroundStyle(OV.dim)
+                    .help("Close (\(state.settings.hotkeys[.readyAnswers]?.display ?? ""))")
+            }
+            if all.isEmpty {
+                Text("No ready answers yet. Open Profiles & Prep → Ready answers and click Generate, and add your city for small talk.")
+                    .font(.system(size: 12)).foregroundStyle(OV.dim)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(all.filter { $0.phase == phase }) { r in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r.prompt).font(.system(size: 10, weight: .semibold)).foregroundStyle(OV.dim)
+                                MarkedTextView(text: r.answer, size: 13)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

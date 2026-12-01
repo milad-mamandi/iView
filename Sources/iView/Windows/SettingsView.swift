@@ -373,6 +373,9 @@ struct PrivacySettings: View {
             Section("Data") {
                 Text("Every session is saved: transcript, suggested answers, flags, and a trace of what the copilot did and how long it took. Delete any session from Session History.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Look up today's weather for my city", isOn: $state.settings.fetchWeather)
+                Text("For small talk. At session start, only your profile's city name is sent to Open-Meteo (free, no account) to get the forecast.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Record interview audio", isOn: $state.settings.recordAudio)
                 Text(state.settings.recordAudio
                      ? "Both sides are saved as audio files next to each session, so you can replay a flagged moment. Screenshots are never saved."

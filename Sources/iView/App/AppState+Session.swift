@@ -54,6 +54,7 @@ extension AppState {
 
     func sessionWillStart() {
         copilot.reset(profile: activeProfile)
+        refreshLocalFacts()
         if activeProfile == nil {
             show(.warning, "No active profile: answers won't be tailored. Add your resume and JD in Profiles & Prep.")
         }
@@ -89,6 +90,24 @@ extension AppState {
             show(.info, "Session saved. Your interview report is being written. Open Session History to read it.")
         } else {
             show(.info, "Session saved to Session History.")
+        }
+    }
+
+    /// Profile place + local time now; the weather arrives a moment later (never blocks the start).
+    func refreshLocalFacts() {
+        guard let p = activeProfile else { localFacts = nil; return }
+        let facts = LocalFacts(profile: p)
+        localFacts = facts
+        Trace.log(TraceType.contextLocal, ["facts": TraceValue.encoding(facts)])
+        guard settings.fetchWeather, !facts.city.isEmpty else { return }
+        Task {
+            do {
+                let updated = try await WeatherService.fetch(for: facts)
+                if localFacts?.city == updated.city { localFacts = updated }
+                Trace.log(TraceType.contextLocal, ["facts": TraceValue.encoding(updated)])
+            } catch {
+                Log.warning(.app, "Weather lookup failed: \(error.localizedDescription)")
+            }
         }
     }
 

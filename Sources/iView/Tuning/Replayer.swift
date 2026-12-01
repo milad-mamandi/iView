@@ -197,7 +197,8 @@ struct Replayer {
             let builder = AnswerPrompt(profile: profile, settings: settings,
                                        ledger: LedgerBuilder.ledger(before: a.createdAt, answers: answers, profile: profile),
                                        conversation: Transcript.format(upTo, maxChars: 5000),
-                                       lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever)
+                                       lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever,
+                                       rightNow: tl.localFacts(at: a.createdAt)?.promptBlock(a.createdAt) ?? "")
             return AnswerCase(sessionID: record.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               tier: Copilot.tier(for: a.mode, kind: a.kind, isFollowUp: isFollowUp, previous: nil, routing: settings.routing),
                               system: builder.system(),

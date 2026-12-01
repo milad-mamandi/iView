@@ -11,6 +11,8 @@ struct AnswerPrompt {
     /// The interviewer's last words (added to the retrieval query).
     var lastInterviewerLine: String = ""
     var retriever: Retriever
+    /// Place, local time and weather right now (small talk), if known.
+    var rightNow: String = ""
 
     static let preamble = """
     You are a real-time interview copilot. During a live interview you write exactly what the candidate should say next, in the first person, \
@@ -40,6 +42,7 @@ struct AnswerPrompt {
         var out = PromptLibrary.ledgerBlock(ledger) + "\n\n"
         let retrieved = retriever.block(for: question + " " + lastInterviewerLine)
         if !retrieved.isEmpty { out += retrieved + "\n\n" }
+        if !rightNow.isEmpty { out += "## RIGHT NOW (where I am)\n\(rightNow)\n\n" }
         out += "## CONVERSATION SO FAR\n\(conversation.isEmpty ? "(just started)" : conversation)\n\n"
         out += "## MODE: \(mode.label)\n\(mode.playbook(settings.answer, codingLanguage: settings.codingLanguage))\n\n"
         if hasImages {
@@ -171,6 +174,8 @@ enum PromptRegistry {
             Entry(name: "detector.answerNow", text: QuestionDetector.answerNowInstruction,
                   file: "Sources/iView/Copilot/QuestionDetector.swift (answerNowInstruction)"),
             Entry(name: "prep.system", text: PrepGenerator.coachIntro, file: "Sources/iView/Context/PrepGenerator.swift (coachIntro)"),
+            Entry(name: "ready.system", text: ReadyAnswers.system, file: "Sources/iView/Context/ReadyAnswers.swift (system)"),
+            Entry(name: "ready.output", text: ReadyAnswers.outputSpec, file: "Sources/iView/Context/ReadyAnswers.swift (outputSpec)"),
             Entry(name: "prep.output", text: PrepGenerator.outputSpec, file: "Sources/iView/Context/PrepGenerator.swift (outputSpec)"),
             Entry(name: "mock.interviewer", text: MockInterviewer.interviewerInstructions,
                   file: "Sources/iView/Extras/MockInterviewer.swift (interviewerInstructions)"),

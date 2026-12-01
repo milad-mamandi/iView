@@ -31,6 +31,13 @@ struct TraceTimeline {
         return try? Store.decoder.decode(AppSettings.self, from: data)
     }
 
+    /// Place, time zone and weather as known at `date` (from `context.local` events).
+    func localFacts(at date: Date) -> LocalFacts? {
+        guard let e = events.last(where: { $0.type == TraceType.contextLocal && $0.t <= date }),
+              let obj = e["facts"], let data = try? Store.encoder.encode(obj) else { return nil }
+        return try? Store.decoder.decode(LocalFacts.self, from: data)
+    }
+
     /// The active profile as it was when the session started.
     var profile: Profile? {
         guard let json = text(startEvent?["profile"]), let data = json.data(using: .utf8) else { return nil }

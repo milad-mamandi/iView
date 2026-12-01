@@ -103,6 +103,10 @@ struct OverlayToolbar: View {
 
             StealthBadge()
 
+            Button { state.showReady.toggle() } label: { Image(systemName: state.showReady ? "text.book.closed.fill" : "text.book.closed") }
+                .chip()
+                .help("Ready answers for this phase: small talk, location, time, weather, curveballs (\(state.settings.hotkeys[.readyAnswers]?.display ?? ""))")
+
             if state.isRunning {
                 Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
                     .chip(OV.invented)

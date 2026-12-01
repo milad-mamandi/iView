@@ -160,7 +160,7 @@ extension AnswerSettings {
 
 enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
     case startStop, answer, analyzeScreen, addScreenshot, toggleHidden, toggleClickThrough
-    case scrollUp, scrollDown, previous, next, recap, followUps, flag
+    case scrollUp, scrollDown, previous, next, recap, followUps, flag, readyAnswers
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -177,6 +177,7 @@ enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identi
         case .recap: "Recap so far"
         case .followUps: "Predict follow-ups"
         case .flag: "Flag this moment"
+        case .readyAnswers: "Show / hide ready answers"
         }
     }
 }
@@ -260,6 +261,8 @@ struct AppSettings: Codable, Equatable {
     var autoFlags = AutoFlagSettings()
     /// Which model writes each kind of answer (Settings → Models → By question type).
     var routing = ModelRouting()
+    /// Look up today's weather for the profile's city at session start (sends only the city name to Open-Meteo).
+    var fetchWeather = true
 
     static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
         .startStop: .cmdShift(kVK_Return),
@@ -275,6 +278,7 @@ struct AppSettings: Codable, Equatable {
         .recap: .cmdShift(kVK_ANSI_R),
         .followUps: .cmdShift(kVK_ANSI_F),
         .flag: .cmdShift(kVK_ANSI_B),
+        .readyAnswers: .cmdShift(kVK_ANSI_G),
     ]
 
     init() {}
@@ -307,6 +311,7 @@ struct AppSettings: Codable, Equatable {
         captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
         routing = (try? c.decode(ModelRouting.self, forKey: .routing)) ?? d.routing
+        fetchWeather = (try? c.decode(Bool.self, forKey: .fetchWeather)) ?? d.fetchWeather
     }
 
     static var fileURL: URL { Store.root.appendingPathComponent("settings.json") }

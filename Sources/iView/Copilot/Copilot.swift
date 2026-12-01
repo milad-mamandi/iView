@@ -222,6 +222,7 @@ final class Copilot {
         ])
         answers.append(answer)
         currentIndex = answers.count - 1
+        app.showReady = false // a new answer takes over the panel
         stageIndex = 0
         detectionNote = nil
         resetTracking()
@@ -232,8 +233,14 @@ final class Copilot {
         prompts[answer.id] = (system, user, images)
 
         var started: [Task<Void, Never>] = []
+        // A prepared answer that matches the question shows instantly as the first line.
+        let ready = kind == .answer ? ReadyAnswers.match(question, in: readyAnswers) : nil
+        if let ready {
+            mutate(answer.id) { $0.instant = ready.answer }
+            Trace.log(TraceType.answerReady, answerID: answer.id, ["prompt": .string(ready.prompt), "live": .bool(ready.live)])
+        }
         // A fast-tier answer arrives about as quickly as the instant line would, so it gets none.
-        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode != .assessment
+        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode != .assessment && ready == nil
         if wantsInstant {
             started.append(stream(id: answer.id, role: .fast, into: \.instant,
                                   request: AnswerPrompt.instantRequest(system: system, user: user),
@@ -372,10 +379,16 @@ final class Copilot {
 
     // MARK: Prompts
 
+    /// The profile's ready answers plus the live location, time and weather ones.
+    var readyAnswers: [ReadyAnswer] {
+        (app.activeProfile?.readyAnswers ?? []) + (app.localFacts.map { ReadyAnswers.live($0) } ?? [])
+    }
+
     /// The live context for answer prompts (see `AnswerPrompt`, shared with replay).
     func answerPrompt(_ s: AppSettings) -> AnswerPrompt {
         AnswerPrompt(profile: app.activeProfile, settings: s, ledger: ledger, conversation: app.transcript.formatted(maxChars: 5000),
-                     lastInterviewerLine: app.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever)
+                     lastInterviewerLine: app.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever,
+                     rightNow: app.localFacts?.promptBlock() ?? "")
     }
 
     func systemPrompt(_ s: AppSettings) -> String { answerPrompt(s).system() }
