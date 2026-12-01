@@ -301,6 +301,7 @@ struct HotkeySettings: View {
 struct PrivacySettings: View {
     @Environment(AppState.self) private var state
     @Local private var confirmDelete = false
+    @Local private var displays: [ScreenCapture.DisplayInfo] = []
 
     var body: some View {
         @Bindable var state = state
@@ -313,6 +314,16 @@ struct PrivacySettings: View {
                 Text("The overlay and all iView windows are excluded from screen sharing, screenshots and recordings.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Screen analysis") {
+                Picker("Display to capture", selection: Binding(
+                    get: { state.settings.captureDisplayID ?? 0 },
+                    set: { state.settings.captureDisplayID = $0 == 0 ? nil : $0 })) {
+                    Text("The display the overlay is on").tag(UInt32(0))
+                    ForEach(displays) { Text($0.name).tag($0.id) }
+                }
+                Text("iView's own windows are left out of every screenshot. Screenshots stay in memory and are never saved.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Data") {
                 Toggle("Save transcripts and answers after each session", isOn: $state.settings.saveTranscripts)
                 Text("Audio and screenshots are never written to disk. Saved data lives in ~/Library/Application Support/iView.")
@@ -321,6 +332,7 @@ struct PrivacySettings: View {
             }
         }
         .formStyle(.grouped)
+        .task { displays = await ScreenCapture.displays() }
         .confirmationDialog("Delete all iView data?", isPresented: $confirmDelete) {
             Button("Delete profiles, sessions, settings and API keys", role: .destructive) {
                 Store.deleteAll()
