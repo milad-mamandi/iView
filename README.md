@@ -63,10 +63,29 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
   - A self-test confirms invisibility with a real capture and turns the badge red if the overlay is visible.
 - **Phone Mode**: answers stream to your phone over Wi-Fi via a QR code, with remote buttons.
 - **Mock Interview**: an AI interviewer asks questions aloud and follows up, then scores you.
+- **MCP connector**: see below.
 - **Session History**:
   - Transcripts and per-question reports with stronger answers.
   - A thank-you email draft.
   - Markdown export and "ask about past sessions".
+
+## MCP connector (Claude Desktop, Claude Code, Cursor, VS Code)
+
+Running `iView.app/Contents/MacOS/iView --mcp` starts a Model Context Protocol server over stdio. It works on the same local data as the app, and the running app picks up changes immediately.
+
+Setup is in **Settings → Connectors**:
+- **Add to Claude Desktop** edits `claude_desktop_config.json`. Your other entries are kept and a `.bak` copy is saved.
+- For Claude Code and other clients, it shows a copyable command and a JSON config.
+
+Move iView.app to `/Applications` first, so the path the client launches doesn't change when you rebuild.
+
+| Kind | What's exposed |
+|---|---|
+| Tools | `list_profiles`, `get_profile`, `create_profile`, `update_profile`, `set_active_profile`, `add_company_notes`, `add_document`, `import_file`, `add_story`, `add_prepared_answer`, `list_sessions`, `get_session` |
+| Resources | `iview://profiles/<id>`, `iview://sessions/<id>` (Markdown) |
+| Prompts | `prepare_interview` (research the company and load notes, stories and answers), `review_last_interview` |
+
+ChatGPT connectors need a public HTTPS server, so they can't reach this local server.
 
 ## Development
 
@@ -75,6 +94,7 @@ swift build
 ./scripts/test.sh        # unit tests (see note below)
 ./scripts/bundle.sh      # release .app in build/
 IVIEW_DEBUG_VISIBLE=1 open build/iView.app   # make windows capturable for screenshots
+IVIEW_DATA_DIR=/tmp/iview-test build/iView.app/Contents/MacOS/iView --mcp   # MCP server on a scratch data folder
 ```
 
 Notes for Command Line Tools-only builds:
@@ -94,3 +114,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p5-screen-analysis` | Screenshot analysis for coding, quizzes and diagrams |
 | `p6-history-reports` | Session history, post-interview reports, ask-past-sessions |
 | `p7-extras` | Stealth self-test, Phone Mode, Mock Interview |
+| `p8-mcp-connector` | MCP server, live reload of external changes, Connectors settings |

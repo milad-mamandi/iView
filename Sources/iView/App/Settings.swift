@@ -160,7 +160,7 @@ struct KeyCombo: Codable, Hashable {
     }
 }
 
-struct AppSettings: Codable {
+struct AppSettings: Codable, Equatable {
     var stt: STTChoice = .auto
     /// BCP-47 language of the interview, e.g. "en-US".
     var language: String = "en-US"

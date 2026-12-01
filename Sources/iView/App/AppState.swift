@@ -72,9 +72,25 @@ final class AppState {
         }
     }
 
+    @ObservationIgnored private var dataWatcher: DataWatcher?
+
     /// Called once the overlay exists.
     func didLaunch() {
         if settings.phoneModeEnabled { setPhoneMode(true) }
+        dataWatcher = DataWatcher(directories: [Store.root, Store.dir("profiles"), Store.dir("sessions")]) { [weak self] in
+            MainActor.assumeIsolated { self?.reloadExternalChanges() }
+        }
+    }
+
+    /// Picks up profiles, sessions and the active profile changed outside the app (MCP clients).
+    func reloadExternalChanges() {
+        profiles.reload()
+        sessions.reload()
+        let disk = AppSettings.load()
+        if disk.activeProfileID != settings.activeProfileID {
+            settings.activeProfileID = disk.activeProfileID
+            if let p = activeProfile { show(.info, "Active profile changed to “\(p.name)”") }
+        }
     }
 
     // MARK: Stealth

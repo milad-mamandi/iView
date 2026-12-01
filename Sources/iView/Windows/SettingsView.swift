@@ -10,6 +10,7 @@ struct SettingsView: View {
             AnswerSettingsView().tabItem { Label("Answers", systemImage: "text.bubble") }
             HotkeySettings().tabItem { Label("Hotkeys", systemImage: "keyboard") }
             PrivacySettings().tabItem { Label("Overlay & Privacy", systemImage: "lock.shield") }
+            ConnectorSettings().tabItem { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
         }
         .padding()
         .frame(minWidth: 640, minHeight: 480)
@@ -342,6 +343,96 @@ struct PrivacySettings: View {
             }
         } message: {
             Text("This permanently removes every profile, resume, saved session and API key. It can't be undone.")
+        }
+    }
+}
+
+// MARK: Connectors
+
+struct ConnectorSettings: View {
+    @Local private var status = ConnectorInstaller.claudeDesktopStatus()
+    @Local private var message: String?
+    @Local private var copied: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Let Claude (or any MCP client) work with iView: research a company and save notes, stories and prepared answers into your profile, import your resume, or review past interview reports. Changes show up in iView immediately.")
+                    .font(.callout)
+                if ConnectorInstaller.pathLooksTemporary {
+                    Label("iView is running from a build folder. Move iView.app to /Applications first so the connector keeps working after rebuilds.",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange).font(.caption)
+                }
+                LabeledContent("Server command") {
+                    Text("\(ConnectorInstaller.executablePath) --mcp")
+                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled).lineLimit(2)
+                }
+            } header: {
+                Text("MCP connector")
+            }
+
+            Section("Claude Desktop") {
+                HStack {
+                    switch status {
+                    case .current: Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    case .outdated: Label("Points to an old copy of iView", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                    case .notInstalled: Label("Not added", systemImage: "circle").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if status != .notInstalled {
+                        Button("Remove") { run { try ConnectorInstaller.uninstallFromClaudeDesktop() } }
+                    }
+                    Button(status == .current ? "Re-add" : "Add to Claude Desktop") {
+                        run { try ConnectorInstaller.installInClaudeDesktop() }
+                    }
+                    .disabled(!ConnectorInstaller.claudeDesktopInstalled)
+                }
+                Text(ConnectorInstaller.claudeDesktopInstalled
+                     ? "Adds an “iview” entry to claude_desktop_config.json (other entries are kept; a .bak copy is saved). Restart Claude Desktop afterwards."
+                     : "Claude Desktop doesn't appear to be installed.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            }
+
+            Section("Claude Code, Cursor, VS Code and other clients") {
+                copyRow("Claude Code command", ConnectorInstaller.claudeCodeCommand)
+                copyRow("JSON config (mcpServers)", ConnectorInstaller.jsonSnippet)
+            }
+
+            Section("Try it") {
+                Text("In Claude, run the “prepare_interview” prompt from the iView connector, or just ask: “Research Globex and load notes and likely questions into my iView profile.”")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { status = ConnectorInstaller.claudeDesktopStatus() }
+    }
+
+    private func copyRow(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label)
+                Spacer()
+                Button(copied == label ? "Copied" : "Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(value, forType: .string)
+                    copied = label
+                }
+            }
+            Text(value).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                .padding(6).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
+        }
+    }
+
+    private func run(_ action: () throws -> Void) {
+        do {
+            try action()
+            status = ConnectorInstaller.claudeDesktopStatus()
+            message = "Done. Restart Claude Desktop to load the change."
+        } catch {
+            message = error.localizedDescription
         }
     }
 }
