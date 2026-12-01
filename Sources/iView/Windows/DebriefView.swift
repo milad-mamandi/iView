@@ -35,6 +35,7 @@ struct DebriefTab: View {
                 Label("This session is still running. Labels can be added once it stops.", systemImage: "record.circle")
                     .font(.caption).foregroundStyle(.orange)
             }
+            if let qa = session.qa { QASection(report: qa) }
             if timeline?.events.isEmpty == true {
                 Label("No trace for this session (it was recorded before tracing existed), so timings and model calls aren't available.",
                       systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
@@ -85,6 +86,17 @@ struct DebriefTab: View {
             if session.endReason == .interrupted {
                 Label("Recovered after a crash", systemImage: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
             }
+            Button(state.qaInProgress.contains(session.id) ? "Reviewing…" : (session.qa == nil ? "Copilot QA" : "Redo QA")) {
+                state.generateQA(session.id)
+            }
+            .disabled(state.qaInProgress.contains(session.id) || session.inProgress)
+            .help("Ask the main model where the copilot failed in this session and what to change (one model call)")
+            Button("Copy for Claude Code") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(CopilotQA.markdown(session.qa, model: model), forType: .string)
+                state.show(.info, "Copied the QA findings and trace digest.")
+            }
+            .help("Copies the QA findings, a digest of the trace and the replay command, for fixing iView with Claude Code")
         }
         .font(.caption)
         .labelStyle(.titleAndIcon)
@@ -243,7 +255,17 @@ private struct DebriefInspector: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         if editable {
-            flagMenu(answer: nil, utterance: u.id, at: u.end)
+            HStack {
+                flagMenu(answer: nil, utterance: u.id, at: u.end)
+                if u.speaker == .interviewer {
+                    Menu("Save as test case") {
+                        Button("The copilot should answer this") { saveDetectionCase(u, shouldAnswer: true) }
+                        Button("The copilot should not answer this") { saveDetectionCase(u, shouldAnswer: false) }
+                    }
+                    .fixedSize()
+                    .help("Adds this moment to the regression suite (scripts/eval.sh)")
+                }
+            }
         }
     }
 
@@ -285,7 +307,19 @@ private struct DebriefInspector: View {
             Text("Refined: \(a.refinements.joined(separator: " → "))").font(.caption).foregroundStyle(.secondary)
         }
         if let e = a.error { Text("Error: \(e)").font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-        if editable { rating(a) ; flagMenu(answer: a.id, utterance: nil, at: a.createdAt) }
+        if editable {
+            rating(a)
+            HStack {
+                flagMenu(answer: a.id, utterance: nil, at: a.createdAt)
+                if a.kind == .answer {
+                    let wanted = model.session.rating(for: a.id)?.wanted ?? ""
+                    Button("Save as test case") { saveAnswerCase(a, wanted: wanted) }
+                        .disabled(wanted.isEmpty)
+                        .help(wanted.isEmpty ? "Rate it 👎 and say what you needed instead first; that's what future versions are judged against"
+                                             : "Adds this answer to the regression suite (scripts/eval.sh)")
+                }
+            }
+        }
     }
 
     private func trigger(_ a: CopilotAnswer) -> String? {
@@ -339,6 +373,24 @@ private struct DebriefInspector: View {
                 Button("Save") { rate(a.id, good: false) }.disabled(wanted == (current?.wanted ?? ""))
             }
         }
+    }
+
+    private func saveDetectionCase(_ u: Utterance, shouldAnswer: Bool) {
+        guard let c = Replayer.detectionCases(model.timeline, record: model.session).first(where: { $0.utterance.id == u.id }) else {
+            state.show(.warning, "This turn has no trace data, so it can't become a test case.")
+            return
+        }
+        EvalStore.save(.detection(c, shouldAnswer: shouldAnswer, record: model.session))
+        state.show(.info, "Saved as a detection test case. Run scripts/eval.sh to check it.")
+    }
+
+    private func saveAnswerCase(_ a: CopilotAnswer, wanted: String) {
+        guard let c = Replayer.answerCases(model.timeline, record: model.session, flaggedOnly: false).first(where: { $0.answer.id == a.id }) else {
+            state.show(.warning, "This answer can't be rebuilt from the trace, so it can't become a test case.")
+            return
+        }
+        EvalStore.save(.answer(c, wanted: wanted, record: model.session))
+        state.show(.info, "Saved as an answer test case. Run scripts/eval.sh to check it.")
     }
 
     private func rate(_ id: UUID, good: Bool) {
@@ -475,5 +527,49 @@ final class DebriefAudio {
         players.forEach { $0.stop() }
         players = []
         isPlaying = false
+    }
+}
+
+/// The Copilot QA findings for a session.
+private struct QASection: View {
+    let report: CopilotQAReport
+    @Local private var expanded = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(report.summary).textSelection(.enabled)
+                if !report.scores.isEmpty {
+                    HStack(spacing: 12) {
+                        ForEach(report.scores.sorted { $0.key < $1.key }, id: \.key) { k, v in
+                            Text("\(k) \(v)/10").foregroundStyle(scoreColor(v))
+                        }
+                    }
+                    .font(.caption.bold())
+                }
+                ForEach(report.findings) { f in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(f.severity.uppercased()).font(.caption2.bold())
+                                .foregroundStyle(f.severity == "high" ? .red : f.severity == "medium" ? .orange : .secondary)
+                            Text(f.title).font(.system(size: 12, weight: .semibold))
+                            Text(f.category).font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(f.evidence, id: \.self) { Text("• \($0)").font(.caption).foregroundStyle(.secondary) }
+                        Text("Cause: \(f.likelyCause)").font(.caption)
+                        Text("Fix \(f.fixTarget): \(f.fixChange)").font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 260)
+        } label: {
+            Text("Copilot QA · \(report.findings.count) findings · prompts \(report.promptVersion.isEmpty ? "?" : report.promptVersion)")
+                .font(.headline)
+        }
     }
 }

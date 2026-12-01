@@ -51,7 +51,9 @@ struct QuestionDetector {
 
     var llm: any LLMClient
 
-    func system() -> String {
+    func system() -> String { Self.systemPrompt }
+
+    static var systemPrompt: String {
         let modes = InterviewMode.allCases.map { "- \($0.rawValue): \($0.definition)" }.joined(separator: "\n")
         return """
         You monitor a live job interview transcript in real time. The INTERVIEWER's speech comes from the call audio; the CANDIDATE is the person you help. \
@@ -78,7 +80,7 @@ struct QuestionDetector {
             prompt += "\nThe candidate pressed 'answer now': set needsAnswer to true and extract the most recent unanswered question or request, unless there is clearly none.\n"
         }
         prompt += "\nClassify the interviewer's latest turn."
-        let request = LLMRequest(system: system(), messages: [.user(prompt)], maxTokens: 600, effort: .low, minimalLatency: true)
+        let request = LLMRequest(system: Self.systemPrompt, messages: [.user(prompt)], maxTokens: 600, effort: .low, minimalLatency: true)
         return try await llm.completeJSON(.fast, request, as: Result.self, purpose: .detect)
     }
 }

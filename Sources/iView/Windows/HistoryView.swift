@@ -5,6 +5,7 @@ struct HistoryRootView: View {
     @Environment(AppState.self) private var state
     @Local private var selection: UUID?
     @Local private var showAsk = false
+    @Local private var showInsights = false
 
     var body: some View {
         NavigationSplitView {
@@ -29,7 +30,11 @@ struct HistoryRootView: View {
             .navigationSplitViewColumnWidth(min: 220, ideal: 260)
             .toolbar {
                 ToolbarItem {
-                    Button { showAsk = true; selection = nil } label: { Label("Ask about past sessions", systemImage: "sparkle.magnifyingglass") }
+                    Button { showInsights = true; showAsk = false; selection = nil } label: { Label("Insights", systemImage: "chart.bar.xaxis") }
+                        .help("Copilot quality across sessions, by build and prompt version")
+                }
+                ToolbarItem {
+                    Button { showAsk = true; showInsights = false; selection = nil } label: { Label("Ask about past sessions", systemImage: "sparkle.magnifyingglass") }
                 }
             }
             .overlay {
@@ -41,13 +46,15 @@ struct HistoryRootView: View {
         } detail: {
             if let id = selection, let s = state.sessions.session(id) {
                 SessionDetail(session: s).id(id)
+            } else if showInsights {
+                InsightsView()
             } else if showAsk {
                 AskPastSessions()
             } else {
                 ContentUnavailableView("Select a session", systemImage: "sidebar.left")
             }
         }
-        .onChange(of: selection) { if selection != nil { showAsk = false } }
+        .onChange(of: selection) { if selection != nil { showAsk = false; showInsights = false } }
     }
 }
 

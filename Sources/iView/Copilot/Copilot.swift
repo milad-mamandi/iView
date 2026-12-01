@@ -195,13 +195,9 @@ final class Copilot {
                 system: system, messages: [.user(user + "\n\n" + Self.instantInstruction)],
                 maxTokens: 300, effort: .low, minimalLatency: true), purpose: .instant, finishesAnswer: false))
         }
-        let heavy: Set<InterviewMode> = [.coding, .systemDesign, .sqlData, .productCase]
-        let role: ModelRole = images.isEmpty ? (mode == .smallTalk ? .fast : .main) : .vision
-        started.append(stream(id: answer.id, role: role, into: \.full, request: LLMRequest(
-            system: system, messages: [.user(user, images: images)],
-            maxTokens: heavy.contains(mode) || !images.isEmpty ? 12_000 : 4_000,
-            effort: heavy.contains(mode) || !images.isEmpty ? .medium : .low,
-            minimalLatency: mode == .smallTalk), purpose: .full, finishesAnswer: true))
+        started.append(stream(id: answer.id, role: AnswerPrompt.role(for: mode, hasImages: !images.isEmpty), into: \.full,
+                              request: AnswerPrompt.fullRequest(system: system, user: user, mode: mode, images: images),
+                              purpose: .full, finishesAnswer: true))
         tasks[answer.id] = started
         return answer.id
     }
@@ -305,8 +301,7 @@ final class Copilot {
         PROPOSED ANSWER:
         \(a.full)
 
-        Check the proposed answer against the resume, the job description and the STORY LEDGER. Flag contradictions (dates, employers, titles, numbers, team sizes), \
-        timeline or seniority implausibility, and claims an interviewer could easily disprove. Reply with exactly "OK" if there are none, otherwise up to three terse bullet points.
+        \(AnswerPrompt.verifyInstruction)
         """)], maxTokens: 400, effort: .low, minimalLatency: true)
         let llm = app.llm
         let id = a.id
@@ -320,15 +315,7 @@ final class Copilot {
     }
 
     private func recordLedger(from a: CopilotAnswer) {
-        guard a.kind == .answer || a.kind == .screen else { return }
-        let plain = MarkedText.plain(a.full)
-        let topic = String(a.question.prefix(70))
-        for seg in MarkedText.segments(a.full) where seg.kind == .invented {
-            let detail = Self.sentence(containing: seg.text, in: plain) ?? seg.text
-            if !ledger.contains(where: { $0.detail == detail }) {
-                ledger.append(LedgerFact(topic: topic, detail: detail, invented: true))
-            }
-        }
+        ledger += LedgerBuilder.facts(from: a, existing: ledger)
     }
 
     private func mutate(_ id: UUID, _ change: (inout CopilotAnswer) -> Void) {
@@ -360,53 +347,24 @@ final class Copilot {
 
     // MARK: Prompts
 
-    static let instantInstruction = """
+    nonisolated static let instantInstruction = """
     INSTANT MODE: the candidate needs something to say within one second. Output exactly:
     Line 1: the first sentence to say aloud right now: natural, confident, on-topic (it may buy a moment, e.g. "Great question. At Acme I…").
     Then three bullets of at most eight words each: the key points to hit, in order.
     No headers, no preamble, no markers.
     """
 
-    func systemPrompt(_ s: AppSettings) -> String {
-        let p = app.activeProfile
-        var out = """
-        You are a real-time interview copilot. During a live interview you write exactly what the candidate should say next, in the first person, \
-        as natural spoken language: contractions, short sentences, concrete details, no corporate filler. Start immediately with the words to say. \
-        Never add preambles like "Here's an answer", never refer to yourself or to "the candidate", never mention AI.
-
-        """
-        if let p {
-            out += p.brief() + "\n"
-            out += PromptLibrary.storiesBlock(p.stories) + "\n"
-            out += PromptLibrary.docsBlock(p.extraDocs, maxChars: 8_000) + "\n"
-            if let pitch = p.prep?.pitch, !pitch.isEmpty { out += "## PREPARED PITCH\n\(pitch)\n" }
-        } else {
-            out += "## CANDIDATE PROFILE\n(No resume or job description loaded. Infer a plausible, consistent background from the conversation.)\n"
-        }
-        out += "\n" + PromptLibrary.creativityRules(s.answer.creativity)
-        out += "\n\n" + PromptLibrary.markerRules
-        out += "\n\n" + PromptLibrary.styleRules(s.answer)
-        let lang = PromptLibrary.languageRule(s.language)
-        if !lang.isEmpty { out += "\n" + lang }
-        return out
+    /// The live context for answer prompts (see `AnswerPrompt`, shared with replay).
+    func answerPrompt(_ s: AppSettings) -> AnswerPrompt {
+        AnswerPrompt(profile: app.activeProfile, settings: s, ledger: ledger, conversation: app.transcript.formatted(maxChars: 5000),
+                     lastInterviewerLine: app.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever)
     }
+
+    func systemPrompt(_ s: AppSettings) -> String { answerPrompt(s).system() }
 
     func userPrompt(question: String, mode: InterviewMode, isFollowUp: Bool, kind: CopilotAnswer.Kind,
                     extra: String?, hasImages: Bool, settings s: AppSettings) -> String {
-        var out = PromptLibrary.ledgerBlock(ledger) + "\n\n"
-        let retrieved = retriever.block(for: question + " " + (app.transcript.lastUtterance(of: .interviewer)?.text ?? ""))
-        if !retrieved.isEmpty { out += retrieved + "\n\n" }
-        let convo = app.transcript.formatted(maxChars: 5000)
-        out += "## CONVERSATION SO FAR\n\(convo.isEmpty ? "(just started)" : convo)\n\n"
-        out += "## MODE: \(mode.label)\n\(mode.playbook(s.answer, codingLanguage: s.codingLanguage))\n\n"
-        if hasImages {
-            out += "## SCREENSHOTS\nThe attached screenshots show the candidate's screen (problem statement, code editor, quiz or diagram). Read them carefully; they take priority over the transcript for problem details.\n\n"
-        }
-        if let extra { out += "## TASK\n\(extra)\n" } else {
-            out += "## QUESTION TO ANSWER NOW\n\(question)\n"
-            if isFollowUp { out += "(This follows up on my previous answer: build on it and stay consistent.)\n" }
-        }
-        return out
+        answerPrompt(s).user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra, hasImages: hasImages)
     }
 
     private func rebuildPrompt(for a: CopilotAnswer) -> (system: String, user: String, images: [LLMImage])? {

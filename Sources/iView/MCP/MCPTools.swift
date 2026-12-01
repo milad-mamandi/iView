@@ -90,6 +90,35 @@ final class MCPTools {
          "description": "Get a saved session: coaching report, claims made, and optionally the full transcript.",
          "inputSchema": schema(["session_id": str, "include_transcript": ["type": "boolean"]], required: ["session_id"]),
          "annotations": readOnly],
+
+        // Improving the copilot itself (for an assistant working on iView's source, e.g. Claude Code).
+        ["name": "list_flags", "title": "List flagged moments",
+         "description": "Moments where the copilot went wrong in past interviews: flags raised by the user (hotkey, overlay, phone, review) and automatic ones detected from the trace (signal names like answerNowAfterSkip, slowAnswer, unansweredQuestion). Newest sessions first.",
+         "inputSchema": schema(["session_id": str("Only this session (default: all)"),
+                                "category": ["type": "string", "enum": SessionFlag.Category.allCases.map(\.rawValue)],
+                                "source": ["type": "string", "enum": ["manual", "auto"]],
+                                "limit": ["type": "integer", "description": "Maximum flags (default 50)"]]),
+         "annotations": readOnly],
+        ["name": "get_session_trace", "title": "Get a session's copilot trace",
+         "description": "Chronological digest of what the copilot did in a session: interviewer turns with auto-detect decisions, answers with timings, tokens and scripts, what the candidate said next, flags, ratings and STT problems. With around (mm:ss) it zooms into a window and include_prompts adds the exact prompts and responses of the model calls there.",
+         "inputSchema": schema(["session_id": str, "around": str("Timestamp mm:ss from the session start"),
+                                "window_seconds": ["type": "integer", "description": "Half-width of the window (default 60)"],
+                                "include_prompts": ["type": "boolean", "description": "Include full prompts and responses (needs around)"]],
+                               required: ["session_id"]),
+         "annotations": readOnly],
+        ["name": "get_copilot_qa", "title": "Get the Copilot QA review",
+         "description": "The QA findings for a session (where the copilot failed, likely causes, concrete fixes targeting prompts, settings, heuristics or code), if generated in the app, plus the trace digest.",
+         "inputSchema": schema(["session_id": str], required: ["session_id"]), "annotations": readOnly],
+        ["name": "get_prompt", "title": "Get a copilot prompt",
+         "description": "Without name: every named prompt piece with its hash and the current prompt version. With name: its full text and the source file that defines it.",
+         "inputSchema": schema(["name": str("e.g. detector.system, copilot.instant, mode.systemDesign")]), "annotations": readOnly],
+        ["name": "get_insights", "title": "Get copilot insights",
+         "description": "Copilot quality across sessions grouped by build and prompt version: missed and wrong questions, slow and weak answers per 10 answers, answer-now and refine rates, first-token percentiles per model, automatic signals.",
+         "inputSchema": schema([:]), "annotations": readOnly],
+        ["name": "run_detection_replay", "title": "Replay question detection",
+         "description": "Re-runs question detection with the current build's prompts and the user's fast model on every interviewer turn of a session (or only labeled ones), and reports fixed, regressed, still-wrong and changed decisions. Makes up to ~60 small model calls. Answer replays are CLI-only: scripts/replay.sh.",
+         "inputSchema": schema(["session_id": str("Session id, or \"last\""), "labeled_only": ["type": "boolean"]], required: ["session_id"]),
+         "annotations": ["readOnlyHint": true, "openWorldHint": true]],
     ]
 
     // MARK: Dispatch
@@ -145,6 +174,16 @@ final class MCPTools {
             return "Added prepared answer to “\(p.name)” (\(prep.questions.count) in the question bank)."
         case "list_sessions": return listSessions(limit: a["limit"] as? Int ?? 20)
         case "get_session": return try sessionText(a)
+        case "list_flags": return try listFlags(a)
+        case "get_session_trace": return try traceText(a)
+        case "get_copilot_qa":
+            let s = try session(a)
+            let model = DebriefModel(session: s, timeline: TraceTimeline.load(s.id))
+            return (s.qa == nil ? "No QA review yet (Session History → Debrief → Copilot QA generates one). Trace digest only.\n\n" : "")
+                + CopilotQA.markdown(s.qa, model: model)
+        case "get_prompt": return try promptText(a)
+        case "get_insights": return Insights.markdown(Insights.compute(sessions: sessions.sessions))
+        case "run_detection_replay": return try detectionReplay(a)
         default: throw MCPToolError("Unknown tool \(name)")
         }
     }
@@ -289,6 +328,100 @@ final class MCPTools {
         return md
     }
 
+    // MARK: Copilot improvement
+
+    private func session(_ a: [String: Any]) throws -> SessionRecord {
+        let raw = try string(a, "session_id")
+        if raw.lowercased() == "last", let s = sessions.sessions.first(where: { !$0.inProgress }) { return s }
+        guard let s = sessions.sessions.first(where: { $0.id.uuidString.lowercased().hasPrefix(raw.lowercased()) }) else {
+            throw MCPToolError("No session with id \(raw). Call list_sessions to see ids.")
+        }
+        return s
+    }
+
+    private func listFlags(_ a: [String: Any]) throws -> String {
+        let only = try (a["session_id"] as? String).map { _ in try session(a) }
+        let category = (a["category"] as? String).flatMap(SessionFlag.Category.init(rawValue:))
+        let source = a["source"] as? String
+        let limit = max(1, min(a["limit"] as? Int ?? 50, 500))
+        var lines: [String] = []
+        for s in only.map({ [$0] }) ?? sessions.sessions {
+            let flags = s.flags.filter { f in
+                (category == nil || f.category == category) && (source == nil || (source == "auto") == f.isAuto)
+            }.sorted { $0.at < $1.at }
+            guard !flags.isEmpty else { continue }
+            lines.append("## \(s.title) · \(s.startedAt.formatted(date: .abbreviated, time: .shortened)) · id \(s.id.uuidString) · build \(s.gitCommit.isEmpty ? "?" : s.gitCommit) · prompts \(s.promptVersion.isEmpty ? "?" : s.promptVersion)")
+            let utterances = s.utterances
+            for f in flags {
+                let t = Int(f.at.timeIntervalSince(s.startedAt))
+                var line = "- \(String(format: "%02d:%02d", t / 60, t % 60)) \(f.isAuto ? "auto \(f.signal ?? "")" : "by user (\(f.source.rawValue))"): \(f.category?.rawValue ?? "uncategorized")"
+                if !f.note.isEmpty { line += " — \(f.note)" }
+                if let id = f.answerID, let q = s.answers.first(where: { $0.id == id })?.question { line += " · answer: “\(q)”" }
+                if let id = f.utteranceID, let u = utterances.first(where: { $0.id == id }) { line += " · last words: “\(u.text.prefix(120))”" }
+                lines.append(line)
+                if lines.count >= limit { break }
+            }
+            if lines.count >= limit { break }
+        }
+        return lines.isEmpty ? "No matching flags." : lines.joined(separator: "\n")
+    }
+
+    private func traceText(_ a: [String: Any]) throws -> String {
+        let s = try session(a)
+        let tl = TraceTimeline.load(s.id)
+        let model = DebriefModel(session: s, timeline: tl)
+        guard let around = a["around"] as? String else {
+            return "Trace: \(Tracer.traceURL(for: s.id).path)\n\n" + CopilotQA.digest(model)
+        }
+        let parts = around.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { throw MCPToolError("around must be mm:ss") }
+        let center = model.start.addingTimeInterval(Double(parts[0] * 60 + parts[1]))
+        let half = Double(max(5, min(a["window_seconds"] as? Int ?? 60, 900)))
+        let inWindow = model.items.filter { abs($0.at.timeIntervalSince(center)) <= half }
+        var out = "Window \(around) ± \(Int(half)) s of “\(s.title)”\n\n"
+        out += CopilotQA.digestItems(model, items: inWindow)
+        if a["include_prompts"] as? Bool == true {
+            for c in tl.calls where abs(c.started.timeIntervalSince(center)) <= half {
+                out += "\n### Model call \(c.purpose) · \(c.provider):\(c.model) · first token \(ms(c.ttftMs)) · total \(ms(c.totalMs))\n"
+                for (label, hash) in [("SYSTEM", c.systemHash), ("MESSAGES", c.messagesHash), ("RESPONSE", c.responseHash)] {
+                    if let h = hash, let text = tl.blob(h) { out += "\n#### \(label)\n```\n\(text.prefix(12_000))\n```\n" }
+                }
+            }
+        }
+        return out
+    }
+
+    private func promptText(_ a: [String: Any]) throws -> String {
+        guard let name = a["name"] as? String, !name.isEmpty else {
+            let fp = PromptRegistry.fingerprints()
+            return "Prompt version \(PromptRegistry.version)\n\n" + PromptRegistry.entries.map { "- \($0.name) (\(fp[$0.name] ?? ""))" }.joined(separator: "\n")
+        }
+        guard let text = PromptRegistry.text(name) else { throw MCPToolError("No prompt named \(name). Call get_prompt without a name to list them.") }
+        return "# \(name)\nhash \(Tracer.hash(text)) · defined in \(PromptRegistry.sourceFile(name))\n\n```\n\(text)\n```"
+    }
+
+    private func detectionReplay(_ a: [String: Any]) throws -> String {
+        let s = try session(a)
+        let tl = TraceTimeline.load(s.id)
+        guard !tl.events.isEmpty else { throw MCPToolError("This session has no trace (recorded before tracing).") }
+        var cases = Replayer.detectionCases(tl, record: s)
+        if a["labeled_only"] as? Bool == true { cases = cases.filter { $0.expected != nil } }
+        cases = Array(cases.prefix(60))
+        guard !cases.isEmpty else { return "Nothing to replay." }
+        let replayer = Replayer(llm: LLMService.client(settings: AppSettings.load()))
+        final class Box: @unchecked Sendable { var results: [Replayer.DetectionResult] = [] }
+        let box = Box()
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            box.results = await replayer.replayDetection(cases)
+            done.signal()
+        }
+        done.wait()
+        let report = Replayer.Report(sessions: [s], detection: box.results)
+        let dir = try? report.write()
+        return report.markdown + (dir.map { "\nSaved to \($0.path)" } ?? "")
+    }
+
     // MARK: Resources
 
     func resourceList() -> [[String: Any]] {
@@ -330,6 +463,9 @@ enum MCPPrompts {
             ["name": "role", "description": "Role title", "required": false],
             ["name": "job_url", "description": "Link to the job posting", "required": false],
          ]],
+        ["name": "improve_copilot", "title": "Improve the copilot from my interviews",
+         "description": "For an assistant working on iView's source: find where the copilot failed in real sessions, fix the cause, and prove it with replays and evals.",
+         "arguments": [["name": "focus", "description": "Optional area, e.g. detection, latency, system design answers", "required": false]]],
         ["name": "review_last_interview", "title": "Review my last interview",
          "description": "Read the most recent session report and build a practice plan for the next round.",
          "arguments": [] as [Any]],
@@ -347,6 +483,17 @@ enum MCPPrompts {
             3. Read my profile with get_profile and compare my resume to the job. For the 6–10 questions I'm most likely to get, call add_prepared_answer with a first-person answer in my voice.
             4. Where the job needs a story my resume lacks, add_story with a plausible example, marking invented details with ⟦ ⟧ and setting invented: true.
             Finish with a short summary of what you saved and what I should still practice.
+            """
+        case "improve_copilot":
+            let focus = args["focus"].map { " Focus on: \($0)." } ?? ""
+            text = """
+            You're improving iView, a real-time interview copilot, using evidence from my real interviews.\(focus) Work in the iView source repository.
+            1. Call get_insights to see the trend by build, then list_flags (newest first) to find where the copilot let me down. Prefer moments I flagged myself; automatic flags are hints.
+            2. For the worst sessions, call get_copilot_qa (or get_session_trace) and zoom into flagged moments with get_session_trace around=<mm:ss> include_prompts=true to see the exact prompts and outputs.
+            3. Find the root cause: detection gate or heuristic, detector prompt, mode routing, answer prompt, model choice, latency, or speech-to-text. Use get_prompt to read the prompt and its source file.
+            4. Make the smallest change in the source that fixes it. Add or update unit tests, and run scripts/test.sh.
+            5. Prove it on the real moments: run_detection_replay labeled_only=true for detection changes, and for answer changes run scripts/replay.sh <session> --flagged --stage answer (it costs model calls; tell me how many first). Also run scripts/eval.sh.
+            6. Report before and after: what was wrong, what you changed, fixed and regressed counts, and anything still failing.
             """
         case "review_last_interview":
             text = """

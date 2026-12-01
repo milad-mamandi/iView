@@ -103,6 +103,7 @@ Every session is saved while it runs, so a crash loses at most a few seconds. On
   - each model call with timings, tokens, prompts and response.
 
   You can also rate the answer (and say what you needed instead), edit flags, and play the audio if it was recorded.
+- **Improving the copilot:** Copilot QA (in the Debrief), Insights by build and prompt version, `scripts/replay.sh` and `scripts/eval.sh`, and the `improve_copilot` MCP prompt for Claude Code. See [docs/improving.md](docs/improving.md).
 - **Audio:** off by default. With Settings → Overlay & Privacy → Record interview audio on, each side is saved as `me.m4a` / `interviewer.m4a` next to the trace.
 - **Logs:**
   - The unified log, subsystem `app.iview`: `log stream --predicate 'subsystem == "app.iview"' --level info`.
@@ -122,8 +123,9 @@ Move iView.app to `/Applications` first, so the path the client launches doesn't
 | Kind | What's exposed |
 |---|---|
 | Tools | `list_profiles`, `get_profile`, `create_profile`, `update_profile`, `set_active_profile`, `add_company_notes`, `add_document`, `import_file`, `add_story`, `add_prepared_answer`, `list_sessions`, `get_session` |
+| Copilot improvement tools | `list_flags`, `get_session_trace`, `get_copilot_qa`, `get_prompt`, `get_insights`, `run_detection_replay` |
 | Resources | `iview://profiles/<id>`, `iview://sessions/<id>` (Markdown) |
-| Prompts | `prepare_interview` (research the company and load notes, stories and answers), `review_last_interview` |
+| Prompts | `prepare_interview` (research the company and load notes, stories and answers), `review_last_interview`, `improve_copilot` (find failures in real sessions, fix the source, prove it) |
 
 ChatGPT connectors need a public HTTPS server, so they can't reach this local server.
 
@@ -136,6 +138,8 @@ swift build
 IVIEW_DEBUG_VISIBLE=1 open build/iView.app   # make windows capturable for screenshots
 IVIEW_DATA_DIR=/tmp/iview-test build/iView.app/Contents/MacOS/iView --mcp   # MCP server on a scratch data folder
 IVIEW_DATA_DIR=/tmp/iview-test IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 open build/iView.app   # key-free run: scripted model, typed questions only
+./scripts/replay.sh last                  # re-run detection on the last session with the current prompts
+./scripts/eval.sh --from-flags            # regression suite built from your flags and ratings
 ```
 
 Notes for Command Line Tools-only builds:
@@ -157,3 +161,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p7-extras` | Stealth self-test, Phone Mode, Mock Interview |
 | `p8-mcp-connector` | MCP server, live reload of external changes, Connectors settings |
 | `p9-session-tracing` | Session traces, crash recovery, flags (manual and automatic), optional audio, Debrief tab, logging |
+| `p10-tuning-loop` | Prompt registry and versions, Copilot QA, Insights, replay and eval CLI, test cases, MCP improvement tools |
