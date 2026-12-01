@@ -184,7 +184,7 @@ extension DataFolderTests {
         let tl = TraceTimeline.load(id)
         #expect(tl.events.contains { $0["action"]?.string == "profileChanged" })
         // Replay rebuilds each answer from the profile it was written for.
-        let cases = Replayer.answerCases(tl, record: record, flaggedOnly: false)
+        let cases = Replayer.answerCases(RecordedSession(record: record, timeline: tl), flaggedOnly: false)
         #expect(cases.map { $0.prompt.profile?.name } == ["Wrong job", "Right job"])
         #expect(cases[1].prompt.ledger.contains { $0.detail == "New prep fact" })
     }

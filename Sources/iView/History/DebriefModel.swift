@@ -27,7 +27,7 @@ struct AnswerMetrics: Equatable {
     var models: [String] = []
 }
 
-/// Everything the debrief shows for a session: the saved record joined with its trace.
+/// Everything the debrief shows for a session (the record joined with its trace by `RecordedSession`).
 struct DebriefModel {
     enum Filter: String, CaseIterable, Identifiable {
         case all = "Everything", flags = "Flags", problems = "Problems", questions = "Questions & answers"
@@ -39,19 +39,15 @@ struct DebriefModel {
     let items: [DebriefItem]
     let answers: [UUID: CopilotAnswer]
 
-    init(session: SessionRecord, timeline: TraceTimeline) {
-        self.session = session
-        self.timeline = timeline
-        var answers: [UUID: CopilotAnswer] = [:]
-        for a in timeline.answers { answers[a.id] = a }
-        for a in session.answers { answers[a.id] = a } // saved copy wins (has refinements, ledger…)
-        self.answers = answers
+    init(_ recorded: RecordedSession) {
+        session = recorded.record
+        timeline = recorded.timeline
+        answers = Dictionary(recorded.answers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         var items: [DebriefItem] = []
-        let utterances = session.utterances.isEmpty ? timeline.utterances : session.utterances
-        items += utterances.map { DebriefItem(id: "u-\($0.id)", at: $0.start, kind: .utterance($0)) }
-        items += answers.values.map { DebriefItem(id: "a-\($0.id)", at: $0.createdAt, kind: .answer($0)) }
-        items += session.flags.map { DebriefItem(id: "f-\($0.id)", at: $0.at, kind: .flag($0)) }
+        items += recorded.utterances.map { DebriefItem(id: "u-\($0.id)", at: $0.start, kind: .utterance($0)) }
+        items += recorded.answers.map { DebriefItem(id: "a-\($0.id)", at: $0.createdAt, kind: .answer($0)) }
+        items += recorded.flags.map { DebriefItem(id: "f-\($0.id)", at: $0.at, kind: .flag($0)) }
         for e in timeline.events where Self.isSystemEvent(e) {
             items.append(DebriefItem(id: "e-\(e.type)-\(e.ms)-\(items.count)", at: e.t, kind: .system(e)))
         }

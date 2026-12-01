@@ -95,6 +95,8 @@ struct TraceTimeline {
                 a.id = id
                 a.createdAt = e.t
                 a.screenshotCount = e["screenshots"]?.int ?? 0
+                a.tier = e["tier"]?.string.flatMap(AnswerTier.init(rawValue:))
+                a.model = e["model"]?.string
                 order.append(id)
                 byID[id] = a
             case TraceType.answerDone:
@@ -113,7 +115,7 @@ struct TraceTimeline {
                 byID[id]?.error = e["error"]?.string
             case TraceType.answerVerify:
                 let ok = e["ok"]?.bool ?? false
-                byID[id]?.verification = ok ? "✓ Consistent with your resume and earlier claims" : e["text"]?.string
+                byID[id]?.verification = ok ? CopilotAnswer.consistent : e["text"]?.string
             case TraceType.answerRefine:
                 if let i = e["instruction"]?.string { byID[id]?.refinements.append(i) }
             case TraceType.llmDone where e["purpose"]?.string == "instant":
@@ -209,34 +211,5 @@ struct TraceTimeline {
     /// The detection that led to an answer (if it was triggered by detection).
     func detection(for answerID: UUID) -> TraceEvent? {
         events.first { $0.type == TraceType.detectResult && $0["answer"]?.uuid == answerID }
-    }
-
-    /// Rebuilds a full session record (used when the app quit before saving one).
-    func record(base: SessionRecord?) -> SessionRecord {
-        let start = self.start ?? base?.startedAt ?? Date()
-        let traced = utterances
-        let tracedAnswers = answers.filter { !$0.full.isEmpty }
-        var r = base ?? SessionRecord(startedAt: start, endedAt: start, profileID: nil, profileName: "No profile", role: "",
-                                      company: "", language: "en", utterances: [], answers: [], ledger: [])
-        r.id = sessionID
-        if let p = startEvent {
-            r.profileID = p["profileID"]?.uuid ?? r.profileID
-            r.profileName = p["profileName"]?.string ?? r.profileName
-            r.role = p["role"]?.string ?? r.role
-            r.company = p["company"]?.string ?? r.company
-            r.language = p["language"]?.string ?? r.language
-            r.isMock = p["mock"]?.bool ?? r.isMock
-            r.appVersion = p["version"]?.string ?? r.appVersion
-            r.gitCommit = p["commit"]?.string ?? r.gitCommit
-            r.settingsSnapshot = p["settings"]?.string ?? r.settingsSnapshot
-            r.promptVersion = p["promptVersion"]?.string ?? r.promptVersion
-        }
-        // The trace is written continuously; the record only every few seconds.
-        if traced.count >= r.utterances.count { r.utterances = traced }
-        if tracedAnswers.count >= r.answers.count { r.answers = tracedAnswers }
-        let manual = flags
-        r.flags = manual + r.flags.filter { f in !manual.contains { $0.id == f.id } }
-        r.endedAt = max(end ?? start, r.endedAt)
-        return r
     }
 }

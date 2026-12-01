@@ -66,7 +66,7 @@ struct CutOffAnswerTests {
         #expect(tl.answers.first?.status == .cancelled)
         let record = tl.record(base: nil)
         #expect(record.answers.first?.status == .cancelled)
-        #expect(Replayer.answerCases(tl, record: record, flaggedOnly: false).isEmpty)
+        #expect(Replayer.answerCases(RecordedSession(record: record, timeline: tl), flaggedOnly: false).isEmpty)
         #expect(LedgerBuilder.ledger(before: Date.distantFuture, answers: [{
             var x = CopilotAnswer(kind: .answer, question: "q", mode: .behavioral); x.full = "I ⟦led ten people⟧."; x.status = .cancelled; return x
         }()], profile: nil).isEmpty)

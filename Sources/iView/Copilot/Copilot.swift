@@ -23,6 +23,9 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
 
     var isActive: Bool { status == .thinking || status == .streaming }
 
+    /// The verification note when the verifier found nothing to flag.
+    static let consistent = "✓ Consistent with your resume and earlier claims"
+
     private enum CodingKeys: String, CodingKey {
         case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount, tier, model
     }
@@ -325,7 +328,7 @@ final class Copilot {
             if let text = try? await llm.complete(.fast, request, purpose: .verify, answerID: id) {
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 Trace.log(TraceType.answerVerify, answerID: id, ["ok": .bool(t.uppercased().hasPrefix("OK")), "text": .string(t)])
-                mutate(id) { $0.verification = t.uppercased().hasPrefix("OK") ? "✓ Consistent with your resume and earlier claims" : t }
+                mutate(id) { $0.verification = t.uppercased().hasPrefix("OK") ? CopilotAnswer.consistent : t }
             }
         }
     }

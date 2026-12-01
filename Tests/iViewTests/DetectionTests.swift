@@ -104,7 +104,7 @@ extension DataFolderTests {
         try await waitUntil { app.currentSessionID == nil }
 
         let tl = TraceTimeline.load(id)
-        let cases = Replayer.detectionCases(tl, record: app.sessions.session(id))
+        let cases = Replayer.detectionCases(RecordedSession(record: app.sessions.session(id), timeline: tl))
         #expect(cases.map(\.original.answers) == [true, false, false, false])
         #expect(cases[2].original == .repeatQuestion(question: "Tell me about a time you led a project?"))
         let results = await Replayer(llm: llm).replayDetection(cases)

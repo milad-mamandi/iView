@@ -28,7 +28,7 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 | `Screen/` | Screenshots for the vision model | `ScreenCapture`, `ScreenTask` |
 | `Overlay/` | The floating panel and its views | `OverlayPanel`, `OverlayView`, `AnswerCard`, `TranscriptStrip`, `MarkedTextView`, `StealthCheck` |
 | `Windows/` | Regular windows | Settings, Profiles (and the quick-profile sheet), History, Debrief, Insights, Mock setup |
-| `History/` | Saved sessions, reports, flags, recovery, QA | `SessionRecord`, `SessionStore`, `SessionFlag`, `AnswerRating`, `ReportGenerator`, `SessionRecovery`, `DebriefModel`, `CopilotQA` |
+| `History/` | Saved sessions, reports, flags, recovery, QA | `SessionRecord`, `SessionStore`, `SessionFlag`, `AnswerRating`, `ReportGenerator`, `SessionRecovery`, `InterviewSession` (a running session), `RecordedSession` (a past session: record + trace), `DebriefModel`, `CopilotQA` |
 | `Trace/` | Per-session event journal | `Tracer`, `Trace`, `TraceEvent`, `TraceValue`, `TraceType`, `TraceTimeline`, `SignalDetector` |
 | `Tuning/` | Improving the copilot from recorded sessions | `Replayer`, `AnswerJudge`, `EvalCase`, `EvalStore`, `EvalRunner`, `Insights`, `CLI`, `RunReport` / `runBlocking` (`RunSupport.swift`) |
 | `Extras/` | Mock interviews | `MockInterviewer` |

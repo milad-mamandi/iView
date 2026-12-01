@@ -15,7 +15,7 @@ enum SessionRecovery {
             let tl = TraceTimeline.load(id)
             guard !tl.events.isEmpty, !tl.stopped else { continue }
             handled.insert(id)
-            var r = tl.record(base: sessions.session(id))
+            var r = RecordedSession(record: sessions.session(id), timeline: tl).record
             r.endReason = .interrupted
             r.addSignals(from: tl)
             let t = Tracer(sessionID: id, start: tl.start ?? r.startedAt)

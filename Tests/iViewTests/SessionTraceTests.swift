@@ -324,7 +324,7 @@ struct DebriefModelTests {
         b.add(TraceType.sttEngine, at: 30, ["state": "lost", "error": "socket"])
         var record = b.timeline.record(base: nil)
         record.flags = [SessionFlag(at: b.at(10), source: .hotkey, category: .weakAnswer, answerID: a)]
-        let m = DebriefModel(session: record, timeline: b.timeline)
+        let m = DebriefModel(RecordedSession(record: record, timeline: b.timeline))
         #expect(m.metrics(for: a).detectMs == 900)
         #expect(m.metrics(for: a).instantTTFTms == 600)
         #expect(m.metrics(for: a).inputTokens == 3000)

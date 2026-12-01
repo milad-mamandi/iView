@@ -43,7 +43,7 @@ struct CopilotQATests {
         var r = b.timeline.record(base: nil)
         r.flags = [SessionFlag(at: b.at(12), source: .hotkey, category: .missedQuestion, note: "it ignored the question")]
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "clarifying questions first")]
-        return (DebriefModel(session: r, timeline: b.timeline), a)
+        return (DebriefModel(RecordedSession(record: r, timeline: b.timeline)), a)
     }
 
     @Test func digestTellsTheStory() {
@@ -123,7 +123,7 @@ struct ReplayerTests {
 
     @Test func labelsComeFromFlags() {
         let (b, r, u) = missedQuestionSession()
-        let cases = Replayer.detectionCases(b.timeline, record: r)
+        let cases = Replayer.detectionCases(RecordedSession(record: r, timeline: b.timeline))
         #expect(cases.count == 2)
         let c = cases[0]
         #expect(c.utterance.id == u && c.expected == true && c.original == .noQuestion)
@@ -142,7 +142,7 @@ struct ReplayerTests {
 
     @Test func detectionReplayShowsTheFix() async {
         let (b, r, _) = missedQuestionSession()
-        let results = await Replayer(llm: scriptedLLM()).replayDetection(Replayer.detectionCases(b.timeline, record: r))
+        let results = await Replayer(llm: scriptedLLM()).replayDetection(Replayer.detectionCases(RecordedSession(record: r, timeline: b.timeline)))
         #expect(results[0].verdict == .fixed) // the fake detector answers clear questions
         #expect(results[1].new == .skipped(.lowScore))
         let md = Replayer.Report(sessions: [r], detection: results).markdown
@@ -156,14 +156,14 @@ struct ReplayerTests {
         b.utterance(.interviewer, "Later question that must not leak", from: 30, to: 32)
         var r = b.timeline.record(base: nil)
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "be positive about my current team")]
-        let cases = Replayer.answerCases(b.timeline, record: r, flaggedOnly: true)
+        let cases = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: true)
         #expect(cases.count == 1)
         #expect(cases[0].user.contains("Why are you leaving?") && !cases[0].user.contains("must not leak"))
         #expect(cases[0].wanted == "be positive about my current team")
         let results = await Replayer(llm: scriptedLLM(answer: "New answer")).replayAnswers(cases)
         #expect(results[0].newAnswer == "New answer")
         #expect(results[0].winner != nil) // B wins; which side that is depends on the random order
-        #expect(Replayer.answerCases(b.timeline, record: b.timeline.record(base: nil), flaggedOnly: true).isEmpty)
+        #expect(Replayer.answerCases(RecordedSession(record: b.timeline.record(base: nil), timeline: b.timeline), flaggedOnly: true).isEmpty)
     }
 
     @Test func judgeOrderIsUndone() async throws {
@@ -177,7 +177,7 @@ struct ReplayerTests {
 struct EvalTests {
     @Test func detectionCasePassesAndFails() async {
         let (b, r, _) = ReplayerTests().missedQuestionSession()
-        let dc = Replayer.detectionCases(b.timeline, record: r)[0]
+        let dc = Replayer.detectionCases(RecordedSession(record: r, timeline: b.timeline))[0]
         let runner = EvalRunner(llm: scriptedLLM())
         #expect(await runner.run(.detection(dc, shouldAnswer: true, record: r)).pass)
         #expect(!(await runner.run(.detection(dc, shouldAnswer: false, record: r)).pass))
@@ -189,7 +189,7 @@ struct EvalTests {
         let a = b.answer(at: 4, question: "Why are you leaving?")
         var r = b.timeline.record(base: nil)
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "mention growth")]
-        let ac = Replayer.answerCases(b.timeline, record: r, flaggedOnly: true)[0]
+        let ac = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: true)[0]
         var c = EvalCase.answer(ac, wanted: "mention growth", record: r)
         c.mustInclude = ["growth"]
         let passing = scriptedLLM(judge: #"{"score":8,"pass":true,"reason":"ok"}"#, answer: "I want more ⟦growth⟧ in scope.")

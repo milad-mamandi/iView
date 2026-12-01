@@ -108,8 +108,9 @@ extension ReplayerTests {
         let second = b.answer(at: 33, question: "Where are you based by the way?")
         b.add(TraceType.detectResult, at: 33, ["action": "answered", "answer": .id(second), "isFollowUp": true])
         var r = b.timeline.record(base: nil)
-        r.answers = r.answers.map { a in var a = a; if a.id == first { a.tier = .deep }; a.mode = a.id == first ? .systemDesign : .smallTalk; return a }
-        let c = Replayer.answerCases(b.timeline, record: r, flaggedOnly: false).first { $0.answer.id == second }
+        // An older trace without tiers: the record's tier fills in.
+        r.answers = r.answers.map { a in var a = a; if a.id == first { a.tier = .deep }; return a }
+        let c = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: false).first { $0.answer.id == second }
         #expect(c?.previousTier == .deep && c?.tier == .deep)
         #expect(EvalCase.answer(c!, wanted: "", record: r).answerPlan.tier == .deep)
     }
