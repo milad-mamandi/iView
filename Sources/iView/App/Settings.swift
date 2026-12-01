@@ -18,6 +18,16 @@ struct ModelRef: Codable, Hashable {
     var provider: ProviderID
     var model: String
     var display: String { "\(provider.label) · \(model)" }
+
+    private enum CodingKeys: String, CodingKey { case provider, model }
+}
+
+extension ModelRef {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        provider = (try? c.decode(ProviderID.self, forKey: .provider)) ?? .anthropic
+        model = (try? c.decode(String.self, forKey: .model)) ?? ""
+    }
 }
 
 enum ModelRole: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
@@ -98,6 +108,22 @@ struct AnswerSettings: Codable, Hashable {
     var useSTAR: Bool = true
     var creativity: Creativity = .balanced
     var customInstructions: String = ""
+
+    private enum CodingKeys: String, CodingKey { case format, length, tone, useSTAR, creativity, customInstructions }
+}
+
+extension AnswerSettings {
+    /// Tolerant: settings saved by older versions keep every field they have.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AnswerSettings()
+        format = (try? c.decode(AnswerFormat.self, forKey: .format)) ?? d.format
+        length = (try? c.decode(AnswerLength.self, forKey: .length)) ?? d.length
+        tone = (try? c.decode(AnswerTone.self, forKey: .tone)) ?? d.tone
+        useSTAR = (try? c.decode(Bool.self, forKey: .useSTAR)) ?? d.useSTAR
+        creativity = (try? c.decode(Creativity.self, forKey: .creativity)) ?? d.creativity
+        customInstructions = (try? c.decode(String.self, forKey: .customInstructions)) ?? d.customInstructions
+    }
 }
 
 enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
@@ -127,6 +153,20 @@ struct KeyCombo: Codable, Hashable {
     var keyCode: UInt32
     /// Carbon modifier mask (cmdKey, shiftKey, optionKey, controlKey).
     var modifiers: UInt32
+
+    private enum CodingKeys: String, CodingKey { case keyCode, modifiers }
+
+    init(keyCode: UInt32, modifiers: UInt32) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+    }
+
+    /// A combo missing its key code is unusable, so that one throws (the action then gets its default).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        keyCode = try c.decode(UInt32.self, forKey: .keyCode)
+        modifiers = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? UInt32(cmdKey | shiftKey)
+    }
 
     static func cmdShift(_ keyCode: Int) -> KeyCombo {
         KeyCombo(keyCode: UInt32(keyCode), modifiers: UInt32(cmdKey | shiftKey))
@@ -221,7 +261,12 @@ struct AppSettings: Codable, Equatable {
         echoCancellation = (try? c.decode(Bool.self, forKey: .echoCancellation)) ?? d.echoCancellation
         codingLanguage = (try? c.decode(String.self, forKey: .codingLanguage)) ?? d.codingLanguage
         overlayOpacity = (try? c.decode(Double.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
-        hotkeys = (try? c.decode([HotkeyAction: KeyCombo].self, forKey: .hotkeys)) ?? d.hotkeys
+        // Entry by entry, so one damaged or unknown entry doesn't reset every hotkey.
+        let stored = (try? c.decode([String: Lossy<KeyCombo>].self, forKey: .hotkeys)) ?? [:]
+        hotkeys = [:]
+        for (key, combo) in stored {
+            if let action = HotkeyAction(rawValue: key), let value = combo.value { hotkeys[action] = value }
+        }
         for action in HotkeyAction.allCases where hotkeys[action] == nil { hotkeys[action] = d.hotkeys[action] }
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
         phoneModeEnabled = (try? c.decode(Bool.self, forKey: .phoneModeEnabled)) ?? d.phoneModeEnabled
@@ -246,4 +291,10 @@ enum InterviewLanguage {
         ("th-TH", "Thai"), ("ar-SA", "Arabic"), ("he-IL", "Hebrew"),
     ]
     static func name(_ code: String) -> String { all.first { $0.code == code }?.name ?? code }
+}
+
+/// Decodes a value if it can, or nil instead of failing the surrounding container.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }

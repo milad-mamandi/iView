@@ -7,6 +7,20 @@ struct Utterance: Identifiable, Codable, Hashable {
     var text: String
     var start: Date
     var end: Date
+
+    private enum CodingKeys: String, CodingKey { case id, speaker, text, start, end }
+}
+
+extension Utterance {
+    /// Tolerant: a damaged or older entry still loads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        speaker = (try? c.decode(Speaker.self, forKey: .speaker)) ?? .interviewer
+        text = (try? c.decode(String.self, forKey: .text)) ?? ""
+        start = (try? c.decode(Date.self, forKey: .start)) ?? .distantPast
+        end = (try? c.decode(Date.self, forKey: .end)) ?? start
+    }
 }
 
 /// The running conversation, built from both speakers' transcript events.

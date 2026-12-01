@@ -1,0 +1,50 @@
+import Testing
+import Foundation
+@testable import iView
+
+/// Files written by older (or newer) versions must keep loading with what they have.
+struct CompatibilityTests {
+    func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try Store.decoder.decode(T.self, from: Data(json.utf8))
+    }
+
+    @Test func answerSettingsKeepPresentFields() throws {
+        let a = try decode(AnswerSettings.self, #"{"format":"fullScript","tone":"humble"}"#)
+        #expect(a.format == .fullScript && a.tone == .humble && a.length == .medium && a.useSTAR)
+        let s = try decode(AppSettings.self, #"{"answer":{"creativity":"bold"},"autoAnswer":false}"#)
+        #expect(s.answer.creativity == .bold && !s.autoAnswer)
+    }
+
+    @Test func oneBadHotkeyDoesNotResetTheOthers() throws {
+        let s = try decode(AppSettings.self, #"{"hotkeys":{"answer":{"keyCode":12,"modifiers":256},"recap":{"modifiers":1},"futureAction":{"keyCode":1,"modifiers":1}}}"#)
+        #expect(s.hotkeys[.answer] == KeyCombo(keyCode: 12, modifiers: 256))
+        #expect(s.hotkeys[.recap] == AppSettings.defaultHotkeys[.recap]) // damaged → default
+        #expect(s.hotkeys.count == HotkeyAction.allCases.count)
+    }
+
+    @Test func modelRefAndContextDoc() throws {
+        #expect(try decode(ModelRef.self, #"{"model":"m"}"#) == ModelRef(provider: .anthropic, model: "m"))
+        let d = try decode(ContextDoc.self, #"{"text":"notes"}"#)
+        #expect(d.name == "Document" && d.text == "notes")
+    }
+
+    @Test func sessionContentsSurviveMissingFields() throws {
+        let u = try decode(Utterance.self, #"{"speaker":"me","text":"hi","start":"2026-11-01T10:00:00Z"}"#)
+        #expect(u.speaker == .me && u.text == "hi" && u.end == u.start)
+        let a = try decode(CopilotAnswer.self, #"{"question":"Why us?","full":"Because","status":"streaming"}"#)
+        #expect(a.question == "Why us?" && a.kind == .answer && a.mode == .general && a.status == .done)
+        let r = try decode(AnswerRating.self, #"{"answerID":"\#(UUID().uuidString)","good":true}"#)
+        #expect(r.good && r.wanted.isEmpty)
+        let p = try decode(PrepPack.self, #"{"pitch":"Hi, I'm…","questionsToAsk":["What's next?"]}"#)
+        #expect(p.pitch == "Hi, I'm…" && p.questionsToAsk.count == 1 && p.questions.isEmpty)
+    }
+
+    @Test func roundTripsAreUnchanged() throws {
+        var a = CopilotAnswer(kind: .recap, question: "Recap", mode: .general)
+        a.full = "text"; a.status = .failed; a.error = "x"
+        let back = try Store.decoder.decode(CopilotAnswer.self, from: Store.encoder.encode(a))
+        #expect(back.kind == .recap && back.status == .failed && back.error == "x" && back.id == a.id)
+        let s = AppSettings()
+        #expect(try Store.decoder.decode(AppSettings.self, from: Store.encoder.encode(s)) == s)
+    }
+}

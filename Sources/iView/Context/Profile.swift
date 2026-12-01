@@ -70,6 +70,17 @@ struct ContextDoc: Codable, Hashable, Identifiable {
     var id = UUID()
     var name: String
     var text: String
+
+    private enum CodingKeys: String, CodingKey { case id, name, text }
+}
+
+extension ContextDoc {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        name = (try? c.decode(String.self, forKey: .name)) ?? "Document"
+        text = (try? c.decode(String.self, forKey: .text)) ?? ""
+    }
 }
 
 struct GapItem: Codable, Hashable, Identifiable {
@@ -115,6 +126,23 @@ struct PrepPack: Codable, Hashable {
     var questionsToAsk: [String] = []
     var salaryTalkingPoints: [String] = []
     var ledger: [LedgerFact] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case generatedAt, pitch, gapAnalysis, questions, questionsToAsk, salaryTalkingPoints, ledger
+    }
+}
+
+extension PrepPack {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        generatedAt = (try? c.decode(Date.self, forKey: .generatedAt)) ?? Date()
+        pitch = (try? c.decode(String.self, forKey: .pitch)) ?? ""
+        gapAnalysis = (try? c.decode([GapItem].self, forKey: .gapAnalysis)) ?? []
+        questions = (try? c.decode([PrepQA].self, forKey: .questions)) ?? []
+        questionsToAsk = (try? c.decode([String].self, forKey: .questionsToAsk)) ?? []
+        salaryTalkingPoints = (try? c.decode([String].self, forKey: .salaryTalkingPoints)) ?? []
+        ledger = (try? c.decode([LedgerFact].self, forKey: .ledger)) ?? []
+    }
 }
 
 struct Profile: Codable, Hashable, Identifiable {

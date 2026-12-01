@@ -19,6 +19,31 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var screenshotCount = 0
 
     var isActive: Bool { status == .thinking || status == .streaming }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount
+    }
+}
+
+extension CopilotAnswer {
+    /// Tolerant: answers saved in sessions by older versions keep loading.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        kind = (try? c.decode(Kind.self, forKey: .kind)) ?? .answer
+        question = (try? c.decode(String.self, forKey: .question)) ?? ""
+        mode = (try? c.decode(InterviewMode.self, forKey: .mode)) ?? .general
+        createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? .distantPast
+        instant = (try? c.decode(String.self, forKey: .instant)) ?? ""
+        full = (try? c.decode(String.self, forKey: .full)) ?? ""
+        // A saved answer is never still streaming.
+        let saved = (try? c.decode(Status.self, forKey: .status)) ?? .done
+        status = saved == .thinking || saved == .streaming ? .done : saved
+        error = try? c.decode(String.self, forKey: .error)
+        verification = try? c.decode(String.self, forKey: .verification)
+        refinements = (try? c.decode([String].self, forKey: .refinements)) ?? []
+        screenshotCount = (try? c.decode(Int.self, forKey: .screenshotCount)) ?? 0
+    }
 }
 
 /// The live answer engine: detection → routing → two-stage streaming → ledger & tracking.
