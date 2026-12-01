@@ -44,7 +44,7 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 - `copilot: Copilot`: answers, current answer, mode lock, Story Ledger, teleprompter state.
 - `profiles: ProfileStore`, `sessions: SessionStore`, `mock: MockInterviewer`.
 - `localFacts`: place, local time and weather for small talk (refreshed at session start); `showReady` for the overlay's Ready panel.
-- The current session: its ID, the `Tracer`, flags, autosave timers and the audio recorder.
+- `session: InterviewSession?`: the interview being recorded. It owns the `Tracer`, flags, autosave timers, the audio recorder and settings overrides for that session only (`effectiveSettings` applies them; a mock interview turns auto-answer off this way, without touching saved settings).
 - `llm`: a fresh `LLMClient` for the current settings (`LLMService`, or `FakeLLM` with `IVIEW_FAKE_LLM=1`). Tests can override it with `llmOverride`.
 
 Hotkeys and overlay buttons funnel into `AppState.handle(_:)` or methods on `Copilot`.
@@ -76,18 +76,21 @@ Hotkeys and overlay buttons funnel into `AppState.handle(_:)` or methods on `Cop
 
 ## Session lifecycle
 
-`AppState.startSession` does the following:
+`AppState.startSession(mock:)` creates an `InterviewSession`, which:
 
-1. Creates a session ID and a `Tracer`, and sets `Trace.current`.
-2. Writes `session.start` with the build, settings, prompt version and a profile snapshot.
-3. Saves a running `SessionRecord` (`endReason = nil`), starts autosave (every 30 s, and 3 s after each interviewer turn), and starts the transcriber.
+1. Creates a `Tracer` and sets `Trace.current`.
+2. Writes `session.start` with the build, the settings in effect, prompt version and a profile snapshot.
+3. Saves a running `SessionRecord` (`endReason = nil`) and starts autosave (every 30 s, and 3 s after each interviewer turn or flag).
 
-`stopSession` then:
+Then `AppState` resets the copilot and starts the transcriber.
 
-1. Stops audio, logs teleprompter coverage and cancels streams.
-2. Writes `session.stop` and runs `SignalDetector` to add automatic flags.
-3. Saves the final record and closes the trace.
-4. Generates the coaching report for long enough sessions.
+Every ending goes through `AppState.endSession(_:)`: `stopSession` calls it with `.completed` once the transcriber has stopped, and a failed start calls it with `.startFailed`. It logs teleprompter coverage, cancels streams, stops the mock interviewer if one is running, then calls `InterviewSession.finish`, which:
+
+1. Stops autosave, detaches and closes the audio recording.
+2. Writes `session.stop`.
+3. For a completed session: adds automatic flags (`SessionRecord.addSignals`, shared with crash recovery), saves the final record and closes the trace. For a failed start: closes the trace and deletes the record and trace.
+
+`endSession` then generates the coaching report for sessions that deserve one (`SessionRecord.deservesReport`).
 
 Until that's done, `stopping` is true and Start shows "Still saving the last session" instead of starting, so a quick Stop → Start can't mix up the two sessions.
 

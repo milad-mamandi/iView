@@ -48,6 +48,7 @@ private struct ActionBar: View {
                 Text(note).font(.system(size: 10)).foregroundStyle(OV.dim).transition(.opacity)
             }
             Toggle(isOn: $state.settings.autoAnswer) { Text("Auto").font(.system(size: 11)) }
+                .disabled(state.isMockSession) // a mock interview keeps auto-answer off for itself
                 .toggleStyle(.switch).controlSize(.mini)
                 .help("Answer automatically when the interviewer asks a question")
         }

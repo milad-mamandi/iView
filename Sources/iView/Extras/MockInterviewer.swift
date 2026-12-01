@@ -36,12 +36,12 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         self.config = config
         asked = 0
         active = true
-        app.isMockSession = true
-        app.settingsAutoAnswerBeforeMock = app.settings.autoAnswer
-        app.settings.autoAnswer = false
-        app.startSession()
-        Task {
+        app.startSession(mock: true)
+        // Start can refuse (a session is running or still saving): then there's no mock either.
+        guard app.isRunning else { active = false; return }
+        advanceTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
             await askNext()
         }
     }
@@ -51,8 +51,14 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         synth.stopSpeaking(at: .immediate)
         guard active else { return }
         active = false
-        app.settings.autoAnswer = app.settingsAutoAnswerBeforeMock
         app.stopSession()
+    }
+
+    /// The session ended underneath the mock (a failed start, or a stop from elsewhere): stop asking.
+    func sessionEnded() {
+        advanceTask?.cancel()
+        synth.stopSpeaking(at: .immediate)
+        active = false
     }
 
     /// The candidate finished a turn: move on after a short pause unless they keep talking.

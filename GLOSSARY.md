@@ -37,3 +37,12 @@ _Avoid_: response, reply
 
 **Recap**:
 A summary of the conversation so far, asked for by the candidate. It is not an **Answer**.
+
+### Sessions
+
+**Interview session**:
+One recorded interview, from Start to its end: its transcript, **Answers**, flags and trace. It ends completed, interrupted (recovered after a crash), or not at all when its start fails.
+_Avoid_: recording, run
+
+**Session override**:
+A setting that applies to one **Interview session** only and is never saved, such as a mock interview turning **Auto-answer** off.

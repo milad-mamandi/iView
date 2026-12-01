@@ -43,7 +43,7 @@ Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "
 
 | Type | Fields | Written by |
 |---|---|---|
-| `session.start` | `version`, `commit`, `settings` (JSON string), `language`, `mock`, `promptVersion`, `prompts` (name → hash), `profileID`, `profileName`, `role`, `company`, `profile` (blob) | `AppState.beginRecording` |
+| `session.start` | `version`, `commit`, `settings` (JSON string), `language`, `mock`, `promptVersion`, `prompts` (name → hash), `profileID`, `profileName`, `role`, `company`, `profile` (blob) | `InterviewSession.init` |
 | `session.stop` | `reason` (`completed`, `startFailed`, `interrupted`), `utterances`, `answers`, `flags`, `error`, `recovered` | Stop, start failure, recovery |
 | `stt.final` | `utterance`, `speaker` (`me` or `interviewer`), `text` (the new chunk) | `Transcript.apply` |
 | `stt.turnEnd` | `utterance`, `speaker`, `text` (full), `start`, `end`, `manual` | `Transcript.apply`, `addManual` |
@@ -95,7 +95,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 
 - **At Start:** a running `SessionRecord` (`endReason: null`) is written immediately.
 - **While running:** it is autosaved every 30 s and 3 s after each interviewer turn or flag.
-- **At Stop:** the final record (`endReason: "completed"`) gets the automatic flags. Every session is kept, even one that captured nothing.
+- **At Stop:** the final record (`endReason: "completed"`) gets the automatic flags (`SessionRecord.addSignals`, which recovery uses too). Every session is kept, even one that captured nothing. A session whose start failed is deleted, trace included.
 - **On launch:** `SessionRecovery.run` looks only at sessions whose record is missing or still marked running (finished sessions' traces aren't parsed), and finds those without `session.stop`. It rebuilds each record from the trace, which is more complete than the last autosave, marks it `interrupted`, adds automatic flags, and appends `session.stop {reason: interrupted, recovered: true}`.
 
 ## Automatic signals
