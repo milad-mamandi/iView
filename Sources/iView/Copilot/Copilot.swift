@@ -216,9 +216,9 @@ final class Copilot {
         var started: [Task<Void, Never>] = []
         let wantsInstant = settings.twoStageAnswers && kind == .answer && mode != .smallTalk && mode != .assessment
         if wantsInstant {
-            started.append(stream(id: answer.id, role: .fast, into: \.instant, request: LLMRequest(
-                system: system, messages: [.user(user + "\n\n" + Self.instantInstruction)],
-                maxTokens: 300, effort: .low, minimalLatency: true), purpose: .instant, finishesAnswer: false))
+            started.append(stream(id: answer.id, role: .fast, into: \.instant,
+                                  request: AnswerPrompt.instantRequest(system: system, user: user),
+                                  purpose: .instant, finishesAnswer: false))
         }
         started.append(stream(id: answer.id, role: AnswerPrompt.role(for: mode, hasImages: !images.isEmpty), into: \.full,
                               request: AnswerPrompt.fullRequest(system: system, user: user, mode: mode, images: images),
@@ -240,33 +240,21 @@ final class Copilot {
         answers[i].status = .streaming
         answers[i].verification = nil
         resetTracking()
-        let req = LLMRequest(system: p.system, messages: [
-            .user(p.user, images: p.images),
-            .assistant(previous),
-            .user("Revise the answer: \(instruction). Return the complete revised answer only, same format and markers."),
-        ], maxTokens: 8_000, effort: .low)
+        let req = AnswerPrompt.refineRequest(system: p.system, user: p.user, images: p.images, previous: previous,
+                                             instruction: instruction)
         tasks[id] = [stream(id: id, role: p.images.isEmpty ? .main : .vision, into: \.full, request: req, purpose: .refine, finishesAnswer: true)]
     }
 
     func recap() {
         Trace.log(TraceType.uiAction, ["action": "recap"])
-        startAnswer(question: "Recap so far", mode: .general, isFollowUp: false, kind: .recap, extra: """
-        Instead of answering a question, give the candidate a quick recap of the interview so far:
-        **Covered**: topics and questions so far (one line each).
-        **Claims I've made**: specific facts, numbers and stories I've used (so I stay consistent).
-        **Signals**: what the interviewer seems to care about or probe, and any concerns.
-        **Next**: what I should emphasize or bring up next.
-        """)
+        startAnswer(question: "Recap so far", mode: .general, isFollowUp: false, kind: .recap, extra: AnswerPrompt.recapTask)
     }
 
     func predictFollowUps() {
         Trace.log(TraceType.uiAction, ["action": "followUps"])
         let last = answers.last { $0.kind == .answer }
         startAnswer(question: "Likely follow-ups" + (last.map { " to: \($0.question)" } ?? ""), mode: .general,
-                    isFollowUp: false, kind: .followUps, extra: """
-        Predict the 4 most likely follow-up questions the interviewer will ask next, given the conversation and my last answer.
-        For each: the question in bold, then a two-line answer I can give, consistent with the STORY LEDGER.
-        """)
+                    isFollowUp: false, kind: .followUps, extra: AnswerPrompt.followUpsTask)
     }
 
     func questionsToAsk() {
@@ -320,14 +308,7 @@ final class Copilot {
     }
 
     private func verify(_ a: CopilotAnswer) {
-        let request = LLMRequest(system: systemPrompt(app.settings), messages: [.user("""
-        \(PromptLibrary.ledgerBlock(ledger))
-
-        PROPOSED ANSWER:
-        \(a.full)
-
-        \(AnswerPrompt.verifyInstruction)
-        """)], maxTokens: 400, effort: .low, minimalLatency: true)
+        let request = answerPrompt(app.settings).verifyRequest(answer: a.full)
         let llm = app.llm
         let id = a.id
         Task {
@@ -371,13 +352,6 @@ final class Copilot {
     }
 
     // MARK: Prompts
-
-    nonisolated static let instantInstruction = """
-    INSTANT MODE: the candidate needs something to say within one second. Output exactly:
-    Line 1: the first sentence to say aloud right now: natural, confident, on-topic (it may buy a moment, e.g. "Great question. At Acme I…").
-    Then three bullets of at most eight words each: the key points to hit, in order.
-    No headers, no preamble, no markers.
-    """
 
     /// The live context for answer prompts (see `AnswerPrompt`, shared with replay).
     func answerPrompt(_ s: AppSettings) -> AnswerPrompt {

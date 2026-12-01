@@ -9,7 +9,7 @@ struct PromptRegistryTests {
         #expect(names.contains("detector.system") && names.contains("mode.behavioral") && names.contains("qa.system"))
         #expect(PromptRegistry.version == PromptRegistry.version)
         #expect(PromptRegistry.version.count == 8)
-        #expect(PromptRegistry.text("copilot.instant") == Copilot.instantInstruction)
+        #expect(PromptRegistry.text("copilot.instant") == AnswerPrompt.instantInstruction)
     }
 
     @Test func answerPromptIncludesContext() {

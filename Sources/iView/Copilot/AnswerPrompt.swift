@@ -65,6 +65,56 @@ struct AnswerPrompt {
         hasImages ? .vision : (mode == .smallTalk ? .fast : .main)
     }
 
+    // MARK: Other copilot requests (all built here so replay and evals test what runs live)
+
+    static let instantInstruction = """
+    INSTANT MODE: the candidate needs something to say within one second. Output exactly:
+    Line 1: the first sentence to say aloud right now: natural, confident, on-topic (it may buy a moment, e.g. "Great question. At Acme I…").
+    Then three bullets of at most eight words each: the key points to hit, in order.
+    No headers, no preamble, no markers.
+    """
+
+    /// The fast first line, sent alongside the full answer.
+    static func instantRequest(system: String, user: String) -> LLMRequest {
+        LLMRequest(system: system, messages: [.user(user + "\n\n" + instantInstruction)], maxTokens: 300, effort: .low, minimalLatency: true)
+    }
+
+    static let refineSuffix = "Return the complete revised answer only, same format and markers."
+
+    /// Rewrites a previous answer following an instruction ("shorter", "add a metric"…).
+    static func refineRequest(system: String, user: String, images: [LLMImage], previous: String, instruction: String) -> LLMRequest {
+        LLMRequest(system: system, messages: [
+            .user(user, images: images),
+            .assistant(previous),
+            .user("Revise the answer: \(instruction). \(refineSuffix)"),
+        ], maxTokens: 8_000, effort: .low)
+    }
+
+    static let recapTask = """
+    Instead of answering a question, give the candidate a quick recap of the interview so far:
+    **Covered**: topics and questions so far (one line each).
+    **Claims I've made**: specific facts, numbers and stories I've used (so I stay consistent).
+    **Signals**: what the interviewer seems to care about or probe, and any concerns.
+    **Next**: what I should emphasize or bring up next.
+    """
+
+    static let followUpsTask = """
+    Predict the 4 most likely follow-up questions the interviewer will ask next, given the conversation and my last answer.
+    For each: the question in bold, then a two-line answer I can give, consistent with the STORY LEDGER.
+    """
+
+    /// Checks a finished answer against the resume, the JD and the ledger.
+    func verifyRequest(answer: String) -> LLMRequest {
+        LLMRequest(system: system(), messages: [.user("""
+        \(PromptLibrary.ledgerBlock(ledger))
+
+        PROPOSED ANSWER:
+        \(answer)
+
+        \(Self.verifyInstruction)
+        """)], maxTokens: 400, effort: .low, minimalLatency: true)
+    }
+
     static let verifyInstruction = """
     Check the proposed answer against the resume, the job description and the STORY LEDGER. Flag contradictions (dates, employers, titles, numbers, team sizes), \
     timeline or seniority implausibility, and claims an interviewer could easily disprove. Reply with exactly "OK" if there are none, otherwise up to three terse bullet points.
@@ -100,40 +150,51 @@ enum LedgerBuilder {
 /// Every named prompt piece, hashed, so each session and replay records which prompt version it used.
 /// Prompts live in source; this only gives them stable names.
 enum PromptRegistry {
-    static var entries: [(name: String, text: String)] {
-        var out: [(String, String)] = [
-            ("copilot.preamble", AnswerPrompt.preamble),
-            ("copilot.instant", Copilot.instantInstruction),
-            ("copilot.markers", PromptLibrary.markerRules),
-            ("copilot.verify", AnswerPrompt.verifyInstruction),
-            ("detector.system", QuestionDetector.systemPrompt),
-            ("report.system", ReportGenerator.systemIntro),
-            ("qa.system", CopilotQA.system),
-            ("judge.system", AnswerJudge.system),
+    struct Entry {
+        var name: String
+        var text: String
+        /// Where to edit it.
+        var file: String
+    }
+
+    static var entries: [Entry] {
+        let answer = "Sources/iView/Copilot/AnswerPrompt.swift"
+        var out: [Entry] = [
+            Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
+            Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
+            Entry(name: "copilot.refine", text: AnswerPrompt.refineSuffix, file: answer),
+            Entry(name: "copilot.recap", text: AnswerPrompt.recapTask, file: answer),
+            Entry(name: "copilot.followUps", text: AnswerPrompt.followUpsTask, file: answer),
+            Entry(name: "copilot.verify", text: AnswerPrompt.verifyInstruction, file: answer),
+            Entry(name: "copilot.markers", text: PromptLibrary.markerRules, file: "Sources/iView/Copilot/PromptLibrary.swift (markerRules)"),
+            Entry(name: "detector.system", text: QuestionDetector.systemPrompt, file: "Sources/iView/Copilot/QuestionDetector.swift (systemPrompt)"),
+            Entry(name: "prep.system", text: PrepGenerator.coachIntro, file: "Sources/iView/Context/PrepGenerator.swift (coachIntro)"),
+            Entry(name: "prep.output", text: PrepGenerator.outputSpec, file: "Sources/iView/Context/PrepGenerator.swift (outputSpec)"),
+            Entry(name: "mock.interviewer", text: MockInterviewer.interviewerInstructions,
+                  file: "Sources/iView/Extras/MockInterviewer.swift (interviewerInstructions)"),
+            Entry(name: "mock.opening", text: MockInterviewer.openingRequest, file: "Sources/iView/Extras/MockInterviewer.swift (openingRequest)"),
+            Entry(name: "report.system", text: ReportGenerator.systemIntro, file: "Sources/iView/History/ReportGenerator.swift (systemIntro)"),
+            Entry(name: "report.ask", text: ReportGenerator.askSystem, file: "Sources/iView/History/ReportGenerator.swift (askSystem)"),
+            Entry(name: "qa.system", text: CopilotQA.system, file: "Sources/iView/History/CopilotQA.swift (system)"),
+            Entry(name: "judge.system", text: AnswerJudge.system, file: "Sources/iView/Tuning/AnswerJudge.swift (system)"),
         ]
-        out += Creativity.allCases.map { ("creativity.\($0.rawValue)", PromptLibrary.creativityRules($0)) }
-        out += InterviewMode.allCases.map { ("mode.\($0.rawValue)", $0.playbook(AnswerSettings(), codingLanguage: "auto")) }
+        out += Creativity.allCases.map {
+            Entry(name: "creativity.\($0.rawValue)", text: PromptLibrary.creativityRules($0),
+                  file: "Sources/iView/App/Settings.swift (Creativity.guidance) and PromptLibrary.creativityRules")
+        }
+        out += InterviewMode.allCases.map {
+            Entry(name: "mode.\($0.rawValue)", text: $0.playbook(AnswerSettings(), codingLanguage: "auto"),
+                  file: "Sources/iView/Copilot/InterviewMode.swift (playbook)")
+        }
         return out
     }
 
-    static func text(_ name: String) -> String? { entries.first { $0.name == name }?.text }
+    static func entry(_ name: String) -> Entry? { entries.first { $0.name == name } }
+
+    static func text(_ name: String) -> String? { entry(name)?.text }
 
     /// Where a prompt is defined, for whoever edits it.
-    static func sourceFile(_ name: String) -> String {
-        switch name.split(separator: ".").first.map(String.init) ?? "" {
-        case "copilot":
-            name == "copilot.instant" ? "Sources/iView/Copilot/Copilot.swift (instantInstruction)"
-                : name == "copilot.markers" ? "Sources/iView/Copilot/PromptLibrary.swift (markerRules)"
-                : "Sources/iView/Copilot/AnswerPrompt.swift"
-        case "detector": "Sources/iView/Copilot/QuestionDetector.swift (systemPrompt)"
-        case "report": "Sources/iView/History/ReportGenerator.swift (systemIntro)"
-        case "qa": "Sources/iView/History/CopilotQA.swift (system)"
-        case "judge": "Sources/iView/Tuning/AnswerJudge.swift (system)"
-        case "creativity": "Sources/iView/App/Settings.swift (Creativity.guidance) and PromptLibrary.creativityRules"
-        case "mode": "Sources/iView/Copilot/InterviewMode.swift (playbook)"
-        default: "Sources/iView"
-        }
-    }
+    static func sourceFile(_ name: String) -> String { entry(name)?.file ?? "Sources/iView" }
 
     static func fingerprints() -> [String: String] {
         Dictionary(uniqueKeysWithValues: entries.map { ($0.name, Tracer.hash($0.text)) })
