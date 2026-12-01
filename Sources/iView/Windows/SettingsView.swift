@@ -1,0 +1,335 @@
+import SwiftUI
+import AppKit
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            ProvidersSettings().tabItem { Label("Providers", systemImage: "key") }
+            ModelsSettings().tabItem { Label("Models", systemImage: "cpu") }
+            SpeechSettings().tabItem { Label("Speech", systemImage: "waveform") }
+            AnswerSettingsView().tabItem { Label("Answers", systemImage: "text.bubble") }
+            HotkeySettings().tabItem { Label("Hotkeys", systemImage: "keyboard") }
+            PrivacySettings().tabItem { Label("Overlay & Privacy", systemImage: "lock.shield") }
+        }
+        .padding()
+        .frame(minWidth: 640, minHeight: 480)
+    }
+}
+
+// MARK: Providers
+
+struct ProvidersSettings: View {
+    @Environment(AppState.self) private var state
+    @Local private var values: [SecretKey: String] = [:]
+    @Local private var results: [String: String] = [:]
+
+    var body: some View {
+        @Bindable var state = state
+        Form {
+            Section {
+                ForEach(SecretKey.allCases) { key in
+                    HStack {
+                        SecureField(key.label, text: binding(key))
+                            .onSubmit { Keychain.set(key, values[key]) }
+                        Button("Save") { Keychain.set(key, values[key]); results[key.rawValue] = "Saved" }
+                        if let provider = provider(for: key) {
+                            Button("Test") { test(provider) }
+                        }
+                    }
+                    if let r = results[key.rawValue] {
+                        Text(r).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+            } header: {
+                Text("API keys (stored in your Keychain)")
+            } footer: {
+                Text("Anthropic, OpenAI and Gemini power the answers; Deepgram powers fast cloud transcription. You only need the ones you use.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Local models") {
+                HStack {
+                    TextField("Ollama URL", text: $state.settings.ollamaBaseURL)
+                    Button("Test") { test(.ollama) }
+                }
+                if let r = results[ProviderID.ollama.rawValue] {
+                    Text(r).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            for k in SecretKey.allCases { values[k] = Keychain.get(k) ?? "" }
+        }
+    }
+
+    private func binding(_ key: SecretKey) -> Binding<String> {
+        Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
+    }
+
+    private func provider(for key: SecretKey) -> ProviderID? {
+        switch key {
+        case .anthropic: .anthropic
+        case .openai: .openai
+        case .gemini: .gemini
+        case .deepgram: nil
+        }
+    }
+
+    private func test(_ provider: ProviderID) {
+        if let key = SecretKey(rawValue: provider.rawValue) { Keychain.set(key, values[key]) }
+        results[provider.rawValue] = "Testing…"
+        let settings = state.settings
+        Task {
+            do {
+                let p = try LLMService.provider(for: provider, settings: settings)
+                let models = try await p.listModels()
+                results[provider.rawValue] = "Connected · \(models.count) models available"
+            } catch {
+                results[provider.rawValue] = "Failed: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+// MARK: Models
+
+struct ModelsSettings: View {
+    @Environment(AppState.self) private var state
+    @Local private var available: [ProviderID: [String]] = [.anthropic: AnthropicProvider.defaultModels]
+    @Local private var loading: Set<ProviderID> = []
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(ModelRole.allCases) { role in
+                    roleRow(role)
+                }
+            } header: {
+                Text("Model roles")
+            } footer: {
+                Text("Fast should be quick and cheap (it classifies every interviewer utterance and writes the instant line). Main writes full scripts. Vision must accept images.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private func roleRow(_ role: ModelRole) -> some View {
+        @Bindable var state = state
+        let ref = state.settings.models[role] ?? AppSettings().models[role]!
+        VStack(alignment: .leading, spacing: 6) {
+            Text(role.label).font(.headline)
+            HStack {
+                Picker("Provider", selection: Binding(
+                    get: { ref.provider },
+                    set: { p in
+                        let first = available[p]?.first ?? (p == .anthropic ? "claude-sonnet-5-5" : "")
+                        state.settings.models[role] = ModelRef(provider: p, model: first)
+                        refresh(p)
+                    })) {
+                    ForEach(ProviderID.allCases) { Text($0.label).tag($0) }
+                }
+                .frame(width: 220)
+                TextField("Model ID", text: Binding(
+                    get: { ref.model },
+                    set: { state.settings.models[role] = ModelRef(provider: ref.provider, model: $0) }))
+                Menu {
+                    ForEach(available[ref.provider] ?? [], id: \.self) { m in
+                        Button(m) { state.settings.models[role] = ModelRef(provider: ref.provider, model: m) }
+                    }
+                    Divider()
+                    Button("Refresh list") { refresh(ref.provider) }
+                } label: {
+                    if loading.contains(ref.provider) { ProgressView().controlSize(.small) } else { Text("Choose") }
+                }
+                .fixedSize()
+            }
+        }
+        .padding(.vertical, 2)
+        .onAppear { if available[ref.provider] == nil { refresh(ref.provider) } }
+    }
+
+    private func refresh(_ provider: ProviderID) {
+        loading.insert(provider)
+        let settings = state.settings
+        Task {
+            defer { loading.remove(provider) }
+            if let p = try? LLMService.provider(for: provider, settings: settings),
+               let models = try? await p.listModels() {
+                available[provider] = models
+            }
+        }
+    }
+}
+
+// MARK: Speech
+
+struct SpeechSettings: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        @Bindable var state = state
+        Form {
+            Section("Transcription engine") {
+                Picker("Engine", selection: $state.settings.stt) {
+                    ForEach(STTChoice.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Interview language", selection: $state.settings.language) {
+                    ForEach(InterviewLanguage.all, id: \.code) { Text($0.name).tag($0.code) }
+                }
+            }
+            Section {
+                Toggle("Echo cancellation on my microphone", isOn: $state.settings.echoCancellation)
+            } footer: {
+                Text("Your microphone is labeled “You” and the call's audio is labeled “Interviewer”. If you aren't wearing headphones, echo cancellation stops the interviewer's voice from leaking into your mic.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Answers
+
+struct AnswerSettingsView: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        @Bindable var state = state
+        Form {
+            Section("Behavior") {
+                Toggle("Auto-answer when the interviewer asks a question", isOn: $state.settings.autoAnswer)
+                Toggle("Instant line first, then the full script", isOn: $state.settings.twoStageAnswers)
+                Toggle("Double-check answers against my resume and earlier claims", isOn: $state.settings.verifyAnswers)
+            }
+            Section("Style") {
+                Picker("Format", selection: $state.settings.answer.format) {
+                    ForEach(AnswerFormat.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Length", selection: $state.settings.answer.length) {
+                    ForEach(AnswerLength.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Tone", selection: $state.settings.answer.tone) {
+                    ForEach(AnswerTone.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Use STAR for behavioral questions", isOn: $state.settings.answer.useSTAR)
+            }
+            Section {
+                Picker("Creativity", selection: $state.settings.answer.creativity) {
+                    ForEach(Creativity.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(state.settings.answer.creativity.guidance).font(.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("Going beyond the resume")
+            } footer: {
+                Text("Invented details are shown in orange in the overlay and remembered for the rest of the session, so later answers stay consistent.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Custom instructions") {
+                TextEditor(text: $state.settings.answer.customInstructions)
+                    .font(.body).frame(minHeight: 80)
+            }
+            Section("Coding") {
+                Picker("Coding language", selection: $state.settings.codingLanguage) {
+                    ForEach(["auto", "Python", "Java", "JavaScript", "TypeScript", "C++", "C#", "Go", "Kotlin", "Swift", "Rust", "Ruby", "SQL"], id: \.self) {
+                        Text($0 == "auto" ? "Auto-detect" : $0).tag($0)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Hotkeys
+
+struct HotkeySettings: View {
+    @Environment(AppState.self) private var state
+    @Local private var recording: HotkeyAction?
+    @Local private var monitor: Any?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(HotkeyAction.allCases) { action in
+                    HStack {
+                        Text(action.label)
+                        Spacer()
+                        Button(recording == action ? "Press keys…" : (state.settings.hotkeys[action]?.display ?? "—")) {
+                            startRecording(action)
+                        }
+                        .frame(minWidth: 110)
+                    }
+                }
+            } footer: {
+                HStack {
+                    Text("Hotkeys work system-wide, even while the call or editor is focused. Include ⌘, ⌃ or ⌥.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset to defaults") { state.settings.hotkeys = AppSettings.defaultHotkeys }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onDisappear { stopRecording() }
+    }
+
+    private func startRecording(_ action: HotkeyAction) {
+        stopRecording()
+        recording = action
+        HotkeyManager.shared.suspend()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { stopRecording(); return nil } // Escape cancels
+            let mods = HotkeyManager.carbonModifiers(event.modifierFlags)
+            guard mods != 0 && mods != UInt32(1 << 9) else { NSSound.beep(); return nil } // need a non-shift modifier
+            state.settings.hotkeys[action] = KeyCombo(keyCode: UInt32(event.keyCode), modifiers: mods)
+            stopRecording()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        recording = nil
+        if HotkeyManager.shared.isSuspended { HotkeyManager.shared.resume() }
+    }
+}
+
+// MARK: Privacy
+
+struct PrivacySettings: View {
+    @Environment(AppState.self) private var state
+    @Local private var confirmDelete = false
+
+    var body: some View {
+        @Bindable var state = state
+        Form {
+            Section("Overlay") {
+                HStack {
+                    Text("Opacity")
+                    Slider(value: $state.settings.overlayOpacity, in: 0.35...1.0)
+                }
+                Text("The overlay and all iView windows are excluded from screen sharing, screenshots and recordings.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Data") {
+                Toggle("Save transcripts and answers after each session", isOn: $state.settings.saveTranscripts)
+                Text("Audio and screenshots are never written to disk. Saved data lives in ~/Library/Application Support/iView.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Delete all data…", role: .destructive) { confirmDelete = true }
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("Delete all iView data?", isPresented: $confirmDelete) {
+            Button("Delete profiles, sessions, settings and API keys", role: .destructive) {
+                Store.deleteAll()
+                SecretKey.allCases.forEach { Keychain.set($0, nil) }
+                state.settings = AppSettings()
+                state.dataWasReset()
+            }
+        } message: {
+            Text("This permanently removes every profile, resume, saved session and API key. It can't be undone.")
+        }
+    }
+}

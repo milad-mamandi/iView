@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>iView</string>
+    <key>CFBundleDisplayName</key>
+    <string>iView</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.local.iview</string>
+    <key>CFBundleExecutable</key>
+    <string>iView</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>iView transcribes your side of the interview.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>iView transcribes the interviewer's audio from your call app.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>iView reads coding problems and diagrams on your screen when you press Analyze.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>iView can transcribe speech on-device.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Phone Mode shows answers on your phone over your local network.</string>
+</dict>
+</plist>

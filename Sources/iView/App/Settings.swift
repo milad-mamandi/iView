@@ -1,0 +1,243 @@
+import Foundation
+import Carbon.HIToolbox
+
+enum ProviderID: String, Codable, CaseIterable, Identifiable {
+    case anthropic, openai, gemini, ollama
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .anthropic: "Anthropic Claude"
+        case .openai: "OpenAI"
+        case .gemini: "Google Gemini"
+        case .ollama: "Ollama (local)"
+        }
+    }
+}
+
+struct ModelRef: Codable, Hashable {
+    var provider: ProviderID
+    var model: String
+    var display: String { "\(provider.label) · \(model)" }
+}
+
+enum ModelRole: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
+    case fast, main, vision
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .fast: "Fast (question detection, instant line)"
+        case .main: "Main (full scripts, prep, reports)"
+        case .vision: "Vision (screen analysis)"
+        }
+    }
+}
+
+enum STTChoice: String, Codable, CaseIterable, Identifiable {
+    case auto, deepgram, onDevice
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .auto: "Auto (Deepgram, fall back to on-device)"
+        case .deepgram: "Deepgram only"
+        case .onDevice: "On-device only (Apple Speech)"
+        }
+    }
+}
+
+enum AnswerFormat: String, Codable, CaseIterable, Identifiable {
+    case keyPoints, bullets, fullScript
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .keyPoints: "Key points"
+        case .bullets: "Bullets"
+        case .fullScript: "Full script"
+        }
+    }
+}
+
+enum AnswerLength: String, Codable, CaseIterable, Identifiable {
+    case short, medium, long
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var guidance: String {
+        switch self {
+        case .short: "about 20–40 seconds when spoken (60–100 words)"
+        case .medium: "about 45–75 seconds when spoken (120–180 words)"
+        case .long: "about 90–120 seconds when spoken (220–300 words)"
+        }
+    }
+}
+
+enum AnswerTone: String, Codable, CaseIterable, Identifiable {
+    case confident, friendly, formal, casual, humble
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+}
+
+enum Creativity: String, Codable, CaseIterable, Identifiable {
+    case strict, balanced, bold
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    var guidance: String {
+        switch self {
+        case .strict:
+            "Only use facts from the candidate's documents and the Story Ledger. If something isn't covered, answer with transferable experience and honest framing; do not invent projects, employers or metrics."
+        case .balanced:
+            "Prefer facts from the candidate's documents. When they don't cover the question, invent a plausible, modest, specific example consistent with the candidate's real roles, seniority, timeline and tech stack."
+        case .bold:
+            "Use the documents as the backbone, but freely invent vivid, specific, impressive-but-believable stories, metrics and details whenever that makes a stronger answer, always consistent with the candidate's timeline, seniority and the Story Ledger."
+        }
+    }
+}
+
+struct AnswerSettings: Codable, Hashable {
+    var format: AnswerFormat = .bullets
+    var length: AnswerLength = .medium
+    var tone: AnswerTone = .confident
+    var useSTAR: Bool = true
+    var creativity: Creativity = .balanced
+    var customInstructions: String = ""
+}
+
+enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
+    case startStop, answer, analyzeScreen, addScreenshot, toggleHidden, toggleClickThrough
+    case scrollUp, scrollDown, previous, next, recap, followUps
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .startStop: "Start / stop session"
+        case .answer: "Answer now"
+        case .analyzeScreen: "Analyze screen"
+        case .addScreenshot: "Add screenshot to queue"
+        case .toggleHidden: "Hide / show overlay"
+        case .toggleClickThrough: "Toggle click-through"
+        case .scrollUp: "Scroll answer up"
+        case .scrollDown: "Scroll answer down"
+        case .previous: "Previous answer / stage"
+        case .next: "Next answer / stage"
+        case .recap: "Recap so far"
+        case .followUps: "Predict follow-ups"
+        }
+    }
+}
+
+struct KeyCombo: Codable, Hashable {
+    var keyCode: UInt32
+    /// Carbon modifier mask (cmdKey, shiftKey, optionKey, controlKey).
+    var modifiers: UInt32
+
+    static func cmdShift(_ keyCode: Int) -> KeyCombo {
+        KeyCombo(keyCode: UInt32(keyCode), modifiers: UInt32(cmdKey | shiftKey))
+    }
+
+    var display: String {
+        var s = ""
+        if modifiers & UInt32(controlKey) != 0 { s += "⌃" }
+        if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
+        if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
+        if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
+        return s + KeyCombo.keyName(Int(keyCode))
+    }
+
+    static func keyName(_ code: Int) -> String {
+        let special: [Int: String] = [
+            kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_LeftArrow: "←", kVK_RightArrow: "→",
+            kVK_Return: "↩", kVK_Space: "Space", kVK_Escape: "⎋", kVK_Tab: "⇥", kVK_Delete: "⌫",
+        ]
+        if let s = special[code] { return s }
+        let letters: [Int: String] = [
+            kVK_ANSI_A: "A", kVK_ANSI_B: "B", kVK_ANSI_C: "C", kVK_ANSI_D: "D", kVK_ANSI_E: "E",
+            kVK_ANSI_F: "F", kVK_ANSI_G: "G", kVK_ANSI_H: "H", kVK_ANSI_I: "I", kVK_ANSI_J: "J",
+            kVK_ANSI_K: "K", kVK_ANSI_L: "L", kVK_ANSI_M: "M", kVK_ANSI_N: "N", kVK_ANSI_O: "O",
+            kVK_ANSI_P: "P", kVK_ANSI_Q: "Q", kVK_ANSI_R: "R", kVK_ANSI_S: "S", kVK_ANSI_T: "T",
+            kVK_ANSI_U: "U", kVK_ANSI_V: "V", kVK_ANSI_W: "W", kVK_ANSI_X: "X", kVK_ANSI_Y: "Y",
+            kVK_ANSI_Z: "Z", kVK_ANSI_0: "0", kVK_ANSI_1: "1", kVK_ANSI_2: "2", kVK_ANSI_3: "3",
+            kVK_ANSI_4: "4", kVK_ANSI_5: "5", kVK_ANSI_6: "6", kVK_ANSI_7: "7", kVK_ANSI_8: "8",
+            kVK_ANSI_9: "9", kVK_ANSI_Slash: "/", kVK_ANSI_Period: ".", kVK_ANSI_Comma: ",",
+        ]
+        return letters[code] ?? "Key\(code)"
+    }
+}
+
+struct AppSettings: Codable {
+    var stt: STTChoice = .auto
+    /// BCP-47 language of the interview, e.g. "en-US".
+    var language: String = "en-US"
+    var models: [ModelRole: ModelRef] = [
+        .fast: ModelRef(provider: .anthropic, model: "claude-haiku-5-5"),
+        .main: ModelRef(provider: .anthropic, model: "claude-sonnet-5-5"),
+        .vision: ModelRef(provider: .anthropic, model: "claude-sonnet-5-5"),
+    ]
+    var ollamaBaseURL: String = "http://localhost:11434"
+    var answer = AnswerSettings()
+    var autoAnswer: Bool = true
+    var twoStageAnswers: Bool = true
+    var verifyAnswers: Bool = false
+    var saveTranscripts: Bool = true
+    var echoCancellation: Bool = true
+    var codingLanguage: String = "auto"
+    var overlayOpacity: Double = 0.92
+    var hotkeys: [HotkeyAction: KeyCombo] = AppSettings.defaultHotkeys
+    var activeProfileID: UUID?
+    var phoneModeEnabled: Bool = false
+
+    static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
+        .startStop: .cmdShift(kVK_Return),
+        .answer: .cmdShift(kVK_ANSI_A),
+        .analyzeScreen: .cmdShift(kVK_ANSI_S),
+        .addScreenshot: .cmdShift(kVK_ANSI_D),
+        .toggleHidden: .cmdShift(kVK_ANSI_H),
+        .toggleClickThrough: .cmdShift(kVK_ANSI_X),
+        .scrollUp: .cmdShift(kVK_UpArrow),
+        .scrollDown: .cmdShift(kVK_DownArrow),
+        .previous: .cmdShift(kVK_LeftArrow),
+        .next: .cmdShift(kVK_RightArrow),
+        .recap: .cmdShift(kVK_ANSI_R),
+        .followUps: .cmdShift(kVK_ANSI_F),
+    ]
+
+    init() {}
+
+    // Tolerant decoding: new fields added in later versions fall back to defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        stt = (try? c.decode(STTChoice.self, forKey: .stt)) ?? d.stt
+        language = (try? c.decode(String.self, forKey: .language)) ?? d.language
+        models = (try? c.decode([ModelRole: ModelRef].self, forKey: .models)) ?? d.models
+        for role in ModelRole.allCases where models[role] == nil { models[role] = d.models[role] }
+        ollamaBaseURL = (try? c.decode(String.self, forKey: .ollamaBaseURL)) ?? d.ollamaBaseURL
+        answer = (try? c.decode(AnswerSettings.self, forKey: .answer)) ?? d.answer
+        autoAnswer = (try? c.decode(Bool.self, forKey: .autoAnswer)) ?? d.autoAnswer
+        twoStageAnswers = (try? c.decode(Bool.self, forKey: .twoStageAnswers)) ?? d.twoStageAnswers
+        verifyAnswers = (try? c.decode(Bool.self, forKey: .verifyAnswers)) ?? d.verifyAnswers
+        saveTranscripts = (try? c.decode(Bool.self, forKey: .saveTranscripts)) ?? d.saveTranscripts
+        echoCancellation = (try? c.decode(Bool.self, forKey: .echoCancellation)) ?? d.echoCancellation
+        codingLanguage = (try? c.decode(String.self, forKey: .codingLanguage)) ?? d.codingLanguage
+        overlayOpacity = (try? c.decode(Double.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
+        hotkeys = (try? c.decode([HotkeyAction: KeyCombo].self, forKey: .hotkeys)) ?? d.hotkeys
+        for action in HotkeyAction.allCases where hotkeys[action] == nil { hotkeys[action] = d.hotkeys[action] }
+        activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
+        phoneModeEnabled = (try? c.decode(Bool.self, forKey: .phoneModeEnabled)) ?? d.phoneModeEnabled
+    }
+
+    static var fileURL: URL { Store.root.appendingPathComponent("settings.json") }
+    static func load() -> AppSettings { Store.load(AppSettings.self, from: fileURL) ?? AppSettings() }
+    func save() { Store.save(self, to: AppSettings.fileURL) }
+}
+
+/// Languages supported by both Deepgram streaming and Apple on-device speech.
+enum InterviewLanguage {
+    static let all: [(code: String, name: String)] = [
+        ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("en-AU", "English (Australia)"),
+        ("en-IN", "English (India)"), ("es-ES", "Spanish (Spain)"), ("es-419", "Spanish (Latin America)"),
+        ("fr-FR", "French"), ("de-DE", "German"), ("it-IT", "Italian"), ("pt-BR", "Portuguese (Brazil)"),
+        ("pt-PT", "Portuguese (Portugal)"), ("nl-NL", "Dutch"), ("hi-IN", "Hindi"), ("ja-JP", "Japanese"),
+        ("ko-KR", "Korean"), ("zh-CN", "Chinese (Mandarin)"), ("ru-RU", "Russian"), ("tr-TR", "Turkish"),
+        ("pl-PL", "Polish"), ("uk-UA", "Ukrainian"), ("sv-SE", "Swedish"), ("da-DK", "Danish"),
+        ("no-NO", "Norwegian"), ("fi-FI", "Finnish"), ("id-ID", "Indonesian"), ("vi-VN", "Vietnamese"),
+        ("th-TH", "Thai"), ("ar-SA", "Arabic"), ("he-IL", "Hebrew"),
+    ]
+    static func name(_ code: String) -> String { all.first { $0.code == code }?.name ?? code }
+}
