@@ -1,0 +1,114 @@
+import Testing
+import Foundation
+@testable import iView
+
+/// `QuestionDetector.decide`: every outcome from one table, with a scripted model.
+@Suite struct DetectionTests {
+    static let clear = "How did you scale the payments service?"
+    static let reply = #"{"needsAnswer": true, "question": "How did you scale the payments service?", "mode": "technical", "isFollowUp": true}"#
+    static let noQuestion = #"{"needsAnswer": false, "question": "", "mode": "general", "isFollowUp": false}"#
+    static let broken = "the model is down"
+
+    func decide(_ turn: String, transcript: String? = nil, last: String? = nil, answerNow: Bool = false, reply: String) async -> Detection {
+        let llm = FakeLLM(delay: .zero, responder: { _, _ in reply })
+        let input = QuestionDetector.Input(turn: turn, transcript: transcript ?? "INTERVIEWER: \(turn)", lastQuestion: last)
+        return await QuestionDetector(llm: llm).decide(input, answerNow: answerNow)
+    }
+
+    @Test func outcomes() async {
+        let answered = Detection.answered(question: Self.clear, mode: .technical, isFollowUp: true)
+        #expect(await decide("okay", reply: Self.reply) == .skipped(.trivial))
+        #expect(await decide("and the outcome", reply: Self.reply) == .skipped(.lowScore))
+        // Answer now skips the free pre-check.
+        #expect(await decide("and the outcome", answerNow: true, reply: Self.reply) == answered)
+        #expect(await decide("", transcript: "", answerNow: true, reply: Self.reply) == .skipped(.emptyTranscript))
+        #expect(await decide(Self.clear, reply: Self.noQuestion) == .noQuestion)
+        #expect(await decide(Self.clear, reply: Self.reply) == answered)
+        // The same question as the last answer's isn't answered again, unless the candidate asks.
+        #expect(await decide(Self.clear, last: "How did you scale the payments service", reply: Self.reply)
+            == .repeatQuestion(question: Self.clear))
+        #expect(await decide(Self.clear, last: "How did you scale the payments service", answerNow: true, reply: Self.reply) == answered)
+    }
+
+    @Test func aFailedModelStillAnswersAClearQuestion() async {
+        // The turn itself is scored and answered: not the transcript's last line.
+        guard case .fallback(let q, _) = await decide(Self.clear, transcript: "INTERVIEWER: \(Self.clear)\nCANDIDATE: Sure",
+                                                      reply: Self.broken) else { Issue.record("expected a fallback"); return }
+        #expect(q == Self.clear)
+        let statement = "So we mostly use Kafka for our events and it scales well enough"
+        guard case .failed = await decide(statement, reply: Self.broken) else { Issue.record("expected a failure"); return }
+        guard case .fallback(let pressed, _) = await decide(statement, answerNow: true, reply: Self.broken) else {
+            Issue.record("Answer now always falls back"); return
+        }
+        #expect(pressed == statement)
+    }
+
+    @Test func inputSkipsRecapsAndInterimText() {
+        let t0 = Date()
+        let q = Utterance(speaker: .interviewer, text: "Why this company?", start: t0, end: t0)
+        let me = Utterance(speaker: .me, text: "Because of the mission.", start: t0.addingTimeInterval(2), end: t0.addingTimeInterval(4))
+        let answers = [CopilotAnswer(kind: .answer, question: "Why this company?", mode: .motivation),
+                       CopilotAnswer(kind: .recap, question: "Recap so far", mode: .general)]
+        let input = QuestionDetector.input(turn: q, conversation: [q, me], answers: answers)
+        #expect(input.turn == "Why this company?")
+        #expect(input.lastQuestion == "Why this company?") // the recap in between doesn't count
+        #expect(input.transcript == "INTERVIEWER: Why this company?\nCANDIDATE: Because of the mission.")
+        #expect(QuestionDetector.input(turn: nil, conversation: [], answers: []).turn.isEmpty)
+    }
+
+    @Test func everyDecisionSurvivesTheTrace() {
+        let all: [Detection] = [
+            .skipped(.autoAnswerOff), .skipped(.trivial), .skipped(.lowScore), .skipped(.emptyTranscript),
+            .noQuestion, .repeatQuestion(question: "q"), .answered(question: "q", mode: .systemDesign, isFollowUp: true),
+            .fallback(question: "q", error: "boom"), .failed("boom"), .unknown,
+        ]
+        for d in all {
+            let (type, data) = d.trace
+            let e = TraceEvent(t: Date(), ms: 0, type: type, answerID: nil, data: data.merging(["answer": .id(d.answers ? UUID() : nil)]) { a, _ in a })
+            #expect(Detection(event: e) == d, "\(d)")
+        }
+        // Older traces: a fallback was an error with an answer id; superseded isn't a decision.
+        let old = TraceEvent(t: Date(), ms: 0, type: TraceType.detectError, answerID: nil, data: ["error": "boom", "answer": .id(UUID())])
+        #expect(Detection(event: old) == .fallback(question: "", error: "boom"))
+        #expect(Detection(event: TraceEvent(t: Date(), ms: 0, type: TraceType.detectResult, answerID: nil, data: ["action": "superseded"])) == nil)
+        #expect(Detection(event: TraceEvent(t: Date(), ms: 0, type: TraceType.answerStart, answerID: nil, data: [:])) == nil)
+    }
+}
+
+extension DataFolderTests {
+/// The promise behind replay: on the same model, it makes exactly the decisions live made.
+@MainActor
+@Suite struct DetectionParityTests {
+    @Test func replayDecidesLikeLive() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        let llm = FakeLLM(delay: .milliseconds(1))
+        app.llmOverride = llm
+        app.transcriber.audioEnabled = false
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        let id = try #require(app.currentSessionID)
+
+        func interviewer(_ text: String) async throws {
+            app.transcript.apply(.final(text), from: .interviewer)
+            app.transcript.apply(.utteranceEnd, from: .interviewer)
+            try await waitUntil { !app.copilot.detecting && !app.copilot.answers.contains(where: \.isActive) }
+        }
+        try await interviewer("Tell me about a time you led a project?")
+        try await interviewer("okay great")
+        app.copilot.recap()
+        try await waitUntil { app.copilot.answers.count == 2 && !app.copilot.answers[1].isActive }
+        try await interviewer("Tell me about a time you led a project?") // a repeat, even with the recap in between
+        try await interviewer("So we mostly use Kafka for our events and it scales well enough")
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+
+        let tl = TraceTimeline.load(id)
+        let cases = Replayer.detectionCases(tl, record: app.sessions.session(id))
+        #expect(cases.map(\.original.answers) == [true, false, false, false])
+        #expect(cases[2].original == .repeatQuestion(question: "Tell me about a time you led a project?"))
+        let results = await Replayer(llm: llm).replayDetection(cases)
+        for r in results { #expect(r.new == r.c.original, "\(r.c.utterance.text): live \(r.c.original.text), replay \(r.new.text)") }
+    }
+}
+}

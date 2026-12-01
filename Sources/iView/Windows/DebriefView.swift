@@ -471,22 +471,23 @@ private struct DebriefInspector: View {
     }
 
     static func describeDetection(_ e: TraceEvent) -> String {
-        if e.type == TraceType.detectSkip {
-            let reason = switch e["reason"]?.string {
-            case "lowScore": "didn't look like a question"
-            case "trivial": "just an acknowledgement"
-            case "autoAnswerOff": "auto-answer was off"
-            default: e["reason"]?.string ?? "?"
+        let took = e["ms"]?.int.map { " in \(ms($0))" } ?? ""
+        switch Detection(event: e) {
+        case .skipped(.emptyTranscript)?: return "Skipped: nothing transcribed yet"
+        case .skipped(let r)?:
+            let reason = switch r {
+            case .lowScore: "didn't look like a question"
+            case .trivial: "just an acknowledgement"
+            case .autoAnswerOff: "auto-answer was off"
+            case .emptyTranscript: "nothing transcribed yet"
             }
             return "Skipped without asking the model: \(reason) (score \(String(format: "%.2f", e["score"]?.double ?? 0)))"
-        }
-        let took = e["ms"]?.int.map { " in \(ms($0))" } ?? ""
-        switch e["action"]?.string {
-        case "answered": return "Answered as “\(e["question"]?.string ?? "")” (\(e["mode"]?.string ?? ""))\(took)"
-        case "noQuestion": return "Model said no answer was needed\(took)"
-        case "similarToLast": return "Skipped: same as the previous question\(took)"
-        case "superseded": return "Replaced by a newer turn before it finished"
-        default: return e["action"]?.string ?? "?"
+        case .answered(let q, let m, _)?: return "Answered as “\(q)” (\(m.rawValue))\(took)"
+        case .noQuestion?: return "Model said no answer was needed\(took)"
+        case .repeatQuestion?: return "Skipped: same as the previous question\(took)"
+        case .fallback(let q, let err)?: return "Detection failed (\(err)); answered the turn as said: “\(q)”"
+        case .failed(let err)?: return "Detection failed: \(err)"
+        case .unknown?, nil: return e["action"]?.string == "superseded" ? "Replaced by a newer turn before it finished" : (e["action"]?.string ?? "?")
         }
     }
 }

@@ -79,19 +79,23 @@ enum SignalDetector {
 
         // 1. Answer-now presses: the clearest sign auto-detection missed or misread a question.
         for e in events where e.type == TraceType.uiAction && e["action"]?.string == "answerNow" {
+            // The latest automatic decision just before the press (errors aside: a failed model isn't a judgement).
             let recent = events.last { d in
-                (d.type == TraceType.detectResult || d.type == TraceType.detectSkip) && d.t <= e.t
-                    && e.t.timeIntervalSince(d.t) <= th.answerNowWindow && d["force"]?.bool != true
+                d.type != TraceType.detectError && d.t <= e.t && e.t.timeIntervalSince(d.t) <= th.answerNowWindow
+                    && d["force"]?.bool != true && Detection(event: d) != nil
             }
             let answer = answerTriggered(after: e.t)
             guard autoAnswer else { continue }
-            if let d = recent, d.type == TraceType.detectSkip || ["noQuestion", "similarToLast"].contains(d["action"]?.string ?? "") {
-                let why = d.type == TraceType.detectSkip ? "skipped (\(d["reason"]?.string ?? "?"))" : "said \(d["action"]?.string ?? "")"
-                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: d["utterance"]?.uuid,
-                    note: "You pressed Answer now right after auto-detect \(why).")
-            } else if let d = recent, d["action"]?.string == "answered" {
-                add("answerNowAfterAuto", .wrongQuestion, at: e.t, answer: d["answer"]?.uuid)
-            } else {
+            switch recent.flatMap(Detection.init(event:)) {
+            case .skipped(let reason)?:
+                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: recent?["utterance"]?.uuid,
+                    note: "You pressed Answer now right after auto-detect skipped the turn (\(reason.rawValue)).")
+            case .noQuestion?, .repeatQuestion?:
+                add("answerNowAfterSkip", .missedQuestion, at: e.t, answer: answer, utterance: recent?["utterance"]?.uuid,
+                    note: "You pressed Answer now right after auto-detect said: \(recent.flatMap(Detection.init(event:))?.text ?? "").")
+            case .answered?:
+                add("answerNowAfterAuto", .wrongQuestion, at: e.t, answer: recent?["answer"]?.uuid)
+            default:
                 add("answerNowNoDetection", .missedQuestion, at: e.t, answer: answer)
             }
         }
@@ -118,7 +122,8 @@ enum SignalDetector {
         }
 
         // 4. Latency.
-        for e in events where e.type == TraceType.detectResult && e["action"]?.string == "answered" {
+        for e in events {
+            guard case .answered? = Detection(event: e) else { continue }
             if let ms = e["ms"]?.int, ms > th.detectMs {
                 add("slowDetection", .tooSlow, at: e.t, answer: e["answer"]?.uuid, note: "Detecting the question took \(ms) ms.")
             }

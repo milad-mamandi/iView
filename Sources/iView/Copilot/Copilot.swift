@@ -116,78 +116,62 @@ final class Copilot {
 
     /// Called whenever the interviewer finishes a turn.
     func onInterviewerTurn(_ u: Utterance) {
-        let score = QuestionDetector.heuristicScore(u.text)
-        func skip(_ reason: String) {
-            Trace.log(TraceType.detectSkip, ["utterance": .id(u.id), "reason": .string(reason), "score": .n(score)])
-        }
-        guard app.settings.autoAnswer else { return skip("autoAnswerOff") }
-        guard !QuestionDetector.isTrivial(u.text) else { return skip("trivial") }
-        let words = u.text.split(separator: " ").count
-        // Skip short non-questions without spending a model call.
-        guard score >= 0.3 || words >= 8 else { return skip("lowScore") }
-        detect(force: false, utterance: u.id)
+        // Auto-answer is the copilot's on/off switch, not part of detection.
+        guard app.settings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, answerNow: false) }
+        // The free pre-check runs before superseding a classification in flight, so an "okay" can't cancel a real question.
+        if let skip = QuestionDetector.prefilter(u.text) { return logDetection(.skipped(skip), turn: u, answerNow: false) }
+        detect(answerNow: false, turn: u)
     }
 
     /// Hotkey / button: answer whatever was just asked, even if auto-answer missed it.
     func answerNow() {
         Trace.log(TraceType.uiAction, ["action": "answerNow"])
-        detect(force: true, utterance: app.transcript.lastUtterance(of: .interviewer)?.id)
+        detect(answerNow: true, turn: app.transcript.lastUtterance(of: .interviewer))
     }
 
-    private func detect(force: Bool, utterance: UUID?) {
+    private func detect(answerNow: Bool, turn: Utterance?) {
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
-        let transcript = app.transcript.formatted(maxChars: 3500)
-        let lastQ = answers.last(where: { $0.kind == .answer })?.question
+        let input = QuestionDetector.input(turn: turn, conversation: app.transcript.utterances, answers: answers)
         let detector = QuestionDetector(llm: app.llm)
         let started = Date()
-        Trace.log(TraceType.detectCall, ["force": .bool(force), "utterance": .id(utterance)])
+        Trace.log(TraceType.detectCall, ["force": .bool(answerNow), "utterance": .id(turn?.id)])
         classifyTask = Task {
             defer { if !Task.isCancelled { detecting = false } }
-            func result(_ action: String, _ r: QuestionDetector.Result? = nil, answer: UUID? = nil) {
-                Trace.log(TraceType.detectResult, [
-                    "action": .string(action), "force": .bool(force), "utterance": .id(utterance),
-                    "ms": .n(Int(Date().timeIntervalSince(started) * 1000)),
-                    "needsAnswer": r.map { .bool($0.needsAnswer) } ?? .null, "question": .s(r?.question),
-                    "mode": .s(r?.mode), "isFollowUp": r?.isFollowUp.map { .bool($0) } ?? .null, "answer": .id(answer),
-                ])
+            let detection = await detector.decide(input, answerNow: answerNow)
+            guard !Task.isCancelled else { return }
+            var answer: UUID?
+            switch detection {
+            case .answered(let question, let mode, let isFollowUp):
+                answer = startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp,
+                                     trigger: answerNow ? "answerNow" : "auto")
+            case .fallback(let question, let error):
+                answer = startAnswer(question: question, mode: modeLock ?? .general, isFollowUp: false, trigger: "detectFallback")
+                app.show(.warning, "Question detection failed: \(error)")
+            case .failed(let error):
+                app.show(.warning, "Question detection failed: \(error)")
+            case .noQuestion:
+                if answerNow { app.show(.info, "No question detected. Type one below.") } else { note("No question detected") }
+            case .repeatQuestion:
+                note("Same question as before")
+            case .skipped(.emptyTranscript):
+                if answerNow { app.show(.info, "No question detected yet. Type one below.") }
+            case .skipped, .unknown:
+                break
             }
-            guard !transcript.isEmpty else {
-                result("emptyTranscript")
-                if force { app.show(.info, "No question detected yet. Type one below.") }
-                return
-            }
-            do {
-                let r = try await detector.classify(transcript: transcript, lastQuestion: lastQ, force: force)
-                guard !Task.isCancelled else { return }
-                guard r.needsAnswer, !r.question.isEmpty else {
-                    result("noQuestion", r)
-                    if !force { note("No question detected") }
-                    if force { app.show(.info, "No question detected. Type one below.") }
-                    return
-                }
-                if !force, let last = answers.last, last.kind == .answer, Self.similar(last.question, r.question) {
-                    note("Same question as before")
-                    return result("similarToLast", r)
-                }
-                let id = startAnswer(question: r.question, mode: modeLock ?? r.interviewMode, isFollowUp: r.isFollowUp ?? false,
-                                     trigger: force ? "answerNow" : "auto")
-                result("answered", r, answer: id)
-            } catch {
-                guard !Task.isCancelled else { return }
-                var fallback: UUID?
-                if force || QuestionDetector.heuristicScore(transcript.components(separatedBy: "\n").last ?? "") >= 0.6 {
-                    // Classifier failed: still answer the last interviewer line.
-                    if let lastLine = app.transcript.lastUtterance(of: .interviewer)?.text {
-                        fallback = startAnswer(question: lastLine, mode: modeLock ?? .general, isFollowUp: false, trigger: "detectFallback")
-                    }
-                }
-                Trace.log(TraceType.detectError, ["error": .string(error.localizedDescription), "force": .bool(force),
-                                                  "utterance": .id(utterance), "answer": .id(fallback)])
-                app.show(.warning, "Question detection failed: \(error.localizedDescription)")
-            }
+            logDetection(detection, turn: turn, answerNow: answerNow,
+                         ["ms": .n(Int(Date().timeIntervalSince(started) * 1000)), "answer": .id(answer)])
         }
+    }
+
+    private func logDetection(_ d: Detection, turn: Utterance?, answerNow: Bool, _ extra: [String: TraceValue] = [:]) {
+        let (type, data) = d.trace
+        var fields = data.merging(extra) { _, new in new }
+        fields["utterance"] = .id(turn?.id)
+        fields["force"] = .bool(answerNow)
+        if type == TraceType.detectSkip, let turn { fields["score"] = .n(QuestionDetector.heuristicScore(turn.text)) }
+        Trace.log(type, fields)
     }
 
     /// A question typed into the overlay.
@@ -516,10 +500,6 @@ final class Copilot {
         let base = routing.tier(for: mode)
         guard isFollowUp, let previous else { return base }
         return max(base, previous)
-    }
-
-    nonisolated static func similar(_ a: String, _ b: String) -> Bool {
-        Retriever.overlap(a, b) >= 0.7
     }
 
     nonisolated static func sentence(containing fragment: String, in text: String) -> String? {
