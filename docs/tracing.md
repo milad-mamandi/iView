@@ -48,7 +48,7 @@ Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "
 | `stt.final` | `utterance`, `speaker` (`me` or `interviewer`), `text` (the new chunk) | `Transcript.apply` |
 | `stt.turnEnd` | `utterance`, `speaker`, `text` (full), `start`, `end`, `manual` | `Transcript.apply`, `addManual` |
 | `stt.engine` | `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`, `languageChanged`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `language`, `error` | `LiveTranscriber` |
-| `audio.silent` | `speaker`, `state` (`silent` with `since` and `neverHeard`, `resumed` with `seconds`) | Silence watch (45 s) |
+| `audio.silent` | `speaker`, `state` (`silent` with `since` and `neverHeard`, `resumed` with `seconds`) | Silence watch (after the silent-channel setting, default 45 s) |
 | `audio.start` | `speaker`, `file`, `start` | `SessionAudioRecorder` |
 | `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score` | `Copilot.onInterviewerTurn` |
 | `detect.call` | `force`, `utterance` | `Copilot.detect` |
@@ -98,7 +98,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 
 ## Automatic signals
 
-`SignalDetector.flags(in:)` turns trace patterns into `SessionFlag`s with `source: auto` and a stable `signal` name. Thresholds are in `SignalDetector.Thresholds`, and descriptions in `SignalDetector.descriptions`.
+`SignalDetector.flags(in:)` turns trace patterns into `SessionFlag`s with `source: auto` and a stable `signal` name. Thresholds are in `SignalDetector.Thresholds`, and descriptions in `SignalDetector.descriptions`. Five of them come from the user's `AppSettings.autoFlags` (Settings → Answers → Automatic flags), read from the session's own recorded settings: slow first line, slow answer, slow coding or system-design answer, silent-channel length, and the other side's turns. The defaults follow the plan; the rest are fixed.
 
 | Signal | Category | Rule |
 |---|---|---|
@@ -108,15 +108,15 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 | `unansweredQuestion` | missedQuestion | An interviewer turn with heuristic score ≥ 0.6 and no answer started within 30 s |
 | `supersededQuickly` | wrongQuestion | An automatic answer replaced within 5 s |
 | `slowDetection` | tooSlow | Detection took more than 2.5 s |
-| `slowInstant` | tooSlow | Instant line first token after more than 2 s |
-| `slowAnswer` | tooSlow | Full answer first token after more than 4 s (low effort) or 10 s (heavier modes) |
+| `slowInstant` | tooSlow | Instant line first token after more than 2 s (adjustable) |
+| `slowAnswer` | tooSlow | Full answer first token after more than 4 s. Low-effort and heavier modes (coding, system design, SQL, product, screenshots) have separate settings, both 4 s by default. |
 | `refined` | weakAnswer | You asked for a rewrite |
 | `answerFailed` / `detectFailed` | other | Model errors |
 | `verifierContradiction` | wrongFacts | The verifier didn't say OK |
 | `scriptUnused` | weakAnswer | Coverage under 20% of 3 or more points while you spoke for 20 s or more |
 | `sttLost` / `sttFallback` / `systemAudioFailed` | transcriptError | From `stt.engine` |
 | `deadChannel` | transcriptError | A channel never carried any sound (`audio.silent` with `neverHeard`) |
-| `silentChannel` | transcriptError | A working channel silent for 2 minutes or more while the other side took at least 3 turns |
+| `silentChannel` | transcriptError | A working channel silent for 45 s or more while the other side took at least 2 turns (both adjustable; 0 turns flags any such silence) |
 
 Flags of the same category within 15 s are deduplicated.
 
