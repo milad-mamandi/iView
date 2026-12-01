@@ -110,11 +110,13 @@ struct Replayer {
         var answer: CopilotAnswer
         var interviewer: String
         var mode: InterviewMode
-        /// Tier from the session's routing settings (what the live copilot would pick).
-        var tier: AnswerTier
-        var role: ModelRole { AnswerPrompt.role(for: tier, hasImages: false) }
-        var system: String
-        var user: String
+        /// The tier of the answer this one followed (a follow-up never drops below it).
+        var previousTier: AnswerTier?
+        /// Tier, model role and requests, planned exactly as the live copilot plans them.
+        var plan: AnswerPlan
+        var tier: AnswerTier { plan.tier }
+        var system: String { plan.system }
+        var user: String { plan.user }
         var profileBrief: String
         var wanted: String?
         var flags: [SessionFlag]
@@ -156,15 +158,15 @@ struct Replayer {
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
             let detection = tl.detection(for: a.id)
             let isFollowUp = detection?["isFollowUp"]?.bool ?? false
+            let previousTier = answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
             let builder = AnswerPrompt(profile: profile, settings: settings,
                                        ledger: LedgerBuilder.ledger(before: a.createdAt, answers: answers, profile: profile),
                                        conversation: Transcript.format(upTo, maxChars: 5000),
                                        lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever,
                                        rightNow: tl.localFacts(at: a.createdAt)?.promptBlock(a.createdAt) ?? "")
             return AnswerCase(sessionID: record.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
-                              tier: Copilot.tier(for: a.mode, kind: a.kind, isFollowUp: isFollowUp, previous: nil, routing: settings.routing),
-                              system: builder.system(),
-                              user: builder.user(question: a.question, mode: a.mode, isFollowUp: isFollowUp),
+                              previousTier: previousTier,
+                              plan: builder.plan(question: a.question, mode: a.mode, isFollowUp: isFollowUp, previousTier: previousTier),
                               profileBrief: profile?.brief(maxResumeChars: 6_000, maxJDChars: 3_000) ?? "", wanted: rating?.wanted,
                               flags: flags, rating: rating, isFollowUp: isFollowUp, prompt: builder)
         }
@@ -175,8 +177,7 @@ struct Replayer {
         var out: [AnswerResult] = []
         for c in cases {
             do {
-                let new = try await llm.complete(c.role, AnswerPrompt.fullRequest(system: c.system, user: c.user, tier: c.tier),
-                                                 purpose: .full)
+                let new = try await llm.complete(c.plan.role, c.plan.full, purpose: .full)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
                                                             first: c.answer.full, second: new)

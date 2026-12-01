@@ -72,7 +72,7 @@ final class Copilot {
     @ObservationIgnored private var lastProgressAt = Date()
 
     @ObservationIgnored private var tasks: [UUID: [Task<Void, Never>]] = [:]
-    @ObservationIgnored private var prompts: [UUID: (system: String, user: String, images: [LLMImage])] = [:]
+    @ObservationIgnored private var plans: [UUID: AnswerPlan] = [:]
     @ObservationIgnored private var tracker: TeleprompterTracker?
     @ObservationIgnored private var trackedPoints: [ScriptPoint] = []
     @ObservationIgnored private var retriever = Retriever(profile: nil)
@@ -91,6 +91,7 @@ final class Copilot {
     func reset(profile: Profile?) {
         cancelAll()
         answers = []
+        plans = [:]
         currentIndex = nil
         ledger = profile?.prep?.ledger ?? []
         refreshRetriever(force: true)
@@ -200,16 +201,17 @@ final class Copilot {
         logTeleprompter()
         refreshRetriever()
         answer.screenshotCount = images.count
-        let settings = app.settings
-        let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: answers.last { $0.kind == .answer }?.tier,
-                             routing: settings.routing)
-        let role = AnswerPrompt.role(for: tier, hasImages: !images.isEmpty)
-        answer.tier = tier
-        answer.model = app.llm.model(role).model
+        // A prepared answer that matches the question shows instantly as the first line.
+        let ready = kind == .answer ? ReadyAnswers.match(question, in: readyAnswers) : nil
+        let plan = answerPrompt(app.settings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
+                                                   previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
+                                                   images: images, hasReadyAnswer: ready != nil)
+        answer.tier = plan.tier
+        answer.model = app.llm.model(plan.role).model
         Trace.log(TraceType.answerStart, answerID: answer.id, [
             "kind": .string(kind.rawValue), "mode": .string(mode.rawValue), "question": .string(question),
             "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger), "screenshots": .n(images.count),
-            "modeLocked": .bool(modeLock != nil), "tier": .string(tier.rawValue), "model": .s(answer.model),
+            "modeLocked": .bool(modeLock != nil), "tier": .string(plan.tier.rawValue), "model": .s(answer.model),
         ])
         answers.append(answer)
         currentIndex = answers.count - 1
@@ -217,36 +219,24 @@ final class Copilot {
         stageIndex = 0
         detectionNote = nil
         resetTracking()
-
-        let system = systemPrompt(settings)
-        let user = userPrompt(question: question, mode: mode, isFollowUp: isFollowUp, kind: kind, extra: extra,
-                              hasImages: !images.isEmpty, settings: settings)
-        prompts[answer.id] = (system, user, images)
+        plans[answer.id] = plan
 
         var started: [Task<Void, Never>] = []
-        // A prepared answer that matches the question shows instantly as the first line.
-        let ready = kind == .answer ? ReadyAnswers.match(question, in: readyAnswers) : nil
         if let ready {
             mutate(answer.id) { $0.instant = ready.answer }
             Trace.log(TraceType.answerReady, answerID: answer.id, ["prompt": .string(ready.prompt), "live": .bool(ready.live)])
         }
-        // A fast-tier answer arrives about as quickly as the instant line would, so it gets none.
-        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode != .assessment && ready == nil
-        if wantsInstant {
-            started.append(stream(id: answer.id, role: .fast, into: \.instant,
-                                  request: AnswerPrompt.instantRequest(system: system, user: user),
-                                  purpose: .instant, finishesAnswer: false))
+        if let instant = plan.instant {
+            started.append(stream(id: answer.id, role: .fast, into: \.instant, request: instant, purpose: .instant, finishesAnswer: false))
         }
-        started.append(stream(id: answer.id, role: role, into: \.full,
-                              request: AnswerPrompt.fullRequest(system: system, user: user, tier: tier, images: images),
-                              purpose: .full, finishesAnswer: true))
+        started.append(stream(id: answer.id, role: plan.role, into: \.full, request: plan.full, purpose: .full, finishesAnswer: true))
         tasks[answer.id] = started
         return answer.id
     }
 
     /// Rewrites the current answer following an instruction ("shorter", "add a metric"…).
     func refine(_ instruction: String) {
-        guard let i = currentIndex, answers.indices.contains(i), let p = prompts[answers[i].id] ?? rebuildPrompt(for: answers[i]) else { return }
+        guard let i = currentIndex, answers.indices.contains(i), let plan = plans[answers[i].id] else { return }
         let id = answers[i].id
         let previous = answers[i].full
         guard !previous.isEmpty else { return }
@@ -257,9 +247,8 @@ final class Copilot {
         answers[i].status = .streaming
         answers[i].verification = nil
         resetTracking()
-        let req = AnswerPrompt.refineRequest(system: p.system, user: p.user, images: p.images, previous: previous,
-                                             instruction: instruction)
-        tasks[id] = [stream(id: id, role: p.images.isEmpty ? .main : .vision, into: \.full, request: req, purpose: .refine, finishesAnswer: true)]
+        tasks[id] = [stream(id: id, role: plan.role, into: \.full, request: plan.refine(previous: previous, instruction: instruction),
+                            purpose: .refine, finishesAnswer: true)]
     }
 
     func recap() {
@@ -382,19 +371,6 @@ final class Copilot {
                      rightNow: app.localFacts?.promptBlock() ?? "")
     }
 
-    func systemPrompt(_ s: AppSettings) -> String { answerPrompt(s).system() }
-
-    func userPrompt(question: String, mode: InterviewMode, isFollowUp: Bool, kind: CopilotAnswer.Kind,
-                    extra: String?, hasImages: Bool, settings s: AppSettings) -> String {
-        answerPrompt(s).user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra, hasImages: hasImages)
-    }
-
-    private func rebuildPrompt(for a: CopilotAnswer) -> (system: String, user: String, images: [LLMImage])? {
-        let s = app.settings
-        return (systemPrompt(s), userPrompt(question: a.question, mode: a.mode, isFollowUp: false, kind: a.kind,
-                                            extra: nil, hasImages: false, settings: s), [])
-    }
-
     // MARK: Navigation & teleprompter
 
     func navigate(_ delta: Int) {
@@ -491,16 +467,6 @@ final class Copilot {
     }
 
     // MARK: Helpers
-
-    /// The tier for an answer: by question type, never lower than the answer it follows up on
-    /// (so a follow-up stays as thorough and consistent), and balanced for recaps and similar tasks.
-    nonisolated static func tier(for mode: InterviewMode, kind: CopilotAnswer.Kind, isFollowUp: Bool,
-                                 previous: AnswerTier?, routing: ModelRouting) -> AnswerTier {
-        guard kind == .answer || kind == .screen else { return .balanced }
-        let base = routing.tier(for: mode)
-        guard isFollowUp, let previous else { return base }
-        return max(base, previous)
-    }
 
     nonisolated static func sentence(containing fragment: String, in text: String) -> String? {
         guard let r = text.range(of: fragment) else { return nil }

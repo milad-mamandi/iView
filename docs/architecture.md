@@ -67,7 +67,7 @@ Hotkeys and overlay buttons funnel into `AppState.handle(_:)` or methods on `Cop
 1. **Capture.** There are two independent audio streams, so speakers never need to be separated: the mic is "me", and system audio (everything except iView) is "interviewer". See [audio-and-speech.md](audio-and-speech.md).
 2. **Transcribe.** Each stream has its own engine. Engines emit `interim`, `final` and `utteranceEnd` events. `Transcript` assembles utterances and fires `onTurnEnd` when a speaker pauses.
 3. **Detect.** On an interviewer turn end, a free heuristic decides whether it's worth a model call. If so, the fast model returns `{needsAnswer, question, mode, isFollowUp}` as JSON. See [copilot.md](copilot.md).
-4. **Answer.** `Copilot.startAnswer` cancels any answer still streaming and picks a tier for the question type (`ModelRouting`: Fast, Balanced or Deep). A matching ready answer is shown at once as the first line. It builds prompts with `AnswerPrompt` (including where you are and the local time), then streams an instant line (fast model) and the full script (the tier's model, or vision with screenshots) in parallel.
+4. **Answer.** `Copilot.startAnswer` cancels any answer still streaming and asks `AnswerPrompt.plan` for the tier (by question type through `ModelRouting`: Fast, Balanced or Deep), model role, prompts (including where you are and the local time) and requests. A matching ready answer is shown at once as the first line. It then streams the plan's instant line (fast model), if any, and the full script (the tier's model, or vision with screenshots) in parallel.
 5. **After.** When the answer finishes:
    - invented facts go into the Story Ledger;
    - optional verification runs;

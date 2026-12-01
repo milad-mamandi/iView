@@ -55,6 +55,33 @@ struct AnswerPrompt {
         return out
     }
 
+    // MARK: Planning an answer
+
+    /// Everything about how one answer is produced: its tier, model role, prompts, whether it gets an
+    /// instant first line, and the requests. Live answers, replay and evals all start here.
+    func plan(question: String, mode: InterviewMode, kind: CopilotAnswer.Kind = .answer, isFollowUp: Bool,
+              previousTier: AnswerTier?, extra: String? = nil, images: [LLMImage] = [], hasReadyAnswer: Bool = false) -> AnswerPlan {
+        let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: previousTier, routing: settings.routing)
+        let sys = system()
+        let usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra, hasImages: !images.isEmpty)
+        // A fast-tier answer arrives about as quickly as the instant line would, so it gets none,
+        // and a matching ready answer already is the first line.
+        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode != .assessment && !hasReadyAnswer
+        return AnswerPlan(tier: tier, role: Self.role(for: tier, hasImages: !images.isEmpty), system: sys, user: usr, images: images,
+                          instant: wantsInstant ? Self.instantRequest(system: sys, user: usr) : nil,
+                          full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images))
+    }
+
+    /// The tier for an answer: by question type, never lower than the answer it follows up on
+    /// (so a follow-up stays as thorough and consistent), and balanced for recaps and similar tasks.
+    static func tier(for mode: InterviewMode, kind: CopilotAnswer.Kind, isFollowUp: Bool,
+                     previous: AnswerTier?, routing: ModelRouting) -> AnswerTier {
+        guard kind == .answer || kind == .screen else { return .balanced }
+        let base = routing.tier(for: mode)
+        guard isFollowUp, let previous else { return base }
+        return max(base, previous)
+    }
+
     /// Request parameters for the full answer at a tier (screenshots get the deep budget).
     static func fullRequest(system: String, user: String, tier: AnswerTier, images: [LLMImage] = []) -> LLMRequest {
         let deep = tier == .deep || !images.isEmpty
@@ -82,15 +109,6 @@ struct AnswerPrompt {
     }
 
     static let refineSuffix = "Return the complete revised answer only, same format and markers."
-
-    /// Rewrites a previous answer following an instruction ("shorter", "add a metric"…).
-    static func refineRequest(system: String, user: String, images: [LLMImage], previous: String, instruction: String) -> LLMRequest {
-        LLMRequest(system: system, messages: [
-            .user(user, images: images),
-            .assistant(previous),
-            .user("Revise the answer: \(instruction). \(refineSuffix)"),
-        ], maxTokens: 8_000, effort: .low)
-    }
 
     static let recapTask = """
     Instead of answering a question, give the candidate a quick recap of the interview so far:
@@ -121,6 +139,32 @@ struct AnswerPrompt {
     Check the proposed answer against the resume, the job description and the STORY LEDGER. Flag contradictions (dates, employers, titles, numbers, team sizes), \
     timeline or seniority implausibility, and claims an interviewer could easily disprove. Reply with exactly "OK" if there are none, otherwise up to three terse bullet points.
     """
+}
+
+/// How one answer is produced (see `AnswerPrompt.plan`).
+struct AnswerPlan {
+    var tier: AnswerTier
+    /// The model role for the full answer and its refinements.
+    var role: ModelRole
+    var system: String
+    var user: String
+    var images: [LLMImage]
+    /// The fast first line sent alongside the full answer (on the fast role), when the answer gets one.
+    var instant: LLMRequest?
+    var full: LLMRequest
+
+    /// Rewrites the answer following an instruction ("shorter", "add a metric"…), on the answer's own
+    /// model and budget.
+    func refine(previous: String, instruction: String) -> LLMRequest {
+        var r = full
+        r.usage = nil
+        r.messages = [
+            .user(user, images: images),
+            .assistant(previous),
+            .user("Revise the answer: \(instruction). \(AnswerPrompt.refineSuffix)"),
+        ]
+        return r
+    }
 }
 
 /// Facts the copilot invented in an answer, which later answers must stay consistent with.
