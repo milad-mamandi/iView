@@ -9,6 +9,12 @@ final class AppState {
         didSet {
             settings.save()
             if settings.hotkeys != oldValue.hotkeys { registerHotkeys() }
+            if settings.activeProfileID != oldValue.activeProfileID, isRunning {
+                // Switched mid-interview: answers use the new profile from the next question on.
+                Trace.log(TraceType.uiAction, ["action": "profileChanged", "profile": .id(settings.activeProfileID)])
+                copilot.profileDidChange(to: activeProfile)
+                refreshLocalFacts()
+            }
             if settings.language != oldValue.language, isRunning {
                 // Answers follow the new language immediately; transcription restarts in it too.
                 let updated = settings

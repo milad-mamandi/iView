@@ -96,6 +96,13 @@ final class Copilot {
         refreshRetriever(force: true)
     }
 
+    /// The active profile changed during a session: search its documents, and keep the claims
+    /// already made in this interview while swapping the old profile's prep facts for the new one's.
+    func profileDidChange(to profile: Profile?) {
+        ledger = LedgerBuilder.ledger(before: .distantFuture, answers: answers, profile: profile)
+        refreshRetriever(force: true)
+    }
+
     private func refreshRetriever(force: Bool = false) {
         let p = app.activeProfile
         let key = p.map { (id: $0.id, updated: $0.updatedAt) }
