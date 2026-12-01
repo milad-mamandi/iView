@@ -1,0 +1,150 @@
+import Testing
+import Foundation
+import AVFoundation
+@testable import iView
+
+/// A speech engine that starts, fails or emits events on cue.
+final class FakeSTTEngine: STTEngine {
+    let name: String
+    var onEvent: ((TranscriptEvent) -> Void)?
+    var onError: ((Error) -> Void)?
+    var startError: Error?
+    private(set) var running = false
+
+    init(name: String, startError: Error? = nil) { self.name = name; self.startError = startError }
+    func start() async throws {
+        if let startError { throw startError }
+        running = true
+    }
+    func append(_ buffer: AVAudioPCMBuffer) {}
+    func stop() async { running = false }
+}
+
+struct FakeEngineError: LocalizedError { var errorDescription: String? { "connection refused" } }
+
+/// Fake engines plus a record of what was made.
+@MainActor
+final class FakeEngines {
+    var made: [FakeSTTEngine] = []
+    var deepgramKey: String? = "key"
+    var deepgramFails = false
+
+    var engines: STTEngines {
+        STTEngines(deepgramKey: { [unowned self] in MainActor.assumeIsolated { deepgramKey } }, make: { [unowned self] kind, _ in
+            MainActor.assumeIsolated {
+                let e = kind == .onDevice ? FakeSTTEngine(name: "On-device")
+                                          : FakeSTTEngine(name: "Deepgram", startError: deepgramFails ? FakeEngineError() : nil)
+                made.append(e)
+                return e
+            }
+        })
+    }
+}
+
+@Suite struct SilenceWatchTests {
+    @Test func reportsAQuietChannelOnceAndItsReturn() {
+        let t0 = Date()
+        var w = SilenceWatch(reportAfter: 45)
+        w.start(at: t0)
+        #expect(w.observe(.me, level: 0.5, at: t0) == nil)
+        #expect(w.observe(.interviewer, level: 0, at: t0.addingTimeInterval(44)) == nil)
+        #expect(w.observe(.interviewer, level: 0, at: t0.addingTimeInterval(46)) == .silent(.interviewer, since: t0, neverHeard: true))
+        #expect(w.observe(.interviewer, level: 0, at: t0.addingTimeInterval(80)) == nil) // reported once
+        #expect(w.observe(.interviewer, level: 0.2, at: t0.addingTimeInterval(90)) == .resumed(.interviewer, seconds: 90))
+        // The mic was heard, so its silence isn't "never heard".
+        #expect(w.observe(.me, level: 0, at: t0.addingTimeInterval(50)) == .silent(.me, since: t0, neverHeard: false))
+    }
+}
+
+extension DataFolderTests {
+@MainActor
+@Suite struct TranscriberTests {
+    func transcriber(_ fakes: FakeEngines, stt: STTChoice = .auto) -> (LiveTranscriber, AppSettings, [String]) {
+        let t = LiveTranscriber(transcript: Transcript())
+        t.captureAudio = false
+        t.engines = fakes.engines
+        var s = AppSettings()
+        s.stt = stt
+        return (t, s, [])
+    }
+
+    func traced(_ tracer: Tracer, state: String) -> [TraceEvent] {
+        tracer.flush()
+        return TraceTimeline(sessionID: tracer.sessionID, events: Tracer.parse((try? Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl"))) ?? Data()),
+                             blob: { _ in nil }).events.filter { $0.type == TraceType.sttEngine && $0["state"]?.string == state }
+    }
+
+    @Test func deepgramThatCantStartFallsBackToOnDevice() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil }
+        let fakes = FakeEngines()
+        fakes.deepgramFails = true
+        let (t, s, _) = transcriber(fakes)
+        var notices: [String] = []
+        t.onNotice = { _, text in notices.append(text) }
+        try await t.start(settings: s)
+        #expect(t.engineName == "On-device" && fakes.made.filter(\.running).count == 2)
+        #expect(traced(tracer, state: "fallback").count == 1 && notices.contains { $0.contains("Deepgram unavailable") })
+        await t.stop()
+        #expect(fakes.made.allSatisfy { !$0.running })
+    }
+
+    @Test func aDroppedDeepgramConnectionSwitchesMidSession() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil }
+        let fakes = FakeEngines()
+        let (t, s, _) = transcriber(fakes)
+        try await t.start(settings: s)
+        #expect(t.engineName == "Deepgram")
+        // Transcription still flows from whichever engine is current.
+        fakes.made[0].onEvent?(.final("Hello there"))
+        fakes.made[0].onEvent?(.utteranceEnd)
+        try await waitUntil { t.transcript.utterances.count == 1 }
+
+        fakes.made[1].onError?(FakeEngineError())
+        try await waitUntil { t.engineName == "On-device" }
+        #expect(fakes.made.prefix(2).allSatisfy { !$0.running } && fakes.made.suffix(2).allSatisfy(\.running))
+        #expect(traced(tracer, state: "lost").count == 1 && traced(tracer, state: "fallback").count == 1)
+        await t.stop()
+    }
+
+    @Test func deepgramWithoutAKeyRefusesToStart() async {
+        let fakes = FakeEngines()
+        fakes.deepgramKey = nil
+        let (t, s, _) = transcriber(fakes, stt: .deepgram)
+        await #expect(throws: STTError.self) { try await t.start(settings: s) }
+        #expect(fakes.made.isEmpty && !t.running)
+        // Auto without a key just uses on-device.
+        let (auto, a, _) = transcriber(fakes, stt: .auto)
+        try? await auto.start(settings: a)
+        #expect(auto.engineName == "On-device")
+        await auto.stop()
+    }
+
+    /// A mock interview whose start really fails: nothing is left running or changed.
+    @Test func aMockThatFailsToStartLeavesNothingBehind() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        let mockQuestions = CallCounter()
+        app.llmOverride = FakeLLM(delay: .zero, responder: { role, req in
+            if req.messages.last?.text == MockInterviewer.openingRequest { mockQuestions.add() }
+            return FakeLLM.defaultResponse(role, req)
+        })
+        let fakes = FakeEngines()
+        fakes.deepgramKey = nil
+        app.transcriber.captureAudio = false
+        app.transcriber.engines = fakes.engines
+        app.settings.stt = .deepgram // selected, but no key: the start fails
+
+        app.mock.start(.init(speak: false))
+        try await waitUntil { app.session == nil }
+        #expect(!app.mock.active && !app.isRunning && app.notice?.kind == .error)
+        #expect(AppSettings.load().autoAnswer && app.effectiveSettings.autoAnswer)
+        try await Task.sleep(for: .seconds(1.8))
+        #expect(mockQuestions.value == 0)
+        #expect(app.sessions.sessions.isEmpty) // the empty session is gone
+    }
+}
+}

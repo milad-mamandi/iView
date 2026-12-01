@@ -54,6 +54,12 @@ final class LiveTranscriber {
 
     /// Off with `IVIEW_NO_AUDIO=1` (tests and scripted runs): sessions run on typed input only.
     @ObservationIgnored var audioEnabled = ProcessInfo.processInfo.environment["IVIEW_NO_AUDIO"] != "1"
+    /// Off in tests that drive fake engines: no microphone or system audio, engines still run.
+    @ObservationIgnored var captureAudio = true
+    @ObservationIgnored var engines = STTEngines.live
+    /// Whether the running engines are Deepgram (on-device is the fallback).
+    @ObservationIgnored private var onDeepgram = false
+    @ObservationIgnored private var silence = SilenceWatch(reportAfter: 45)
 
     init(transcript: Transcript) { self.transcript = transcript }
 
@@ -65,10 +71,24 @@ final class LiveTranscriber {
             Trace.log(TraceType.sttEngine, ["state": "started", "engine": "none", "mic": false, "systemAudio": false])
             return
         }
-        guard await MicCapture.requestPermission() else { throw AudioError.micDenied }
-
+        if captureAudio {
+            guard await MicCapture.requestPermission() else { throw AudioError.micDenied }
+        }
         try await startEngines(useDeepgram: wantsDeepgram)
+        if captureAudio { try startCapture() }
+        Trace.log(TraceType.sttEngine, ["state": "started", "engine": .string(engineName), "mic": .bool(micOK),
+                                        "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue)])
+        Log.info(.stt, "Transcription started with \(engineName)")
+        silence = SilenceWatch(reportAfter: max(15, settings.autoFlags.silentChannelSeconds)) // never under 15 s
+        silence.start(at: Date())
 
+        levelTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.publishLevels() }
+        }
+        running = true
+    }
+
+    private func startCapture() throws {
         let mic = MicCapture(echoCancellation: settings.echoCancellation)
         mic.onBuffer = { [weak self, slot = slots[.me]!, rec = recorderSlot] buffer in
             slot.engine?.append(buffer)
@@ -95,17 +115,6 @@ final class LiveTranscriber {
             Log.error(.audio, "System audio tap failed: \(error.localizedDescription)")
             onNotice?(.warning, error.localizedDescription)
         }
-        Trace.log(TraceType.sttEngine, ["state": "started", "engine": .string(engineName), "mic": .bool(micOK),
-                                        "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue)])
-        Log.info(.stt, "Transcription started with \(engineName)")
-        lastLoud = [.me: Date(), .interviewer: Date()]
-        silentSince = [:]
-        heardAny = []
-
-        levelTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.publishLevels() }
-        }
-        running = true
     }
 
     func stop() async {
@@ -116,11 +125,7 @@ final class LiveTranscriber {
         system?.stop()
         mic = nil
         system = nil
-        for slot in slots.values {
-            let engine = slot.engine
-            slot.engine = nil
-            await engine?.stop()
-        }
+        await stopEngines()
         running = false
         micOK = false
         systemAudioOK = false
@@ -133,15 +138,11 @@ final class LiveTranscriber {
             self.settings = settings
             return
         }
-        let keepDeepgram = engineName == "Deepgram"
+        let keepDeepgram = onDeepgram
         self.settings = settings
         switchingToLocal = true // blocks fallback handling while engines restart
         defer { switchingToLocal = false }
-        for slot in slots.values {
-            let old = slot.engine
-            slot.engine = nil
-            await old?.stop()
-        }
+        await stopEngines()
         do {
             try await startEngines(useDeepgram: keepDeepgram)
             Trace.log(TraceType.sttEngine, ["state": "languageChanged", "engine": .string(engineName), "language": .string(settings.language)])
@@ -155,21 +156,25 @@ final class LiveTranscriber {
     private var wantsDeepgram: Bool {
         switch settings.stt {
         case .onDevice: false
-        case .deepgram, .auto: Keychain.get(.deepgram) != nil
+        case .deepgram, .auto: engines.deepgramKey() != nil
         }
     }
 
-    private func startEngines(useDeepgram: Bool) async throws {
-        if settings.stt == .deepgram && Keychain.get(.deepgram) == nil {
-            throw STTError.deepgramKeyMissing
+    private func stopEngines() async {
+        for slot in slots.values {
+            let engine = slot.engine
+            slot.engine = nil
+            await engine?.stop()
         }
+    }
+
+    /// Starts one engine per speaker. With Auto, a Deepgram engine that can't start falls back to on-device.
+    private func startEngines(useDeepgram: Bool) async throws {
+        let key = engines.deepgramKey()
+        if settings.stt == .deepgram && key == nil { throw STTError.deepgramKeyMissing }
+        let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0) } ?? .onDevice : .onDevice
         for speaker in [Speaker.me, .interviewer] {
-            let engine: STTEngine
-            if useDeepgram, let key = Keychain.get(.deepgram) {
-                engine = DeepgramEngine(apiKey: key, language: settings.language)
-            } else {
-                engine = AppleSpeechEngine(language: settings.language)
-            }
+            let engine = engines.make(kind, settings.language)
             engine.onEvent = { [weak self] event in
                 Task { @MainActor in self?.transcript.apply(event, from: speaker) }
             }
@@ -180,24 +185,24 @@ final class LiveTranscriber {
                 try await engine.start()
             } catch {
                 await engine.stop()
-                if useDeepgram && settings.stt == .auto {
-                    // Stop engines already started for the other speaker before switching every stream.
-                    for slot in slots.values {
-                        let started = slot.engine
-                        slot.engine = nil
-                        await started?.stop()
-                    }
-                    Trace.log(TraceType.sttEngine, ["state": "fallback", "from": "Deepgram", "error": .string(error.localizedDescription)])
-                    Log.warning(.stt, "Deepgram unavailable, falling back to on-device: \(error.localizedDescription)")
-                    onNotice?(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
-                    try await startEngines(useDeepgram: false)
-                    return
-                }
-                throw error
+                guard kind != .onDevice, settings.stt == .auto else { throw error }
+                onNotice?(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
+                Log.warning(.stt, "Deepgram unavailable, falling back to on-device: \(error.localizedDescription)")
+                try await fallBackToOnDevice(after: error)
+                return
             }
             slots[speaker]!.engine = engine
             engineName = engine.name
         }
+        onDeepgram = kind != .onDevice
+    }
+
+    /// Replaces every engine with on-device ones (Deepgram failed to start, or dropped mid-session).
+    private func fallBackToOnDevice(after error: Error) async throws {
+        await stopEngines() // including any already started for the other speaker
+        try await startEngines(useDeepgram: false)
+        Trace.log(TraceType.sttEngine, ["state": "fallback", "from": "Deepgram", "engine": .string(engineName),
+                                        "error": .string(error.localizedDescription)])
     }
 
     /// Mid-session failure (network drop): fall back to on-device if allowed.
@@ -205,26 +210,20 @@ final class LiveTranscriber {
         guard running, !switchingToLocal else { return }
         Trace.log(TraceType.sttEngine, ["state": "lost", "engine": .string(engineName), "error": .string(error.localizedDescription)])
         Log.error(.stt, "\(engineName) failed mid-session: \(error.localizedDescription)")
-        if settings.stt == .auto, engineName == "Deepgram" {
-            switchingToLocal = true
-            onNotice?(.warning, "Lost Deepgram connection. Switched to on-device speech.")
-            Task {
-                for slot in slots.values {
-                    let old = slot.engine
-                    slot.engine = nil
-                    await old?.stop()
-                }
-                do {
-                    try await startEngines(useDeepgram: false)
-                    Trace.log(TraceType.sttEngine, ["state": "fallback", "from": "Deepgram", "engine": .string(engineName)])
-                } catch {
-                    Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
-                    onNotice?(.error, "Transcription stopped: \(error.localizedDescription)")
-                }
-                switchingToLocal = false
-            }
-        } else {
+        guard settings.stt == .auto, onDeepgram else {
             onNotice?(.error, "Transcription error: \(error.localizedDescription)")
+            return
+        }
+        switchingToLocal = true
+        onNotice?(.warning, "Lost Deepgram connection. Switched to on-device speech.")
+        Task {
+            defer { switchingToLocal = false }
+            do {
+                try await fallBackToOnDevice(after: error)
+            } catch {
+                Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
+                onNotice?(.error, "Transcription stopped: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -245,35 +244,22 @@ final class LiveTranscriber {
         for speaker in [Speaker.me, .interviewer] {
             let target = min(1, (snapshot[speaker] ?? 0) * 6)
             levels[speaker] = max(target, (levels[speaker] ?? 0) * 0.6)
-            trackSilence(speaker, loud: target > Self.silenceThreshold, now: now)
+            noteSilence(silence.observe(speaker, level: target, at: now))
         }
     }
 
-    // MARK: Silence watch (a dead audio channel is the most common cause of a missed question)
+    // MARK: Silence watch
 
-    static let silenceThreshold: Float = 0.01
-    /// Silence long enough to trace (Settings → Answers → Automatic flags; never under 15 s).
-    private var silenceReportAfter: TimeInterval { max(15, settings.autoFlags.silentChannelSeconds) }
-    @ObservationIgnored private var lastLoud: [Speaker: Date] = [:]
-    @ObservationIgnored private var silentSince: [Speaker: Date] = [:]
-    /// Channels that have carried sound at least once this session.
-    @ObservationIgnored private var heardAny: Set<Speaker> = []
-
-    private func trackSilence(_ speaker: Speaker, loud: Bool, now: Date) {
-        if loud {
-            if let since = silentSince.removeValue(forKey: speaker) {
-                Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "resumed",
-                                                  "seconds": .n(Int(now.timeIntervalSince(since)))])
-            }
-            lastLoud[speaker] = now
-            heardAny.insert(speaker)
-        } else if silentSince[speaker] == nil, let last = lastLoud[speaker],
-                  now.timeIntervalSince(last) >= silenceReportAfter {
-            silentSince[speaker] = last
+    private func noteSilence(_ change: SilenceWatch.Change?) {
+        switch change {
+        case .silent(let speaker, let since, let neverHeard)?:
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "silent",
-                                              "since": .string(Tracer.timestamp.string(from: last)),
-                                              "neverHeard": .bool(!heardAny.contains(speaker))])
-            Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(silenceReportAfter)) s")
+                                              "since": .string(Tracer.timestamp.string(from: since)), "neverHeard": .bool(neverHeard)])
+            Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(silence.reportAfter)) s")
+        case .resumed(let speaker, let seconds)?:
+            Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "resumed", "seconds": .n(seconds)])
+        case nil:
+            break
         }
     }
 
