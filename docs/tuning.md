@@ -1,0 +1,142 @@
+# Tuning tools
+
+This page is the developer reference for the tools that improve the copilot from recorded sessions. For the workflow, see [improving.md](improving.md). The code is in `Sources/iView/Tuning/`, `History/CopilotQA.swift` and `Copilot/AnswerPrompt.swift`.
+
+## Prompt registry and versions
+
+`PromptRegistry.entries` names every prompt piece:
+
+| Name | Defined in |
+|---|---|
+| `copilot.preamble`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
+| `copilot.instant` | `Copilot/Copilot.swift` (`instantInstruction`) |
+| `copilot.markers` | `Copilot/PromptLibrary.swift` (`markerRules`) |
+| `detector.system` | `Copilot/QuestionDetector.swift` (`systemPrompt`) |
+| `report.system` | `History/ReportGenerator.swift` (`systemIntro`) |
+| `qa.system` | `History/CopilotQA.swift` (`system`) |
+| `judge.system` | `Tuning/AnswerJudge.swift` (`system`) |
+| `creativity.strict` / `.balanced` / `.bold` | `App/Settings.swift` (`Creativity.guidance`) + `PromptLibrary.creativityRules` |
+| `mode.<mode>` (15) | `Copilot/InterviewMode.swift` (`playbook`, rendered with default answer settings) |
+
+- `PromptRegistry.fingerprints()` maps each name to a hash.
+- `PromptRegistry.version` is an 8-character hash over all of them. It changes whenever any prompt changes.
+- Each session records both (`session.start`) and stores `promptVersion` in the `SessionRecord`.
+- `PromptRegistry.sourceFile(name)` says where to edit a prompt.
+
+When you add a prompt that affects live answers, register it here. That way its changes show up in Insights and replays.
+
+## Copilot QA
+
+`CopilotQA.generate(model:llm:)` is one call to the main model, with `purpose: qa`.
+
+**Input** is `CopilotQA.digest`: a chronological text view of the session. It includes:
+
+- interviewer turns with their auto-detect decisions;
+- each answer with its trigger, mode, timings, tokens, first line and script (truncated);
+- what you said next;
+- flags, ratings with "needed instead", and system events;
+- the targets a fix may name (prompt names, settings, heuristics, code).
+
+**Output** is a `CopilotQAReport`: a summary, scores (detection, latency, answerQuality, transcription), and findings `{category, severity, title, evidence, likelyCause, fixTarget, fixChange}`. It is stored in `SessionRecord.qa`.
+
+`CopilotQA.markdown` renders the findings plus the digest, for "Copy for Claude Code" and the MCP tool `get_copilot_qa`.
+
+## Insights
+
+`Insights.compute(sessions:timeline:)` groups finished sessions by `gitCommit · promptVersion`, newest first. It makes no model calls. Each `InsightsGroup` has:
+
+- session and answer counts;
+- flags by category and by signal;
+- answer-now, refine and failure counts;
+- ratings;
+- detection, instant and full time-to-first-token samples, overall and per model;
+- token totals.
+
+`per10(n)` normalizes per 10 answers, and `Insights.percentile` gives p50/p90. `Insights.markdown` is the text form, used by MCP `get_insights` and "Copy as Markdown".
+
+## Replay
+
+`Replayer` re-runs recorded moments with the **current** code, prompts and models.
+
+**Detection**
+
+- `Replayer.detectionCases(timeline, record:)` makes one case per non-manual interviewer turn. Each case holds the transcript as it was when the turn ended (3,500 characters), the last answered question, and the original decision. Its label (`expected`) comes from flags:
+  - a `missedQuestion` flag, matched by utterance or by being the nearest interviewer turn within 45 s before the flag, means *should answer*;
+  - a `supersededQuickly` flag means *should not answer*.
+- `decide(_:)` runs the live gate and the detector exactly as `Copilot.onInterviewerTurn` does.
+- `verdict(original:new:expected:)` returns:
+  - `fixed` / `regressed`: the decision changed and now agrees, or no longer agrees, with the label;
+  - `stillRight` / `stillWrong`: labeled, and the decision didn't change;
+  - `changed` / `same`: unlabeled.
+
+**Answers**
+
+- `Replayer.answerCases(timeline, record:flaggedOnly:)` rebuilds each `.answer`'s prompts with `AnswerPrompt` from:
+  - the profile snapshot;
+  - the recorded settings, optionally adjusted (for example with `--model`);
+  - the ledger as of that moment (`LedgerBuilder`);
+  - the conversation up to the moment.
+
+  With `flaggedOnly`, only answers that have a flag or a 👎 rating are included.
+- `replayAnswers` generates a new answer, then `AnswerJudge.compare` judges old against new. The order is randomized and the swap undone afterwards. The judge uses "what I needed instead" when it was given.
+
+`Replayer.Report` renders `markdown` and `json`, and `write(to:)` saves them to `evals/runs/<yyyyMMdd-HHmmss>-replay/`.
+
+## Evals
+
+An `EvalCase` stores **context, not prompts**, so every run tests the current prompt code. Cases are saved as `evals/cases/<id>.json`.
+
+| Kind | Stored | Pass when |
+|---|---|---|
+| `detection` | Transcript, interviewer turn, last question, `shouldAnswer`, optional `expectedMode` and `expectedQuestion` | The decision matches `shouldAnswer` (and the mode and question match when set; question word overlap ≥ 0.4) |
+| `answer` | Question, mode, follow-up flag, interviewer words, conversation, profile, settings, ledger, `wanted`, `mustInclude`, `mustAvoid`, `baseline` | `AnswerJudge.grade` passes (score ≥ 7 and meets `wanted`), every `mustInclude` phrase is present, and no `mustAvoid` phrase is |
+
+Cases are created three ways:
+
+- the Debrief's "Save as test case" (detection: should or shouldn't answer; answer: needs a 👎 with "needed instead");
+- `EvalStore.promoteLabels(sessions:)` / `--from-flags`, which turns every labeled moment into a case once;
+- editing the JSON by hand. Adding `mustInclude` / `mustAvoid` is useful.
+
+`EvalRunner.runCLI` runs the cases and compares against the previous `*-eval` run, printing the case IDs that now pass or now fail. It writes `evals/runs/<stamp>-eval/` and exits with code 3 if any case fails.
+
+## CLI reference
+
+These run from the app binary; the scripts build the app first unless `SKIP_BUILD=1` is set.
+
+```
+iView --replay <session-id|prefix|last|all> [--stage detect|answer|all] [--flagged] [--limit N]
+               [--model role=provider:model]... [--out DIR] [--yes]
+iView --eval [--kind detection|answer] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes]
+```
+
+| Option | Meaning |
+|---|---|
+| `--stage` | `detect` (default, cheap), `answer` (2 calls per answer), `all` |
+| `--flagged` | Only labeled moments |
+| `--limit N` | At most N answers |
+| `--model` | Override a role, e.g. `main=anthropic:claude-opus-5-5`, `fast=openai:gpt-5-mini` |
+| `--from-flags` | (eval) Promote labels to cases first |
+| `--yes` | Allow more than 10 answer replays or answer cases |
+| `--out` | Report folder instead of `evals/runs/…` |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | OK |
+| 1 | Error |
+| 2 | Confirmation needed (`--yes`) |
+| 3 | Some eval cases fail |
+| 64 | Bad usage |
+
+| Environment | Effect |
+|---|---|
+| `IVIEW_DATA_DIR` | Data folder |
+| `IVIEW_FAKE_LLM=1` | Scripted model, no API calls |
+
+## Fake runs
+
+```bash
+D=$(mktemp -d)
+IVIEW_DATA_DIR=$D IVIEW_FAKE_LLM=1 SKIP_BUILD=1 scripts/replay.sh last --stage all
+```
+
+Fake runs check plumbing only. The fake judge always says "tie", so judge quality needs a real model.

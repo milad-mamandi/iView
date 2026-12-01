@@ -1,0 +1,159 @@
+# Copilot engine
+
+The copilot turns what the interviewer just said into a script you can say. The code is in `Sources/iView/Copilot/`, and `Copilot.swift` is the orchestrator.
+
+## Question detection
+
+The trigger is `Transcript.onTurnEnd` for an interviewer utterance, which happens when the speech engine reports a pause. It goes to `Copilot.onInterviewerTurn`.
+
+1. **Free gate, no model call** (`QuestionDetector.heuristicScore` and `isTrivial`). The turn is skipped when:
+   - auto-answer is off; or
+   - the turn is trivial ("okay", "great", "mm-hmm", or a single word); or
+   - its heuristic score is under 0.3 **and** it has fewer than 8 words.
+
+   The score adds:
+   - 0.6 for a "?";
+   - 0.5 for a question starter at the beginning of any sentence (what, how, tell me, walk me, design, implement…, after stripping fillers like "so" or "okay");
+   - 0.3 for strong phrases ("tell me about", "walk me through", "a time when"…);
+   - 0.15 for 12 or more words.
+
+   The total is capped at 1. Skips are traced as `detect.skip` with the reason and score.
+2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the last 3,500 characters of transcript and the previous answered question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It merges fragments split across turns, fixes obvious transcription errors, and picks one of the 15 modes. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
+3. **Duplicate check.** For automatic triggers, a question too similar to the last one is skipped: Jaccard similarity of 0.7 or more on content tokens (`Copilot.similar`).
+4. If the classifier fails and the turn looks like a question (heuristic score of 0.6 or more, or a manual trigger), iView still answers the last interviewer line in General mode.
+
+A new interviewer turn cancels a detection still in progress. **Answer now** (⇧⌘A) forces detection: the classifier is told the candidate pressed answer-now and must extract the most recent question. A typed question skips the gate but is still classified for its mode, unless the mode is locked.
+
+## Interview modes
+
+`InterviewMode` has 15 cases. Each has a one-line `definition` (for the classifier) and a `playbook` (for the answer). Playbooks are registered as `mode.<name>`.
+
+| Mode | Playbook in brief |
+|---|---|
+| `smallTalk` | One or two warm sentences; fast model; no instant line |
+| `screening` | A 45–60 s present→past→future pitch; logistics straight from the profile; positive about leaving |
+| `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it |
+| `behavioral` | STAR (configurable): pick a Story Bank or ledger story first, quantified result, one-line lesson |
+| `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger |
+| `technical` | Crisp answer → how it works → my example → trade-offs |
+| `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track** |
+| `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives, Bottlenecks & trade-offs, Wrap-up |
+| `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance |
+| `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math |
+| `assessment` | Correct answer first in bold, one or two lines of justification; no instant line |
+| `salary` | Enthusiasm → defer → anchor at the top of your stated range as total compensation |
+| `culture` | Company values plus one specific example |
+| `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation |
+| `general` | Direct and concise |
+
+The **mode lock** (overlay action bar) overrides the classifier. Screen analysis defaults to `coding`.
+
+## Building the prompts
+
+`AnswerPrompt` builds both prompts from an explicit context. The live copilot and the [replayer](tuning.md) use the same code, so a replay reproduces exactly what the model saw.
+
+**System prompt** (`AnswerPrompt.system()`). It is stable across a session, so Anthropic caches it. It contains:
+
+1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI.
+2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
+3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
+
+**User prompt** (`AnswerPrompt.user(...)`) contains:
+
+1. **Story Ledger:** the last 80 facts already claimed.
+2. **Retrieved excerpts:** the top 6 BM25 chunks (see below) for the question plus the interviewer's last words.
+3. **Conversation so far:** the last 5,000 characters, including "(still speaking)" interim text.
+4. **Mode playbook**, a screenshots note when images are attached, and the **question**, with a follow-up hint when relevant.
+
+## Two-stage answers
+
+`Copilot.startAnswer` runs two streams in parallel for `kind == .answer` (not small talk or assessments, and only when "Instant line first" is on):
+
+| Stream | Model | Request |
+|---|---|---|
+| Instant line | Fast | The same prompts plus `copilot.instant`: one sentence to say now plus three short bullets. 300 tokens, minimal latency. |
+| Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, system design, SQL, product and screenshots |
+
+Starting a new answer cancels any answer still streaming; the cancelled one is kept if it has text. Answers are kept in a history you step through with ⇧⌘← / ⇧⌘→.
+
+**Other kinds** use the same machinery with a task instead of a question:
+
+- `recap`: covered topics, claims made, signals, what to bring up next;
+- `followUps`: four likely next questions with two-line answers;
+- `askThem`: reverse questions;
+- `screen`: screen analysis.
+
+**Refinement** ("shorter", "add metrics", or typed text) resends the original prompt, the previous answer, and "Revise the answer: …". It uses 8,000 tokens at low effort.
+
+## Fact markers and creativity
+
+Scripts mark facts so you know what is real:
+
+- `⟪…⟫` (blue): taken from your resume, documents or Story Bank.
+- `⟦…⟧` (orange): invented. `MarkedText` parses the markers, which are never spoken.
+
+The creativity setting controls invention:
+
+- **Strict:** never invent; use transferable experience instead.
+- **Balanced:** invent modest, specific examples only where the documents don't cover the question.
+- **Bold:** invent freely, but stay believable.
+
+Invented details must fit your real employers, dates, seniority and stack, and the ledger.
+
+## Story Ledger
+
+The ledger is the list of claims you've made, kept so later answers stay consistent. It starts from the profile's prep ledger. After each answer (and screen analysis), `LedgerBuilder.facts` extracts the sentence around every `⟦invented⟧` segment and adds it with its topic. The ledger goes into every user prompt and into the coaching report, and it is saved with the session. `LedgerBuilder.ledger(before:)` rebuilds it as of any moment, for replay.
+
+## Retrieval
+
+`Retriever` indexes:
+
+- the resume, JD, company notes and extra documents, split into chunks of about 700 characters at paragraph boundaries;
+- the stories;
+- the prep question bank and gap analysis.
+
+It uses BM25 (k1 = 1.4, b = 0.75) over lowercase tokens longer than 2 characters, minus stop words. The index is rebuilt when the active profile changes.
+
+## Verification (optional)
+
+With **Double-check answers** on, each finished answer is checked by the fast model against the resume, the JD and the ledger (`copilot.verify`). Coding, assessment, SQL, small-talk and reverse-question answers are skipped. The reply is either "OK" (shown as ✓) or up to three bullets naming contradictions.
+
+## Teleprompter
+
+`ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window. Covered points dim and the next one is highlighted. Coverage carries over while the script is still streaming.
+
+When you move off an answer, its coverage is traced (`teleprompter`). Low coverage while you talked at length raises the `scriptUnused` signal.
+
+`ScriptParser.stages` splits system-design answers at `## ` headers into stages.
+
+## Screen analysis
+
+`AppState.analyzeScreen(task)` works like this:
+
+1. It captures the chosen display with ScreenCaptureKit, excluding iView's own windows.
+2. It adds any screenshots queued with ⇧⌘D (up to 10).
+3. It starts a `.screen` answer on the vision model, with the task's instruction (`ScreenTask`: analyze, solve, explain, debug, optimize, hint) as the task.
+
+## Post-interview report
+
+`ReportGenerator` (main model, `report.system`) reads the transcript, judging what *you* said rather than the suggestions, together with the ledger and the profile. It returns:
+
+- a summary and a score;
+- strengths and improvements;
+- interviewer signals;
+- per-question feedback with a stronger answer;
+- next steps;
+- a thank-you email.
+
+"Ask about past sessions" answers questions over up to 30 saved sessions.
+
+## Mock interviews
+
+`MockInterviewer` takes a stage and a question count. For each question it:
+
+1. generates a question with the main model, from the profile and the conversation so far. It follows up when your last answer was vague or missing a result, and otherwise moves to a new topic;
+2. speaks it with `AVSpeechSynthesizer`;
+3. waits until you've finished your turn and stayed quiet for about 3 seconds;
+4. moves on. Repeat and Next question are on the overlay's mock bar.
+
+Auto-answer is turned off during a mock and restored afterwards; "show hints" runs the copilot on each question anyway.

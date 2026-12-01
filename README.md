@@ -11,6 +11,10 @@ Local only:
 - Keys live in the Keychain.
 - Screenshots are never written to disk. Audio is saved only if you turn on Record interview audio.
 
+## Documentation
+
+Full documentation is in [docs/](docs/README.md): getting started, a user guide, architecture, the copilot engine, audio, the LLM layer, tracing, tuning tools, MCP and development. Coding agents: see [AGENTS.md](AGENTS.md).
+
 ## Quick start
 
 Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't needed.
@@ -135,9 +139,9 @@ ChatGPT connectors need a public HTTPS server, so they can't reach this local se
 swift build
 ./scripts/test.sh        # unit tests (see note below)
 ./scripts/bundle.sh      # release .app in build/
-IVIEW_DEBUG_VISIBLE=1 open build/iView.app   # make windows capturable for screenshots
+IVIEW_DEBUG_VISIBLE=1 build/iView.app/Contents/MacOS/iView   # make windows capturable for screenshots
 IVIEW_DATA_DIR=/tmp/iview-test build/iView.app/Contents/MacOS/iView --mcp   # MCP server on a scratch data folder
-IVIEW_DATA_DIR=/tmp/iview-test IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 open build/iView.app   # key-free run: scripted model, typed questions only
+IVIEW_DATA_DIR=/tmp/iview-test IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 build/iView.app/Contents/MacOS/iView   # key-free run: scripted model, typed questions only
 ./scripts/replay.sh last                  # re-run detection on the last session with the current prompts
 ./scripts/eval.sh --from-flags            # regression suite built from your flags and ratings
 ```

@@ -1,0 +1,74 @@
+# Audio and speech
+
+The code is in `Sources/iView/Audio/` and `Sources/iView/STT/`.
+
+## Two streams, two speakers
+
+iView never has to separate speakers, because each side has its own audio source:
+
+| Speaker | Source | Implementation |
+|---|---|---|
+| You (`.me`) | Default microphone | `MicCapture`: `AVAudioEngine` input tap. With **Echo cancellation** on, Apple voice processing is enabled with other-audio ducking turned off, so the call volume doesn't drop. |
+| Interviewer (`.interviewer`) | Everything your Mac plays, except iView itself | `SystemAudioTap`: a private Core Audio process tap (`CATapDescription(stereoGlobalTapButExcludeProcesses:)`) wrapped in a private aggregate device. It works with any call app (Zoom, Meet, Teams, Webex, Slack, browser calls…). |
+
+iView's own process is excluded from the tap, so the mock interviewer's voice isn't transcribed twice.
+
+The first start triggers macOS's **System audio recording** permission. If the tap fails (permission denied, or no output device), the session continues with the mic only and shows a warning. The failure is traced as `stt.engine state=systemAudioFailed`.
+
+`AudioResampler` converts any input format to the format an engine needs, usually 16 kHz mono Int16.
+
+## Speech-to-text engines
+
+`STTEngine` is the protocol. Each engine instance handles one stream and emits `TranscriptEvent`s:
+
+- `interim(text)`: words still being recognized;
+- `final(text)`: stable text;
+- `utteranceEnd`: the speaker paused long enough to end a turn.
+
+| Engine | When | Details |
+|---|---|---|
+| `DeepgramEngine` | Speech = Auto (with a Deepgram key) or Deepgram only | WebSocket `wss://api.deepgram.com/v1/listen`. Model `nova-3` for en, es, fr, de, it, pt, nl, ja, ru and hi, otherwise `nova-2`. linear16 at 16 kHz with interim results, smart formatting, punctuation, VAD events, `endpointing=400` and `utterance_end_ms=1200`. Interim results arrive in about 300 ms. |
+| `AppleSpeechEngine` | Speech = On-device, or Auto without a key, or as a fallback | `SpeechAnalyzer` + `SpeechTranscriber` (macOS 26), on device, with volatile results. The language is matched with `supportedLocale(equivalentTo:)`. The end of a turn is inferred from 1.1 s without new text. |
+
+## Fallback
+
+`LiveTranscriber` runs both engines and handles failure:
+
+- **At start:** with Speech = Auto, if Deepgram can't connect, it shows a notice and switches both streams to on-device (`stt.engine state=fallback`).
+- **Mid-session:** if the Deepgram connection drops with Speech = Auto, it stops both Deepgram engines and restarts on-device (`state=lost`, then `state=fallback`). With Deepgram only, it shows an error and transcription stops (`state=error`).
+- **Deepgram selected without a key:** `STTError.deepgramKeyMissing` is raised at start.
+
+## The transcript
+
+`Transcript` (`@MainActor`) turns events into `Utterance`s `{id, speaker, text, start, end}`:
+
+- `final` text is appended to the speaker's open utterance, or opens a new one.
+- `utteranceEnd` closes it (adding any pending interim text) and fires `onTurnEnd`.
+- `onText(speaker, text, isInterim)` fires on every piece of text.
+
+`AppState` wires these up:
+
+- Interviewer turn ends go to `Copilot.onInterviewerTurn` and schedule an autosave.
+- Your final text feeds the teleprompter and the mock interviewer's turn-taking.
+
+`Transcript.format(_:interim:maxChars:)` renders the last N characters as `INTERVIEWER: …` / `CANDIDATE: …` lines for prompts. It is static, so replay can format a past moment the same way.
+
+Typed questions and mock-interviewer questions are added with `addManual`; they are traced with `manual: true`.
+
+## Level meters and silence watch
+
+Every buffer's RMS level feeds the meters in the overlay's transcript strip, which update about every 120 ms.
+
+The same loop watches for dead channels. If a channel stays below the silence threshold for 60 s, iView traces `audio.silent state=silent` and logs a warning. When sound returns it traces `state=resumed` with the duration. After the session, `SignalDetector` flags `silentChannel` when a channel was silent for 2 minutes or more while the other side took at least 3 turns. That is usually a broken tap or the wrong output device.
+
+## Recording (optional)
+
+With Settings → Overlay & Privacy → **Record interview audio** on, `SessionAudioRecorder` saves `traces/<session>/me.m4a` and `interviewer.m4a`: AAC, 16 kHz mono, 32 kbps, about 0.25 MB per minute per side.
+
+- Buffers are resampled on the audio thread and written on a serial queue.
+- Each file's first-buffer time is traced as `audio.start`, so the Debrief can play from any moment.
+- Recording failures are logged and don't stop the session.
+
+## Running without audio
+
+`IVIEW_NO_AUDIO=1` (or `LiveTranscriber.audioEnabled = false` in tests) skips permissions and capture entirely. The session runs on typed questions only. This is used for key-free demos and end-to-end tests.
