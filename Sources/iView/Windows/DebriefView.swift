@@ -255,7 +255,17 @@ private struct DebriefInspector: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         if editable {
-            flagMenu(answer: nil, utterance: u.id, at: u.end)
+            HStack {
+                flagMenu(answer: nil, utterance: u.id, at: u.end)
+                if u.speaker == .interviewer {
+                    Menu("Save as test case") {
+                        Button("The copilot should answer this") { saveDetectionCase(u, shouldAnswer: true) }
+                        Button("The copilot should not answer this") { saveDetectionCase(u, shouldAnswer: false) }
+                    }
+                    .fixedSize()
+                    .help("Adds this moment to the regression suite (scripts/eval.sh)")
+                }
+            }
         }
     }
 
@@ -297,7 +307,19 @@ private struct DebriefInspector: View {
             Text("Refined: \(a.refinements.joined(separator: " → "))").font(.caption).foregroundStyle(.secondary)
         }
         if let e = a.error { Text("Error: \(e)").font(.caption).foregroundStyle(.red).textSelection(.enabled) }
-        if editable { rating(a) ; flagMenu(answer: a.id, utterance: nil, at: a.createdAt) }
+        if editable {
+            rating(a)
+            HStack {
+                flagMenu(answer: a.id, utterance: nil, at: a.createdAt)
+                if a.kind == .answer {
+                    let wanted = model.session.rating(for: a.id)?.wanted ?? ""
+                    Button("Save as test case") { saveAnswerCase(a, wanted: wanted) }
+                        .disabled(wanted.isEmpty)
+                        .help(wanted.isEmpty ? "Rate it 👎 and say what you needed instead first; that's what future versions are judged against"
+                                             : "Adds this answer to the regression suite (scripts/eval.sh)")
+                }
+            }
+        }
     }
 
     private func trigger(_ a: CopilotAnswer) -> String? {
@@ -351,6 +373,24 @@ private struct DebriefInspector: View {
                 Button("Save") { rate(a.id, good: false) }.disabled(wanted == (current?.wanted ?? ""))
             }
         }
+    }
+
+    private func saveDetectionCase(_ u: Utterance, shouldAnswer: Bool) {
+        guard let c = Replayer.detectionCases(model.timeline, record: model.session).first(where: { $0.utterance.id == u.id }) else {
+            state.show(.warning, "This turn has no trace data, so it can't become a test case.")
+            return
+        }
+        EvalStore.save(.detection(c, shouldAnswer: shouldAnswer, record: model.session))
+        state.show(.info, "Saved as a detection test case. Run scripts/eval.sh to check it.")
+    }
+
+    private func saveAnswerCase(_ a: CopilotAnswer, wanted: String) {
+        guard let c = Replayer.answerCases(model.timeline, record: model.session, flaggedOnly: false).first(where: { $0.answer.id == a.id }) else {
+            state.show(.warning, "This answer can't be rebuilt from the trace, so it can't become a test case.")
+            return
+        }
+        EvalStore.save(.answer(c, wanted: wanted, record: model.session))
+        state.show(.info, "Saved as an answer test case. Run scripts/eval.sh to check it.")
     }
 
     private func rate(_ id: UUID, good: Bool) {
