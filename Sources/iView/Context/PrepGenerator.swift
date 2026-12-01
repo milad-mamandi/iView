@@ -1,0 +1,75 @@
+import Foundation
+
+/// Builds a prep pack (pitch, gap analysis, stories, question bank…) from the resume and JD.
+struct PrepGenerator {
+    var llm: LLMService
+    var answer: AnswerSettings
+    var language: String
+
+    struct Output: Decodable {
+        var pitch: String?
+        var gapAnalysis: [GapItem]?
+        var stories: [Story]?
+        var questions: [PrepQA]?
+        var questionsToAsk: [String]?
+        var salaryTalkingPoints: [String]?
+        var ledger: [LedgerFact]?
+    }
+
+    func system(for profile: Profile) -> String {
+        """
+        You are an elite interview coach and career strategist. You prepare one candidate for one specific interview, turning their resume and the job description into ready-to-speak material. Everything you write is said by the candidate, in the first person, and must sound like a real person talking, not a cover letter.
+
+        \(profile.brief())
+        \(PromptLibrary.storiesBlock(profile.stories))
+        \(PromptLibrary.docsBlock(profile.extraDocs))
+
+        \(PromptLibrary.creativityRules(answer.creativity))
+
+        \(PromptLibrary.markerRules)
+        \(PromptLibrary.languageRule(language))
+        """
+    }
+
+    func userPrompt(for profile: Profile) -> String {
+        """
+        Build the prep pack for the \(profile.stage.label) stage\(profile.company.isEmpty ? "" : " at \(profile.company)"). Return ONLY one JSON object, no prose, with exactly these keys:
+
+        {
+          "pitch": "A 60–90 second first-person 'tell me about yourself' script tailored to this JD: present → past highlights that match the JD → why this role/company. Use ⟪ ⟫ / ⟦ ⟧ markers.",
+          "gapAnalysis": [ { "requirement": "a key JD requirement", "evidence": "what in the resume proves it, or 'none'", "status": "strong | partial | gap", "bridge": "how the candidate should talk about it, including a concrete example (invented if needed, marked ⟦ ⟧)" } ],
+          "stories": [ { "title": "short name", "situation": "...", "task": "...", "action": "what I specifically did, with technical detail", "result": "quantified outcome", "tags": ["leadership","conflict","failure","ownership","impact","ambiguity","technical depth", "..."], "invented": false } ],
+          "questions": [ { "stage": "screening | hiring manager | behavioral | technical | system design | coding | culture", "question": "a likely question for this role", "answer": "the first-person answer to say, matching the style rules" } ],
+          "questionsToAsk": ["sharp, specific questions the candidate should ask the interviewer"],
+          "salaryTalkingPoints": ["how to handle compensation questions given the candidate's expectation; deflect-then-anchor phrasing"],
+          "ledger": [ { "topic": "e.g. 'Acme payments team size'", "detail": "the specific claim", "invented": true } ]
+        }
+
+        Requirements:
+        - gapAnalysis: the 6–10 most important JD requirements.
+        - stories: 8–12 STAR stories covering leadership, conflict, failure, ambiguity, ownership, impact, collaboration and technical depth. Base them on the resume; where the resume lacks a story the JD will probe, invent a plausible one and set "invented": true.
+        - questions: 20–28 likely questions spread across stages, weighted toward the \(profile.stage.label) stage, each with a ready answer. \(PromptLibrary.styleRules(answer))
+        - ledger: every specific invented detail you used (names, numbers, team sizes, tools, outcomes), plus the most important real facts, so later answers stay consistent.
+        """
+    }
+
+    /// Streams the generation; `progress` receives the number of characters received so far.
+    func generate(for profile: Profile, progress: @escaping @MainActor (Int) -> Void) async throws -> (PrepPack, [Story]) {
+        let request = LLMRequest(system: system(for: profile), messages: [.user(userPrompt(for: profile))],
+                                 maxTokens: 32_000, effort: .medium)
+        var text = ""
+        for try await chunk in llm.stream(.main, request) {
+            text += chunk
+            let n = text.count
+            await progress(n)
+        }
+        guard let json = JSONExtract.firstObject(in: text), let data = json.data(using: .utf8) else {
+            throw LLMError.badResponse(text)
+        }
+        let out = try JSONDecoder().decode(Output.self, from: data)
+        let pack = PrepPack(pitch: out.pitch ?? "", gapAnalysis: out.gapAnalysis ?? [], questions: out.questions ?? [],
+                            questionsToAsk: out.questionsToAsk ?? [], salaryTalkingPoints: out.salaryTalkingPoints ?? [],
+                            ledger: out.ledger ?? [])
+        return (pack, out.stories ?? [])
+    }
+}

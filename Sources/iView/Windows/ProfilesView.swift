@@ -1,0 +1,409 @@
+import SwiftUI
+
+struct ProfilesRootView: View {
+    @Environment(AppState.self) private var state
+    @Local private var selection: UUID?
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                ForEach(state.profiles.profiles) { p in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(p.name).font(.headline)
+                            if p.id == state.settings.activeProfileID {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Active profile")
+                            }
+                        }
+                        Text([p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .tag(p.id)
+                    .contextMenu {
+                        Button("Use for interviews") { state.settings.activeProfileID = p.id }
+                        Button("Duplicate") { selection = state.profiles.duplicate(p.id)?.id }
+                        Divider()
+                        Button("Delete", role: .destructive) { delete(p.id) }
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+            .toolbar {
+                ToolbarItem {
+                    Button { newProfile() } label: { Label("New profile", systemImage: "plus") }
+                }
+            }
+            .overlay {
+                if state.profiles.profiles.isEmpty {
+                    ContentUnavailableView {
+                        Label("No profiles yet", systemImage: "person.text.rectangle")
+                    } description: {
+                        Text("Create one per role you're interviewing for.")
+                    } actions: {
+                        Button("New profile") { newProfile() }
+                    }
+                }
+            }
+        } detail: {
+            if let id = selection, state.profiles.profile(id) != nil {
+                ProfileEditor(id: id).id(id)
+            } else {
+                ContentUnavailableView("Select a profile", systemImage: "sidebar.left")
+            }
+        }
+        .onAppear { selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id }
+    }
+
+    private func newProfile() {
+        let p = state.profiles.add()
+        selection = p.id
+        if state.settings.activeProfileID == nil { state.settings.activeProfileID = p.id }
+    }
+
+    private func delete(_ id: UUID) {
+        state.profiles.delete(id)
+        if state.settings.activeProfileID == id { state.settings.activeProfileID = state.profiles.profiles.first?.id }
+        if selection == id { selection = state.profiles.profiles.first?.id }
+    }
+}
+
+struct ProfileEditor: View {
+    @Environment(AppState.self) private var state
+    let id: UUID
+
+    var body: some View {
+        let profile = binding
+        VStack(spacing: 0) {
+            HStack {
+                TextField("Profile name", text: profile.name).font(.title2.weight(.semibold)).textFieldStyle(.plain)
+                Spacer()
+                if state.settings.activeProfileID == id {
+                    Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Button("Use for interviews") { state.settings.activeProfileID = id }
+                }
+            }
+            .padding()
+            TabView {
+                BasicsTab(profile: profile).tabItem { Text("Basics") }
+                ResumeTab(profile: profile).tabItem { Text("Resume") }
+                JobTab(profile: profile).tabItem { Text("Job & Company") }
+                StoriesTab(profile: profile).tabItem { Text("Story Bank (\(profile.wrappedValue.stories.count))") }
+                DocsTab(profile: profile).tabItem { Text("Documents") }
+                PrepTab(profile: profile).tabItem { Text("Prep") }
+            }
+            .padding([.horizontal, .bottom])
+        }
+    }
+
+    private var binding: Binding<Profile> {
+        Binding(get: { state.profiles.profile(id) ?? Profile() },
+                set: { state.profiles.update($0) })
+    }
+}
+
+// MARK: Tabs
+
+private struct BasicsTab: View {
+    @Binding var profile: Profile
+    var body: some View {
+        Form {
+            Section("Interview") {
+                TextField("Your name", text: $profile.candidateName)
+                TextField("Target role", text: $profile.targetRole)
+                TextField("Company", text: $profile.company)
+                Picker("Stage", selection: $profile.stage) {
+                    ForEach(InterviewStage.allCases) { Text($0.label).tag($0) }
+                }
+            }
+            Section("Screening answers") {
+                TextField("Salary expectation (e.g. $180–200k base, flexible on equity)", text: $profile.salaryExpectation)
+                TextField("Availability, location, visa, notice period", text: $profile.logistics)
+                TextField("Why you're looking / leaving", text: $profile.whyLeaving, axis: .vertical)
+            }
+            Section("Instructions for this profile") {
+                TextEditor(text: $profile.customInstructions).frame(minHeight: 70)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct ResumeTab: View {
+    @Binding var profile: Profile
+    @Local private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("Import resume…") { importResume() }
+                if let f = profile.resumeFileName { Text(f).foregroundStyle(.secondary) }
+                Spacer()
+                Text("\(profile.resumeText.split(whereSeparator: \.isWhitespace).count) words").foregroundStyle(.secondary)
+            }
+            if let error { Text(error).foregroundStyle(.red).font(.caption) }
+            TextEditor(text: $profile.resumeText)
+                .font(.system(size: 12, design: .default))
+                .overlay(alignment: .topLeading) {
+                    if profile.resumeText.isEmpty {
+                        Text("Import a PDF, DOCX or text file, or paste your resume here.")
+                            .foregroundStyle(.tertiary).padding(6).allowsHitTesting(false)
+                    }
+                }
+        }
+        .padding(.top, 8)
+    }
+
+    private func importResume() {
+        do {
+            if let (name, text) = try DocumentImporter.pickFile() {
+                profile.resumeText = text
+                profile.resumeFileName = name
+                error = nil
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct JobTab: View {
+    @Binding var profile: Profile
+    @Local private var fetching = false
+    @Local private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("Job posting URL", text: $profile.jdSourceURL).textFieldStyle(.roundedBorder)
+                Button(fetching ? "Fetching…" : "Fetch") { fetch() }.disabled(fetching || profile.jdSourceURL.isEmpty)
+                Button("Import file…") {
+                    do {
+                        if let (_, text) = try DocumentImporter.pickFile() { profile.jobDescription = text }
+                    } catch { self.error = error.localizedDescription }
+                }
+            }
+            if let error { Text(error).foregroundStyle(.red).font(.caption) }
+            Text("Job description").font(.headline)
+            TextEditor(text: $profile.jobDescription).font(.system(size: 12))
+            Text("About the company (mission, products, values, news, interviewers' names…)").font(.headline)
+            TextEditor(text: $profile.companyNotes).font(.system(size: 12)).frame(minHeight: 90, maxHeight: 160)
+        }
+        .padding(.top, 8)
+    }
+
+    private func fetch() {
+        fetching = true
+        error = nil
+        let url = profile.jdSourceURL
+        Task {
+            do { profile.jobDescription = try await DocumentImporter.text(fromWeb: url) } catch {
+                self.error = error.localizedDescription
+            }
+            fetching = false
+        }
+    }
+}
+
+private struct StoriesTab: View {
+    @Binding var profile: Profile
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                Text("STAR stories the copilot draws on for behavioral answers. Prep can generate these from your resume.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Add story") { profile.stories.insert(Story(), at: 0) }
+            }
+            List {
+                ForEach($profile.stories) { $story in
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 6) {
+                            field("Situation", $story.situation)
+                            field("Task", $story.task)
+                            field("Action", $story.action)
+                            field("Result", $story.result)
+                            TextField("Tags (comma separated)", text: Binding(
+                                get: { story.tags.joined(separator: ", ") },
+                                set: { story.tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }))
+                            HStack {
+                                Toggle("Invented", isOn: $story.invented)
+                                Spacer()
+                                Button("Delete", role: .destructive) { profile.stories.removeAll { $0.id == story.id } }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } label: {
+                        HStack {
+                            TextField("Title", text: $story.title).font(.headline)
+                            if story.invented { Text("invented").font(.caption).foregroundStyle(.orange) }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func field(_ label: String, _ text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            TextField(label, text: text, axis: .vertical).textFieldStyle(.roundedBorder)
+        }
+    }
+}
+
+private struct DocsTab: View {
+    @Binding var profile: Profile
+    @Local private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                Text("Extra context: prepared answers, project write-ups, performance reviews, portfolio notes.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Import file…") {
+                    do {
+                        if let (name, text) = try DocumentImporter.pickFile() {
+                            profile.extraDocs.append(ContextDoc(name: name, text: text))
+                        }
+                    } catch { self.error = error.localizedDescription }
+                }
+                Button("New note") { profile.extraDocs.append(ContextDoc(name: "Note", text: "")) }
+            }
+            if let error { Text(error).foregroundStyle(.red).font(.caption) }
+            List {
+                ForEach($profile.extraDocs) { $doc in
+                    DisclosureGroup {
+                        TextEditor(text: $doc.text).font(.system(size: 12)).frame(minHeight: 140)
+                        Button("Remove", role: .destructive) { profile.extraDocs.removeAll { $0.id == doc.id } }
+                    } label: {
+                        TextField("Name", text: $doc.name)
+                    }
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+}
+
+private struct PrepTab: View {
+    @Environment(AppState.self) private var state
+    @Binding var profile: Profile
+    @Local private var generating = false
+    @Local private var received = 0
+    @Local private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button(generating ? "Generating… \(received / 1000)k chars" : (profile.prep == nil ? "Generate prep pack" : "Regenerate")) {
+                    generate()
+                }
+                .disabled(generating || profile.isEmpty)
+                if profile.isEmpty { Text("Add a resume or job description first.").foregroundStyle(.secondary) }
+                Spacer()
+                if let p = profile.prep {
+                    Text("Generated \(p.generatedAt.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(.secondary)
+                }
+            }
+            if let error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+            HStack(spacing: 12) {
+                Label("from your documents", systemImage: "circle.fill").foregroundStyle(Color(red: 0.1, green: 0.42, blue: 0.85))
+                Label("invented", systemImage: "circle.fill").foregroundStyle(Color(red: 0.85, green: 0.45, blue: 0.0))
+            }
+            .font(.caption)
+            if let prep = profile.prep {
+                PrepContent(prep: Binding(get: { profile.prep ?? prep }, set: { profile.prep = $0 }))
+            } else {
+                Spacer()
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func generate() {
+        generating = true
+        error = nil
+        received = 0
+        let gen = PrepGenerator(llm: state.llm, answer: state.settings.answer, language: state.settings.language)
+        let snapshot = profile
+        Task {
+            do {
+                let (pack, stories) = try await gen.generate(for: snapshot) { received = $0 }
+                var p = profile
+                p.prep = pack
+                // Keep the user's own stories; add generated ones that don't duplicate titles.
+                let titles = Set(p.stories.map { $0.title.lowercased() })
+                p.stories += stories.filter { !titles.contains($0.title.lowercased()) }
+                profile = p
+            } catch {
+                self.error = error.localizedDescription
+            }
+            generating = false
+        }
+    }
+}
+
+private struct PrepContent: View {
+    @Binding var prep: PrepPack
+
+    var body: some View {
+        List {
+            Section("Tell me about yourself") {
+                MarkedTextView.window(prep.pitch)
+            }
+            Section("Gap analysis") {
+                ForEach(prep.gapAnalysis) { g in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(g.requirement).font(.headline)
+                            Spacer()
+                            Text(g.status.uppercased()).font(.caption.bold()).foregroundStyle(color(g.status))
+                        }
+                        Text("Evidence: \(g.evidence)").font(.caption).foregroundStyle(.secondary)
+                        MarkedTextView.window(g.bridge, size: 12)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            let stages = Array(Set(prep.questions.map(\.stage))).sorted()
+            ForEach(stages, id: \.self) { stage in
+                Section("Likely questions · \(stage.capitalized)") {
+                    ForEach($prep.questions.filter { $0.wrappedValue.stage == stage }) { $qa in
+                        DisclosureGroup {
+                            TextEditor(text: $qa.answer).font(.system(size: 12)).frame(minHeight: 90)
+                            MarkedTextView.window(qa.answer, size: 12)
+                        } label: {
+                            Text(qa.question).font(.system(size: 13, weight: .medium))
+                        }
+                    }
+                }
+            }
+            Section("Questions to ask them") {
+                ForEach(prep.questionsToAsk, id: \.self) { Text("• \($0)") }
+            }
+            Section("Compensation") {
+                ForEach(prep.salaryTalkingPoints, id: \.self) { MarkedTextView.window("• \($0)", size: 12) }
+            }
+            Section("Story Ledger seed (\(prep.ledger.count))") {
+                ForEach(prep.ledger) { f in
+                    HStack(alignment: .top) {
+                        Text(f.invented ? "invented" : "real").font(.caption)
+                            .foregroundStyle(f.invented ? .orange : .blue).frame(width: 54, alignment: .leading)
+                        Text("**\(f.topic):** \(f.detail)")
+                    }
+                    .font(.system(size: 12))
+                }
+            }
+        }
+    }
+
+    private func color(_ status: String) -> Color {
+        switch status.lowercased() {
+        case "strong": .green
+        case "gap": .red
+        default: .orange
+        }
+    }
+}
