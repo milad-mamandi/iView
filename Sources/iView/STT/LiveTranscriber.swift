@@ -245,7 +245,8 @@ final class LiveTranscriber {
     // MARK: Silence watch (a dead audio channel is the most common cause of a missed question)
 
     static let silenceThreshold: Float = 0.01
-    static let silenceReportAfter: TimeInterval = 45
+    /// Silence long enough to trace (Settings → Answers → Automatic flags; never under 15 s).
+    private var silenceReportAfter: TimeInterval { max(15, settings.autoFlags.silentChannelSeconds) }
     @ObservationIgnored private var lastLoud: [Speaker: Date] = [:]
     @ObservationIgnored private var silentSince: [Speaker: Date] = [:]
     /// Channels that have carried sound at least once this session.
@@ -260,12 +261,12 @@ final class LiveTranscriber {
             lastLoud[speaker] = now
             heardAny.insert(speaker)
         } else if silentSince[speaker] == nil, let last = lastLoud[speaker],
-                  now.timeIntervalSince(last) >= Self.silenceReportAfter {
+                  now.timeIntervalSince(last) >= silenceReportAfter {
             silentSince[speaker] = last
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "silent",
                                               "since": .string(Tracer.timestamp.string(from: last)),
                                               "neverHeard": .bool(!heardAny.contains(speaker))])
-            Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(Self.silenceReportAfter)) s")
+            Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(silenceReportAfter)) s")
         }
     }
 

@@ -15,6 +15,12 @@ struct CompatibilityTests {
         #expect(s.answer.creativity == .bold && !s.autoAnswer)
     }
 
+    @Test func autoFlagSettingsDefaultPerField() throws {
+        let s = try decode(AppSettings.self, #"{"autoFlags":{"slowHeavyAnswerSeconds":9}}"#)
+        #expect(s.autoFlags.slowHeavyAnswerSeconds == 9 && s.autoFlags.slowAnswerSeconds == 4 && s.autoFlags.silentChannelSeconds == 45)
+        #expect(try decode(AppSettings.self, "{}").autoFlags == AutoFlagSettings())
+    }
+
     @Test func oneBadHotkeyDoesNotResetTheOthers() throws {
         let s = try decode(AppSettings.self, #"{"hotkeys":{"answer":{"keyCode":12,"modifiers":256},"recap":{"modifiers":1},"futureAction":{"keyCode":1,"modifiers":1}}}"#)
         #expect(s.hotkeys[.answer] == KeyCombo(keyCode: 12, modifiers: 256))

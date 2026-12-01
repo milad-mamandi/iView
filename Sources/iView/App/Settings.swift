@@ -225,6 +225,8 @@ struct AppSettings: Codable, Equatable {
     var phoneModeEnabled: Bool = false
     /// Display to capture for screen analysis; nil = the display the overlay is on.
     var captureDisplayID: UInt32?
+    /// When problems are flagged automatically after a session (Settings → Answers → Automatic flags).
+    var autoFlags = AutoFlagSettings()
 
     static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
         .startStop: .cmdShift(kVK_Return),
@@ -271,6 +273,7 @@ struct AppSettings: Codable, Equatable {
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
         phoneModeEnabled = (try? c.decode(Bool.self, forKey: .phoneModeEnabled)) ?? d.phoneModeEnabled
         captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)
+        autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
     }
 
     static var fileURL: URL { Store.root.appendingPathComponent("settings.json") }
@@ -297,4 +300,35 @@ enum InterviewLanguage {
 struct Lossy<T: Decodable>: Decodable {
     let value: T?
     init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+/// Thresholds for the automatic flags `SignalDetector` raises. Defaults follow the plan; raise them
+/// if a rule flags too often for how you interview.
+struct AutoFlagSettings: Codable, Hashable {
+    /// The instant first line took longer than this to start.
+    var slowFirstLineSeconds: Double = 2
+    /// A full answer took longer than this to start (quick modes: behavioral, screening, technical…).
+    var slowAnswerSeconds: Double = 4
+    /// The same, for answers that think longer by design (coding, system design, SQL, product, screenshots).
+    var slowHeavyAnswerSeconds: Double = 4
+    /// A channel was silent this long…
+    var silentChannelSeconds: Double = 45
+    /// …while the other side took at least this many turns (0 = flag any silence that long).
+    var silentChannelOtherTurns: Int = 2
+
+    private enum CodingKeys: String, CodingKey {
+        case slowFirstLineSeconds, slowAnswerSeconds, slowHeavyAnswerSeconds, silentChannelSeconds, silentChannelOtherTurns
+    }
+}
+
+extension AutoFlagSettings {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AutoFlagSettings()
+        slowFirstLineSeconds = (try? c.decode(Double.self, forKey: .slowFirstLineSeconds)) ?? d.slowFirstLineSeconds
+        slowAnswerSeconds = (try? c.decode(Double.self, forKey: .slowAnswerSeconds)) ?? d.slowAnswerSeconds
+        slowHeavyAnswerSeconds = (try? c.decode(Double.self, forKey: .slowHeavyAnswerSeconds)) ?? d.slowHeavyAnswerSeconds
+        silentChannelSeconds = (try? c.decode(Double.self, forKey: .silentChannelSeconds)) ?? d.silentChannelSeconds
+        silentChannelOtherTurns = (try? c.decode(Int.self, forKey: .silentChannelOtherTurns)) ?? d.silentChannelOtherTurns
+    }
 }
