@@ -113,8 +113,7 @@ struct OverlayToolbar: View {
                     .help("Flag this moment to review later (\(state.settings.hotkeys[.flag]?.display ?? ""))")
             }
 
-            Button { state.windows?.showProfiles() } label: { Image(systemName: "person.text.rectangle") }
-                .chip().help("Profiles & Prep")
+            ProfileMenu()
             Button { state.windows?.showSettings() } label: { Image(systemName: "gearshape") }
                 .chip().help("Settings")
             Button { state.overlayHidden = true } label: { Image(systemName: "eye.slash") }
@@ -301,5 +300,43 @@ struct ModelMenu: View {
     /// "claude-sonnet-5-5" → "sonnet-5-5".
     static func short(_ model: String) -> String {
         model.hasPrefix("claude-") ? String(model.dropFirst(7)) : model
+    }
+}
+
+/// Which profile this interview uses; switchable before or during a session.
+struct ProfileMenu: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let active = state.activeProfile
+        Menu {
+            if state.profiles.profiles.isEmpty {
+                Text("No profiles yet")
+            }
+            ForEach(state.profiles.profiles) { p in
+                Button { state.settings.activeProfileID = p.id } label: {
+                    let detail = [p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " · ")
+                    let title = detail.isEmpty ? p.name : "\(p.name) — \(detail)"
+                    if p.id == active?.id { Label(title, systemImage: "checkmark") } else { Text(title) }
+                }
+            }
+            Divider()
+            Button("New profile…") { state.windows?.showProfiles() }
+            Button("Edit profiles…") { state.windows?.showProfiles() }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "person.text.rectangle")
+                Text(active.map { Self.short($0.name) } ?? "No profile")
+            }
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(active == nil ? OV.invented : OV.text)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(active == nil ? "Pick the profile for this interview" : "Profile for this interview: \(active!.name). Click to switch")
+    }
+
+    static func short(_ name: String, max: Int = 18) -> String {
+        name.count > max ? String(name.prefix(max - 1)) + "…" : name
     }
 }

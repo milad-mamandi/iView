@@ -4,6 +4,8 @@ struct ProfilesRootView: View {
     @Environment(AppState.self) private var state
     @Local private var selection: UUID?
     @Local private var showQuick = false
+    /// The profile waiting for delete confirmation (right-click menu or the Delete button).
+    @Local private var pendingDelete: Profile?
 
     var body: some View {
         NavigationSplitView {
@@ -27,7 +29,7 @@ struct ProfilesRootView: View {
                         Button("Use for interviews") { state.settings.activeProfileID = p.id }
                         Button("Duplicate") { selection = state.profiles.duplicate(p.id)?.id }
                         Divider()
-                        Button("Delete", role: .destructive) { delete(p.id) }
+                        Button("Delete…", role: .destructive) { pendingDelete = p }
                     }
                 }
             }
@@ -50,12 +52,24 @@ struct ProfilesRootView: View {
             }
         } detail: {
             if let id = selection, state.profiles.profile(id) != nil {
-                ProfileEditor(id: id).id(id)
+                ProfileEditor(id: id, onDelete: { pendingDelete = state.profiles.profile(id) }).id(id)
             } else {
                 ContentUnavailableView("Select a profile", systemImage: "sidebar.left")
             }
         }
         .onAppear { selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id }
+        .confirmationDialog("Delete “\(pendingDelete?.name ?? "")”?", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete profile", role: .destructive) {
+                if let p = pendingDelete { delete(p.id) }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text(pendingDelete?.id == state.settings.activeProfileID
+                 ? "This is the profile used for interviews. Its resume, job description, stories, ready answers and prep are removed; saved interview sessions stay. This can't be undone."
+                 : "Its resume, job description, stories, ready answers and prep are removed; saved interview sessions stay. This can't be undone.")
+        }
         .sheet(isPresented: $showQuick) {
             QuickProfileSheet { id in
                 if let id { selection = id } else { newProfile() }
@@ -80,6 +94,8 @@ struct ProfilesRootView: View {
 struct ProfileEditor: View {
     @Environment(AppState.self) private var state
     let id: UUID
+    /// Asks the profile list to confirm and delete this profile.
+    var onDelete: () -> Void = {}
 
     var body: some View {
         let profile = binding
@@ -92,6 +108,8 @@ struct ProfileEditor: View {
                 } else {
                     Button("Use for interviews") { state.settings.activeProfileID = id }
                 }
+                Button(role: .destructive) { onDelete() } label: { Label("Delete", systemImage: "trash") }
+                    .help("Delete this profile")
             }
             .padding()
             TabView {

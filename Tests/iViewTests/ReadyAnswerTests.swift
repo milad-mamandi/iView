@@ -146,3 +146,39 @@ extension DataFolderTests {
     }
 }
 }
+
+extension DataFolderTests {
+@MainActor
+@Suite struct ProfileSwitchTests {
+    @Test func switchingProfileMidInterviewKeepsClaimsAndSwapsContext() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .zero)
+        app.transcriber.audioEnabled = false
+        app.settings.fetchWeather = false
+        var a = Profile(); a.name = "Wrong job"; a.city = "Berlin"
+        a.prep = PrepPack(ledger: [LedgerFact(topic: "old", detail: "Old prep fact", invented: true)])
+        var b = Profile(); b.name = "Right job"; b.city = "Lisbon"
+        b.prep = PrepPack(ledger: [LedgerFact(topic: "new", detail: "New prep fact", invented: true)])
+        _ = app.profiles.add(a); _ = app.profiles.add(b)
+        app.settings.activeProfileID = a.id
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        app.copilot.startAnswer(question: "Tell me about a project", mode: .behavioral, isFollowUp: false)
+        try await waitUntil { app.copilot.current?.status == .done }
+        let claim = try #require(app.copilot.ledger.first { $0.detail.contains("team of five") })
+
+        app.settings.activeProfileID = b.id // picked from the overlay mid-interview
+        let details = app.copilot.ledger.map(\.detail)
+        #expect(details.contains("New prep fact") && !details.contains("Old prep fact"))
+        #expect(details.contains(claim.detail)) // what was already said stays
+        #expect(app.localFacts?.city == "Lisbon")
+
+        let id = try #require(app.currentSessionID)
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+        #expect(app.sessions.session(id)?.profileName == "Right job")
+        #expect(TraceTimeline.load(id).events.contains { $0["action"]?.string == "profileChanged" })
+    }
+}
+}
