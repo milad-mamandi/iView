@@ -9,6 +9,7 @@ struct OverlayView: View {
             VStack(alignment: .leading, spacing: 8) {
                 OverlayToolbar()
                 if let notice = state.notice { NoticeBanner(notice: notice) }
+                TranscriptStrip()
                 Divider().overlay(Color.white.opacity(0.12))
                 OverlayContent()
             }

@@ -1,0 +1,80 @@
+import Foundation
+import Observation
+
+struct Utterance: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var speaker: Speaker
+    var text: String
+    var start: Date
+    var end: Date
+}
+
+/// The running conversation, built from both speakers' transcript events.
+@MainActor
+@Observable
+final class Transcript {
+    private(set) var utterances: [Utterance] = []
+    private(set) var interim: [Speaker: String] = [:]
+    /// Index of the utterance each speaker is still in the middle of.
+    private var open: [Speaker: Int] = [:]
+
+    /// Fires when a speaker finishes a turn (pause detected).
+    @ObservationIgnored var onTurnEnd: ((Utterance) -> Void)?
+    /// Fires on every new piece of text from a speaker (used for teleprompter tracking).
+    @ObservationIgnored var onText: ((Speaker, String) -> Void)?
+
+    func apply(_ event: TranscriptEvent, from speaker: Speaker, at now: Date = Date()) {
+        switch event {
+        case .interim(let text):
+            interim[speaker] = text
+            onText?(speaker, text)
+        case .final(let text):
+            interim[speaker] = nil
+            if let i = open[speaker], utterances.indices.contains(i) {
+                utterances[i].text += (utterances[i].text.isEmpty ? "" : " ") + text
+                utterances[i].end = now
+            } else {
+                utterances.append(Utterance(speaker: speaker, text: text, start: now, end: now))
+                open[speaker] = utterances.count - 1
+            }
+            onText?(speaker, text)
+        case .utteranceEnd:
+            guard let i = open.removeValue(forKey: speaker), utterances.indices.contains(i) else { return }
+            if let pending = interim.removeValue(forKey: speaker), !pending.isEmpty {
+                utterances[i].text += " " + pending
+            }
+            onTurnEnd?(utterances[i])
+        }
+    }
+
+    /// Adds a typed question as if the interviewer had said it (manual mode / mock interview).
+    func addManual(_ text: String, speaker: Speaker) -> Utterance {
+        let u = Utterance(speaker: speaker, text: text, start: Date(), end: Date())
+        utterances.append(u)
+        return u
+    }
+
+    func reset() {
+        utterances = []
+        interim = [:]
+        open = [:]
+    }
+
+    /// The last `maxChars` characters of conversation, formatted for prompts.
+    func formatted(maxChars: Int = 6000, includeInterim: Bool = true) -> String {
+        var lines = utterances.map { "\($0.speaker == .me ? "CANDIDATE" : "INTERVIEWER"): \($0.text)" }
+        if includeInterim {
+            for (speaker, text) in interim where !text.isEmpty {
+                lines.append("\(speaker == .me ? "CANDIDATE" : "INTERVIEWER") (still speaking): \(text)")
+            }
+        }
+        var out = ""
+        for line in lines.reversed() {
+            if out.count + line.count > maxChars { break }
+            out = line + "\n" + out
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func lastUtterance(of speaker: Speaker) -> Utterance? { utterances.last { $0.speaker == speaker } }
+}

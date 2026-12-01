@@ -70,7 +70,7 @@ struct AnthropicProvider: LLMProvider {
         var h = headers
         if !betas.isEmpty { h["anthropic-beta"] = betas.joined(separator: ",") }
         return SSE.streamPOST(url: baseURL.appendingPathComponent("v1/messages"), headers: h, body: body,
-                              handle: Self.parse)
+                              handle: { try Self.parse($0) })
     }
 
     func listModels() async throws -> [String] {

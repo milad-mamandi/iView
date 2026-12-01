@@ -39,7 +39,7 @@ struct GeminiProvider: LLMProvider {
                                   resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "alt", value: "sse")]
         return SSE.streamPOST(url: comps.url!, headers: headers, body: body(for: request, model: model),
-                              handle: Self.parse)
+                              handle: { try Self.parse($0) })
     }
 
     func listModels() async throws -> [String] {

@@ -1,0 +1,133 @@
+import AVFoundation
+import Foundation
+
+/// Deepgram live streaming over a WebSocket: ~300 ms interim results plus endpointing.
+final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
+    let name = "Deepgram"
+    var onEvent: ((TranscriptEvent) -> Void)?
+    var onError: ((Error) -> Void)?
+
+    private let apiKey: String
+    private let language: String
+    private let resampler = AudioResampler(target: AudioResampler.speech16k)
+    private var session: URLSession?
+    private var socket: URLSessionWebSocketTask?
+    private var keepAlive: Timer?
+    private var opened: CheckedContinuation<Void, Error>?
+    private var closedByUs = false
+
+    init(apiKey: String, language: String) {
+        self.apiKey = apiKey
+        self.language = language
+    }
+
+    /// Nova-3 covers English and the major European languages; Nova-2 has the widest coverage.
+    static func model(for language: String) -> String {
+        let nova3 = ["en", "es", "fr", "de", "it", "pt", "nl", "ja", "ru", "hi"]
+        return nova3.contains(String(language.prefix(2))) ? "nova-3" : "nova-2"
+    }
+
+    static func url(language: String) -> URL {
+        var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
+        c.queryItems = [
+            .init(name: "model", value: model(for: language)),
+            .init(name: "language", value: language),
+            .init(name: "encoding", value: "linear16"),
+            .init(name: "sample_rate", value: "16000"),
+            .init(name: "channels", value: "1"),
+            .init(name: "interim_results", value: "true"),
+            .init(name: "smart_format", value: "true"),
+            .init(name: "punctuate", value: "true"),
+            .init(name: "endpointing", value: "400"),
+            .init(name: "utterance_end_ms", value: "1200"),
+            .init(name: "vad_events", value: "true"),
+        ]
+        return c.url!
+    }
+
+    func start() async throws {
+        var request = URLRequest(url: Self.url(language: language))
+        request.setValue("Token \(apiKey)", forHTTPHeaderField: "Authorization")
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        let socket = session.webSocketTask(with: request)
+        self.session = session
+        self.socket = socket
+        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+            opened = c
+            socket.resume()
+        }
+        receive()
+        await MainActor.run {
+            keepAlive = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                self?.socket?.send(.string(#"{"type":"KeepAlive"}"#)) { _ in }
+            }
+        }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard let socket, let out = resampler.convert(buffer), let data = AudioResampler.int16Data(out) else { return }
+        socket.send(.data(data)) { _ in }
+    }
+
+    func stop() async {
+        closedByUs = true
+        await MainActor.run { keepAlive?.invalidate(); keepAlive = nil }
+        socket?.send(.string(#"{"type":"CloseStream"}"#)) { _ in }
+        try? await Task.sleep(for: .milliseconds(300))
+        socket?.cancel(with: .normalClosure, reason: nil)
+        session?.invalidateAndCancel()
+        socket = nil
+        session = nil
+    }
+
+    private func receive() {
+        socket?.receive { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let message):
+                if case .string(let text) = message { self.handle(text) }
+                self.receive()
+            case .failure(let error):
+                if !self.closedByUs { self.onError?(error) }
+            }
+        }
+    }
+
+    /// Parses one Deepgram message into transcript events. Exposed for tests.
+    static func events(from text: String) -> [TranscriptEvent] {
+        guard let obj = SSE.json(text), let type = obj["type"] as? String else { return [] }
+        if type == "UtteranceEnd" { return [.utteranceEnd] }
+        guard type == "Results",
+              let channel = obj["channel"] as? [String: Any],
+              let alt = (channel["alternatives"] as? [[String: Any]])?.first,
+              let transcript = alt["transcript"] as? String else { return [] }
+        let isFinal = obj["is_final"] as? Bool ?? false
+        let speechFinal = obj["speech_final"] as? Bool ?? false
+        var out: [TranscriptEvent] = []
+        if !transcript.isEmpty { out.append(isFinal ? .final(transcript) : .interim(transcript)) }
+        if speechFinal { out.append(.utteranceEnd) }
+        return out
+    }
+
+    private func handle(_ text: String) {
+        for e in Self.events(from: text) { onEvent?(e) }
+    }
+
+    // MARK: URLSessionWebSocketDelegate
+
+    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+        opened?.resume()
+        opened = nil
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let status = (task.response as? HTTPURLResponse)?.statusCode
+        let err = error ?? (status.map { LLMError.http($0, "Deepgram connection closed") })
+        if let opened {
+            opened.resume(throwing: err ?? LLMError.badResponse("Deepgram connection failed"))
+            self.opened = nil
+        } else if let err, !closedByUs {
+            onError?(err)
+        }
+    }
+}

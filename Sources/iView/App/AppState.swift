@@ -32,8 +32,13 @@ final class AppState {
 
     weak var windows: WindowManager?
 
+    let transcript = Transcript()
+    let transcriber: LiveTranscriber
+
     init() {
         settings = AppSettings.load()
+        transcriber = LiveTranscriber(transcript: transcript)
+        transcriber.onNotice = { [weak self] kind, text in self?.show(kind, text) }
     }
 
     var llm: LLMService { LLMService(settings: settings) }
@@ -65,13 +70,36 @@ final class AppState {
     }
 
     func startSession() {
+        guard !isRunning else { return }
         isRunning = true
         sessionStart = Date()
+        transcript.reset()
+        sessionWillStart()
+        Task {
+            do {
+                try await transcriber.start(settings: settings)
+                show(.info, "Listening · \(transcriber.engineName) · \(InterviewLanguage.name(settings.language))")
+            } catch {
+                await transcriber.stop()
+                isRunning = false
+                sessionStart = nil
+                show(.error, error.localizedDescription)
+            }
+        }
     }
 
     func stopSession() {
+        guard isRunning else { return }
         isRunning = false
+        Task {
+            await transcriber.stop()
+            sessionDidStop()
+        }
     }
+
+    /// Hooks for later milestones (copilot reset, saving the session).
+    func sessionWillStart() {}
+    func sessionDidStop() {}
 
     /// Called after "Delete all data" so in-memory copies are dropped too.
     func dataWasReset() {
