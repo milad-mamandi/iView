@@ -102,7 +102,7 @@ When asked to make the copilot better, start from evidence, not guesses:
 
 1. **Find where it failed.** Use the MCP tools if connected: `get_insights`, `list_flags`, `get_copilot_qa`, `get_session_trace around=mm:ss include_prompts=true`. Otherwise read `~/Library/Application Support/iView/sessions/*.json` and `traces/<id>/trace.jsonl`; the [event reference](docs/tracing.md#event-reference) explains the format.
 2. **Locate the cause:**
-   - the detection gate (`QuestionDetector.heuristicScore`, `Copilot.onInterviewerTurn`);
+   - detection (`QuestionDetector.decide`: `prefilter`, `heuristicScore`, `isRepeat`, the fallback);
    - the detector prompt;
    - mode routing or a playbook;
    - `AnswerPrompt`;

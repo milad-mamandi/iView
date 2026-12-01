@@ -61,10 +61,10 @@ When you add a prompt that affects live answers, register it here. That way its 
 
 **Detection**
 
-- `Replayer.detectionCases(timeline, record:)` makes one case per non-manual interviewer turn. Each case holds the transcript as it was when the turn ended (3,500 characters), the last answered question, and the original decision. Its label (`expected`) comes from flags:
+- `Replayer.detectionCases(timeline, record:)` makes one case per non-manual interviewer turn. Each case holds the detection `input` rebuilt exactly as live builds it (`QuestionDetector.input`), and the original decision (`Detection(event:)`). Turns that arrived with auto-answer off are left out. Its label (`expected`) comes from flags:
   - a `missedQuestion` flag, matched by utterance or by being the nearest interviewer turn within 45 s before the flag, means *should answer*;
   - a `supersededQuickly` flag means *should not answer*.
-- `decide(_:)` runs the live gate and the detector exactly as `Copilot.onInterviewerTurn` does.
+- `decide(_:)` calls `QuestionDetector.decide`, the same call the live copilot makes. `DetectionParityTests` checks that a replay on the same model reproduces every live decision.
 - `verdict(original:new:expected:)` returns:
   - `fixed` / `regressed`: the decision changed and now agrees, or no longer agrees, with the label;
   - `stillRight` / `stillWrong`: labeled, and the decision didn't change;

@@ -4,10 +4,11 @@ The copilot turns what the interviewer just said into a script you can say. The 
 
 ## Question detection
 
-The trigger is `Transcript.onTurnEnd` for an interviewer utterance, which happens when the speech engine reports a pause. It goes to `Copilot.onInterviewerTurn`.
+The trigger is `Transcript.onTurnEnd` for an interviewer utterance, which happens when the speech engine reports a pause. It goes to `Copilot.onInterviewerTurn`. If auto-answer is off, the turn stops there (`detect.skip` with `autoAnswerOff`); auto-answer is the copilot's on/off switch, not part of detection.
 
-1. **Free gate, no model call** (`QuestionDetector.heuristicScore` and `isTrivial`). The turn is skipped when:
-   - auto-answer is off; or
+Everything else is one call, `QuestionDetector.decide(input, answerNow:)`, which returns a `Detection`. Live, replay and evals all use it, so a replay makes exactly the decision live made. Its input (`QuestionDetector.input(turn:conversation:answers:)`) is the turn's text, the conversation up to the turn (the last 3,500 characters of finished lines, **without** "(still speaking)" interim text, so a past moment can be rebuilt exactly), and the question of the most recent answer (recaps and other responses in between don't count).
+
+1. **Free pre-check, no model call** (`QuestionDetector.prefilter`, using `heuristicScore` and `isTrivial`). The turn is skipped when:
    - the turn is trivial ("okay", "great", "mm-hmm", or a single word); or
    - its heuristic score is under 0.3 **and** it has fewer than 8 words.
 
@@ -18,9 +19,10 @@ The trigger is `Transcript.onTurnEnd` for an interviewer utterance, which happen
    - 0.15 for 12 or more words.
 
    The total is capped at 1. Skips are traced as `detect.skip` with the reason and score.
-2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the last 3,500 characters of transcript and the previous answered question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It merges fragments split across turns, fixes obvious transcription errors, and picks one of the 15 modes. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
-3. **Duplicate check.** For automatic triggers, a question too similar to the last one is skipped: Jaccard similarity of 0.7 or more on content tokens (`Copilot.similar`).
-4. If the classifier fails and the turn looks like a question (heuristic score of 0.6 or more, or a manual trigger), iView still answers the last interviewer line in General mode.
+   `Copilot` runs this pre-check itself before cancelling a classification in flight, so an "okay" can't cancel a real question.
+2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the input's transcript and last question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It merges fragments split across turns, fixes obvious transcription errors, and picks one of the 15 modes. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
+3. **Repeat check.** For automatic triggers, a question too close to the most recent answer's question is not answered again: overlap of 0.7 or more on content tokens (`QuestionDetector.isRepeat`). A recap or other response in between doesn't reset this.
+4. **Fallback.** If the classifier fails and the turn itself looks like a question (heuristic score of 0.6 or more, `QuestionDetector.fallbackScore`), or the candidate pressed Answer now, iView answers that same turn as said, in General mode.
 
 When the classifier decides an automatic turn needs no answer (or repeats the last question), the action bar shows "No question detected" for a few seconds. A new interviewer turn cancels a detection still in progress. **Answer now** (⇧⌘A) forces detection: the classifier is told the candidate pressed answer-now and must extract the most recent question. A typed question skips the gate but is still classified for its mode, unless the mode is locked.
 
