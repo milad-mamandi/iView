@@ -6,10 +6,11 @@ iView has no backend and no accounts. All data stays on your Mac in one folder, 
 
 | Destination | What is sent | When |
 |---|---|---|
-| Your LLM provider (Anthropic, OpenAI or Gemini) | Prompts: the profile brief (resume, job description, notes, stories), recent transcript, retrieved excerpts, screenshots for screen analysis | Each detection, answer, verification, prep, report, QA, replay and eval call |
+| Your LLM provider (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek or OpenRouter) | Prompts: the profile brief (resume, job description, notes, stories), recent transcript, retrieved excerpts, screenshots for screen analysis | Each detection, answer, verification, prep, report, QA, replay and eval call |
 | Deepgram (only if selected) | Both audio streams, 16 kHz mono | While a session runs |
 | Ollama / on-device speech | Nothing leaves the Mac | — |
-| Phone Mode | The current answer, over your local network to devices that have the tokenized link | While Phone Mode is on |
+| Open-Meteo (weather, can be turned off) | The profile's city name (to find it), then its coordinates (for the forecast) | At session start, if the profile has a city |
+| The job posting's website | A normal page request | When you give a profile a link to the posting |
 
 Nothing is sent anywhere else. iView has no telemetry.
 
@@ -63,6 +64,6 @@ Other properties:
 
 1. It captures the overlay's screen area the way a screen-sharing app would.
 2. It hides the overlay and captures again.
-3. It compares the two captures. If they differ, the toolbar shows a red **Visible in screen share** warning; in that case use Phone Mode or don't share that screen.
+3. It compares the two captures. If they differ, the toolbar shows a red **Visible in screen share** warning; in that case don't share that screen (share a single window instead).
 
 `IVIEW_DEBUG_VISIBLE=1` makes windows capturable, for screenshots and demos only.

@@ -19,19 +19,19 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 
 | Folder | Responsibility | Key types |
 |---|---|---|
-| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState` (core in `AppState.swift`, session lifecycle in `AppState+Session.swift`, stealth, Phone Mode and screen analysis in `AppState+Extras.swift`), `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
+| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState` (core in `AppState.swift`, session lifecycle in `AppState+Session.swift`, stealth and screen analysis in `AppState+Extras.swift`, background profile work in `AppState+Profiles.swift`), `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
 | `Audio/` | Mic and system-audio capture, resampling, optional recording | `MicCapture`, `SystemAudioTap`, `AudioResampler`, `SessionAudioRecorder` |
 | `STT/` | Speech-to-text engines and the transcript | `STTEngine`, `DeepgramEngine`, `AppleSpeechEngine`, `LiveTranscriber`, `Transcript`, `Utterance` |
-| `LLM/` | Model providers and the traced client | `LLMProvider`, `AnthropicProvider`, `OpenAIProvider`, `GeminiProvider`, `LLMClient`, `LLMService`, `FakeLLM`, `LLMUsage` |
-| `Context/` | Profiles, document import, prep generation | `Profile`, `ProfileStore`, `Story`, `PrepPack`, `LedgerFact`, `DocumentImporter`, `PrepGenerator` |
+| `LLM/` | Model providers and the traced client | `LLMProvider`, `AnthropicProvider`, `OpenAIProvider` (+ `Flavor` for xAI, Mistral, DeepSeek, OpenRouter, Ollama), `GeminiProvider`, `LLMClient`, `LLMService`, `FakeLLM`, `LLMUsage` |
+| `Context/` | Profiles, document import, prep, ready answers, location | `Profile`, `ProfileStore`, `Story`, `PrepPack`, `LedgerFact`, `DocumentImporter`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswer`/`ReadyAnswers`, `LocalFacts`/`WeatherService` |
 | `Copilot/` | The live answer engine | `Copilot`, `QuestionDetector`, `InterviewMode`, `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `LedgerBuilder`, `Retriever`, `ScriptParser`, `TeleprompterTracker` |
 | `Screen/` | Screenshots for the vision model | `ScreenCapture`, `ScreenTask` |
 | `Overlay/` | The floating panel and its views | `OverlayPanel`, `OverlayView`, `AnswerCard`, `TranscriptStrip`, `MarkedTextView`, `StealthCheck` |
-| `Windows/` | Regular windows | Settings, Profiles, History, Debrief, Insights, Mock and Phone setup |
+| `Windows/` | Regular windows | Settings, Profiles (and the quick-profile sheet), History, Debrief, Insights, Mock setup |
 | `History/` | Saved sessions, reports, flags, recovery, QA | `SessionRecord`, `SessionStore`, `SessionFlag`, `AnswerRating`, `ReportGenerator`, `SessionRecovery`, `DebriefModel`, `CopilotQA` |
 | `Trace/` | Per-session event journal | `Tracer`, `Trace`, `TraceEvent`, `TraceValue`, `TraceType`, `TraceTimeline`, `SignalDetector` |
 | `Tuning/` | Improving the copilot from recorded sessions | `Replayer`, `AnswerJudge`, `EvalCase`, `EvalStore`, `EvalRunner`, `Insights`, `CLI`, `RunReport` / `runBlocking` (`RunSupport.swift`) |
-| `Extras/` | Phone Mode and mock interviews | `PhoneServer`, `MockInterviewer` |
+| `Extras/` | Mock interviews | `MockInterviewer` |
 | `MCP/` | MCP server and client setup | `MCPServer`, `MCPTools`, `MCPPrompts`, `ConnectorInstaller` |
 | `Storage/` | Files, Keychain, file watching | `Store`, `Keychain`, `DataWatcher` |
 
@@ -42,11 +42,12 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 - `settings: AppSettings`. Saved to `settings.json` on every change; hotkeys are re-registered when they change.
 - `transcript: Transcript` and `transcriber: LiveTranscriber`.
 - `copilot: Copilot`: answers, current answer, mode lock, Story Ledger, teleprompter state.
-- `profiles: ProfileStore`, `sessions: SessionStore`, `mock: MockInterviewer`, the Phone Mode server.
+- `profiles: ProfileStore`, `sessions: SessionStore`, `mock: MockInterviewer`.
+- `localFacts`: place, local time and weather for small talk (refreshed at session start); `showReady` for the overlay's Ready panel.
 - The current session: its ID, the `Tracer`, flags, autosave timers and the audio recorder.
 - `llm`: a fresh `LLMClient` for the current settings (`LLMService`, or `FakeLLM` with `IVIEW_FAKE_LLM=1`). Tests can override it with `llmOverride`.
 
-Hotkeys, overlay buttons and Phone Mode actions all funnel into `AppState.handle(_:)` or methods on `Copilot`.
+Hotkeys and overlay buttons funnel into `AppState.handle(_:)` or methods on `Copilot`.
 
 ## The live pipeline
 
@@ -66,7 +67,7 @@ Hotkeys, overlay buttons and Phone Mode actions all funnel into `AppState.handle
 1. **Capture.** There are two independent audio streams, so speakers never need to be separated: the mic is "me", and system audio (everything except iView) is "interviewer". See [audio-and-speech.md](audio-and-speech.md).
 2. **Transcribe.** Each stream has its own engine. Engines emit `interim`, `final` and `utteranceEnd` events. `Transcript` assembles utterances and fires `onTurnEnd` when a speaker pauses.
 3. **Detect.** On an interviewer turn end, a free heuristic decides whether it's worth a model call. If so, the fast model returns `{needsAnswer, question, mode, isFollowUp}` as JSON. See [copilot.md](copilot.md).
-4. **Answer.** `Copilot.startAnswer` cancels any answer still streaming. It builds prompts with `AnswerPrompt`, then streams an instant line (fast model) and the full script (main model, or vision with screenshots) in parallel.
+4. **Answer.** `Copilot.startAnswer` cancels any answer still streaming and picks a tier for the question type (`ModelRouting`: Fast, Balanced or Deep). A matching ready answer is shown at once as the first line. It builds prompts with `AnswerPrompt` (including where you are and the local time), then streams an instant line (fast model) and the full script (the tier's model, or vision with screenshots) in parallel.
 5. **After.** When the answer finishes:
    - invented facts go into the Story Ledger;
    - optional verification runs;
@@ -102,6 +103,6 @@ Every session is kept, even an empty one. On launch, `SessionRecovery` finishes 
 
 ## Windows
 
-`WindowManager` (in `AppDelegate.swift`) owns the overlay `OverlayPanel` and lazily created `AppWindow`s for Settings, Profiles & Prep, Session History, Mock Interview and Phone Mode.
+`WindowManager` (in `AppDelegate.swift`) owns the overlay `OverlayPanel` and lazily created `AppWindow`s for Settings, Profiles & Prep, Session History and Mock Interview.
 
 All windows use `sharingType = .none`, so they are hidden from capture. The app is `LSUIElement`, so it has no Dock icon and no ⌘-Tab entry.

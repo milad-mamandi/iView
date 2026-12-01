@@ -44,7 +44,7 @@ struct ProvidersSettings: View {
             } header: {
                 Text("API keys (stored in your Keychain)")
             } footer: {
-                Text("Anthropic, OpenAI and Gemini power the answers; Deepgram powers fast cloud transcription. You only need the ones you use.")
+                Text("Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek and OpenRouter power the answers (OpenRouter gives one key for models from every vendor); Deepgram powers fast cloud transcription. You only need the ones you use.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Local models") {
@@ -67,14 +67,7 @@ struct ProvidersSettings: View {
         Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
     }
 
-    private func provider(for key: SecretKey) -> ProviderID? {
-        switch key {
-        case .anthropic: .anthropic
-        case .openai: .openai
-        case .gemini: .gemini
-        case .deepgram: nil
-        }
-    }
+    private func provider(for key: SecretKey) -> ProviderID? { key.provider }
 
     private func test(_ provider: ProviderID) {
         if let key = SecretKey(rawValue: provider.rawValue) { Keychain.set(key, values[key]) }
@@ -111,8 +104,31 @@ struct ModelsSettings: View {
                 Text("Fast should be quick and cheap (it classifies every interviewer utterance and writes the instant line). Main writes full scripts. Vision must accept images.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            routingSection
         }
         .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var routingSection: some View {
+        @Bindable var state = state
+        Section {
+            Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)
+            if state.settings.routing.auto {
+                ForEach(InterviewMode.allCases) { mode in
+                    Picker(mode.label, selection: Binding(
+                        get: { state.settings.routing.tier(for: mode) },
+                        set: { state.settings.routing.tiers[mode] = $0 })) {
+                        ForEach(AnswerTier.allCases) { Text($0.label).tag($0) }
+                    }
+                }
+                Button("Reset to speed-first defaults") { state.settings.routing.tiers = [:] }
+            }
+        } header: {
+            Text("By question type")
+        } footer: {
+            Text("Each question's type is detected live, so you don't need to know the interview type in advance. Fast = the fast model with no extra thinking (quickest); Balanced = the main model with light thinking; Deep = the main model with more thinking and room for code. Speed comes first: the instant line covers the wait, a follow-up never drops below the tier of the answer it follows, and screenshots always use the vision model.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder
@@ -125,7 +141,7 @@ struct ModelsSettings: View {
                 Picker("Provider", selection: Binding(
                     get: { ref.provider },
                     set: { p in
-                        let first = available[p]?.first ?? (p == .anthropic ? "claude-sonnet-5-5" : "")
+                        let first = available[p]?.first ?? p.suggestedModels.first ?? ""
                         state.settings.models[role] = ModelRef(provider: p, model: first)
                         refresh(p)
                     })) {
@@ -136,7 +152,7 @@ struct ModelsSettings: View {
                     get: { ref.model },
                     set: { state.settings.models[role] = ModelRef(provider: ref.provider, model: $0) }))
                 Menu {
-                    ForEach(available[ref.provider] ?? [], id: \.self) { m in
+                    ForEach(available[ref.provider] ?? ref.provider.suggestedModels, id: \.self) { m in
                         Button(m) { state.settings.models[role] = ModelRef(provider: ref.provider, model: m) }
                     }
                     Divider()
@@ -356,6 +372,9 @@ struct PrivacySettings: View {
             }
             Section("Data") {
                 Text("Every session is saved: transcript, suggested answers, flags, and a trace of what the copilot did and how long it took. Delete any session from Session History.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Look up today's weather for my city", isOn: $state.settings.fetchWeather)
+                Text("For small talk. At session start, only your profile's city name is sent to Open-Meteo (free, no account) to get the forecast.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Record interview audio", isOn: $state.settings.recordAudio)
                 Text(state.settings.recordAudio

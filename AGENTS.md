@@ -10,7 +10,7 @@ iView is a native macOS (26+) interview copilot. It is a menu-bar app with a ste
 - detects interviewer questions;
 - streams first-person scripts tailored to a resume and job description.
 
-It is a single-user, local app that uses the user's own API keys (Anthropic, OpenAI, Gemini, Ollama; Deepgram or Apple on-device speech).
+It is a single-user, local app that uses the user's own API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Ollama; Deepgram or Apple on-device speech).
 
 It also records every session as a trace, lets the user flag failures, and has tools to replay and evaluate fixes. **Improving the copilot from real interviews is a core workflow:** see [docs/improving.md](docs/improving.md).
 
@@ -46,17 +46,17 @@ swift build                    # debug build
 
 | Path | What |
 |---|---|
-| `Sources/iView/App/` | `main.swift` (mode switch), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth, Phone Mode, screen), `AppSettings`, hotkeys, `Log`, `Local` |
+| `Sources/iView/App/` | `main.swift` (mode switch), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers), `AppSettings`, hotkeys, `Log`, `Local` |
 | `Audio/`, `STT/` | Mic and system-audio capture, Deepgram and Apple engines, `LiveTranscriber`, `Transcript` |
 | `LLM/` | Providers (raw HTTP + SSE), `LLMClient` (traced `stream` / `complete` / `completeJSON`), `LLMService`, `FakeLLM` |
 | `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `InterviewMode` (15 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), teleprompter |
-| `Context/` | `Profile`, `ProfileStore`, document import, `PrepGenerator` |
+| `Context/` | `Profile`, `ProfileStore`, document import, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswers`, `LocalFacts`/`WeatherService` |
 | `History/` | `SessionRecord`/`SessionStore`, flags and ratings, reports, recovery, `DebriefModel`, `CopilotQA` |
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |
 | `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `Insights`, `CLI` |
 | `MCP/` | `MCPServer` (JSON-RPC stdio), `MCPTools` (tools, resources, prompts), `ConnectorInstaller` |
 | `Overlay/`, `Windows/` | SwiftUI views: overlay panel, settings, profiles, history, debrief, insights |
-| `Extras/` | Phone Mode web server, mock interviewer |
+| `Extras/` | Mock interviewer |
 | `Storage/` | `Store` (JSON files, `IVIEW_DATA_DIR`), `Keychain`, `DataWatcher` |
 | `Tests/iViewTests/` | swift-testing tests |
 | `scripts/` | `bundle`, `run`, `test`, `replay`, `eval`, `make-signing-cert` |
@@ -65,7 +65,7 @@ Architecture and data flow: [docs/architecture.md](docs/architecture.md).
 
 ## Rules that keep things working
 
-- **Model calls** always go through `LLMClient.stream` / `complete` / `completeJSON` with a `purpose:` (and `answerID:` when relevant), so they're traced. Never call a provider's `rawStream` or HTTP directly. Code asks for a role (`fast`, `main`, `vision`), never a model name.
+- **Model calls** always go through `LLMClient.stream` / `complete` / `completeJSON` with a `purpose:` (and `answerID:` when relevant), so they're traced. Never call a provider's `rawStream` or HTTP directly. Code asks for a role (`fast`, `main`, `vision`), never a model name; live answers choose it through `AnswerTier`/`ModelRouting`.
 - **Prompts** live in source as `static` text. Register every prompt that affects output as an `Entry(name:text:file:)` in `PromptRegistry.entries`. Changing a prompt changes `PromptRegistry.version`, which Insights uses to compare builds.
 - **Live and replay share prompt building.** Every copilot request (answer, instant line, refine, recap, follow-ups, verify) is built in `AnswerPrompt`, never inline in `Copilot`, so `Replayer` and `EvalRunner` test exactly what runs live.
 - **Tracing.** Log copilot-relevant behavior with `Trace.log(TraceType.x, …)`, put large text through `Trace.blob`, and add new types to `TraceType` and [docs/tracing.md](docs/tracing.md).

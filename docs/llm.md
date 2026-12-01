@@ -4,7 +4,7 @@ The code is in `Sources/iView/LLM/`. iView calls providers over raw HTTP with se
 
 ## Roles
 
-Code never names a model. It asks for a **role**, and `LLMService` resolves the role to a provider and model from settings:
+Code never names a model. It asks for a **role**, and `LLMService` resolves the role to a provider and model from settings. Live answers pick their role through a **tier** (`AnswerTier`: Fast → fast role; Balanced and Deep → main role, with Deep getting more effort and tokens) chosen per question type by `ModelRouting` (Settings → Models → By question type):
 
 | Role | Used by | Default |
 |---|---|---|
@@ -31,7 +31,7 @@ Code never names a model. It asks for a **role**, and `LLMService` resolves the 
 |---|---|---|
 | `AnthropicProvider` | `POST /v1/messages` (`anthropic-version: 2026-10-21`) | The system prompt is sent as a cached block (`cache_control: ephemeral`), since profile and documents are stable within a session. `output_config.effort` comes from `effort`. Haiku with `minimalLatency` gets `thinking: disabled`. Opus 5/5.5, Sonnet 5.5 and Fable models send `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta, so a safety decline is retried on a fallback model. A `refusal` stop reason raises `LLMError.refused`. |
 | `OpenAIProvider` | `POST /v1/chat/completions` | System as the first message, images as data URLs, `max_completion_tokens`, `reasoning_effort` for reasoning models (`minimal` when `minimalLatency`), `stream_options.include_usage`. |
-| `OpenAIProvider(isOllama:)` | Ollama's OpenAI-compatible endpoint | `max_tokens`, no key. |
+| `OpenAIProvider` with a `Flavor` | xAI (`api.x.ai/v1`), Mistral (`api.mistral.ai/v1`), DeepSeek (`api.deepseek.com/v1`), OpenRouter (`openrouter.ai/api/v1`), Ollama (`<url>/v1`, no key) | The same chat API; each flavor sets the base URL, `max_tokens` (instead of `max_completion_tokens`), and whether `stream_options` usage reporting is sent (xAI, DeepSeek). No `reasoning_effort` outside OpenAI. |
 | `GeminiProvider` | `models/<model>:streamGenerateContent?alt=sse` | `systemInstruction`, inline images, `maxOutputTokens`, `thinkingBudget: 0` when `minimalLatency`. Thought parts are skipped, and a `SAFETY` finish raises `refused`. |
 
 Each provider has a static `parse(_ payload:, usage:)` that turns one SSE `data:` payload into visible text, records usage, and throws on error events. These are unit-tested with recorded payloads (`LLMParsingTests`). `listModels()` backs the model pickers in Settings.

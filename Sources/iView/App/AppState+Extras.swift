@@ -1,6 +1,6 @@
 import AppKit
 
-/// Stealth self-test, Phone Mode and screen analysis.
+/// Stealth self-test and screen analysis.
 extension AppState {
     // MARK: Stealth
 
@@ -12,60 +12,8 @@ extension AppState {
             stealth = result
             stealthChecking = false
             if result == .visible {
-                show(.error, "Warning: the overlay is visible to screen capture on this Mac. Use Phone Mode, or don't share this screen.")
+                show(.error, "Warning: the overlay is visible to screen capture on this Mac. Don't share this screen, or share a single window instead.")
             }
-        }
-    }
-
-    // MARK: Phone Mode
-
-    func setPhoneMode(_ on: Bool) {
-        if settings.phoneModeEnabled != on { settings.phoneModeEnabled = on }
-        if on {
-            if phone == nil {
-                let server = PhoneServer(snapshot: { [weak self] in self?.phoneSnapshot() ?? [:] },
-                                         perform: { [weak self] action in self?.phoneAction(action) })
-                // The URL is shown only once the server really listens; a busy port turns Phone Mode off with a notice.
-                server.onReady = { [weak self, weak server] in self?.phoneURL = server?.url }
-                server.onFailure = { [weak self] reason in
-                    guard let self else { return }
-                    phoneURL = nil
-                    settings.phoneModeEnabled = false
-                    show(.error, "Phone Mode stopped: \(reason). Is another app using port 8765?")
-                }
-                phone = server
-            }
-            do { try phone?.start() } catch {
-                show(.error, "Phone Mode couldn't start: \(error.localizedDescription)")
-                settings.phoneModeEnabled = false
-            }
-        } else {
-            phone?.stop()
-            phoneURL = nil
-        }
-    }
-
-    func phoneSnapshot() -> [String: Any] {
-        var d: [String: Any] = ["status": isRunning ? "Listening · \(transcriber.engineName)" : "Not listening"]
-        if let a = copilot.current {
-            d["question"] = a.question
-            d["mode"] = a.mode.label
-            d["instant"] = a.instant
-            d["full"] = a.full
-            if a.isActive { d["status"] = "Writing…" }
-        }
-        return d
-    }
-
-    func phoneAction(_ action: String) {
-        switch action {
-        case "answer": copilot.answerNow()
-        case "prev": copilot.navigate(-1)
-        case "next": copilot.navigate(1)
-        case "recap": copilot.recap()
-        case "screen": analyzeScreen(.analyze)
-        case "flag": flag(source: .phone)
-        default: break
         }
     }
 

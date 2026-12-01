@@ -3,6 +3,7 @@ import SwiftUI
 struct ProfilesRootView: View {
     @Environment(AppState.self) private var state
     @Local private var selection: UUID?
+    @Local private var showQuick = false
 
     var body: some View {
         NavigationSplitView {
@@ -11,6 +12,9 @@ struct ProfilesRootView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(p.name).font(.headline)
+                            if state.setupInProgress.contains(p.id) || state.readyInProgress.contains(p.id) {
+                                ProgressView().controlSize(.small).help("Filling in details and ready answers…")
+                            }
                             if p.id == state.settings.activeProfileID {
                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Active profile")
                             }
@@ -30,7 +34,7 @@ struct ProfilesRootView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             .toolbar {
                 ToolbarItem {
-                    Button { newProfile() } label: { Label("New profile", systemImage: "plus") }
+                    Button { showQuick = true } label: { Label("New profile", systemImage: "plus") }
                 }
             }
             .overlay {
@@ -38,9 +42,9 @@ struct ProfilesRootView: View {
                     ContentUnavailableView {
                         Label("No profiles yet", systemImage: "person.text.rectangle")
                     } description: {
-                        Text("Create one per role you're interviewing for.")
+                        Text("Drop your resume to create one. Add the job description if you have it.")
                     } actions: {
-                        Button("New profile") { newProfile() }
+                        Button("New profile") { showQuick = true }
                     }
                 }
             }
@@ -52,6 +56,12 @@ struct ProfilesRootView: View {
             }
         }
         .onAppear { selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id }
+        .sheet(isPresented: $showQuick) {
+            QuickProfileSheet { id in
+                if let id { selection = id } else { newProfile() }
+            }
+            .environment(state)
+        }
     }
 
     private func newProfile() {
@@ -90,6 +100,7 @@ struct ProfileEditor: View {
                 JobTab(profile: profile).tabItem { Text("Job & Company") }
                 StoriesTab(profile: profile).tabItem { Text("Story Bank (\(profile.wrappedValue.stories.count))") }
                 DocsTab(profile: profile).tabItem { Text("Documents") }
+                ReadyTab(id: id, profile: profile).tabItem { Text("Ready answers (\(profile.wrappedValue.readyAnswers.count))") }
                 PrepTab(profile: profile).tabItem { Text("Prep") }
             }
             .padding([.horizontal, .bottom])
@@ -115,6 +126,16 @@ private struct BasicsTab: View {
                 Picker("Stage", selection: $profile.stage) {
                     ForEach(InterviewStage.allCases) { Text($0.label).tag($0) }
                 }
+            }
+            Section {
+                TextField("City", text: $profile.city)
+                TextField("State or region", text: $profile.region)
+                TextField("Country", text: $profile.country)
+            } header: {
+                Text("Where you are")
+            } footer: {
+                Text("For small talk: \"where are you based?\", the time there, today's weather. Weather is looked up for this city when a session starts (Settings → Overlay & Privacy).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Screening answers") {
                 TextField("Salary expectation (e.g. $180–200k base, flexible on equity)", text: $profile.salaryExpectation)
@@ -405,5 +426,54 @@ private struct PrepContent: View {
         case "gap": .red
         default: .orange
         }
+    }
+}
+
+/// Prepared answers by interview phase, shown in the overlay's Ready panel and used instantly
+/// when a question matches.
+private struct ReadyTab: View {
+    @Environment(AppState.self) private var state
+    let id: UUID
+    @Binding var profile: Profile
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button(state.readyInProgress.contains(id) ? "Generating…" : (profile.readyAnswers.isEmpty ? "Generate ready answers" : "Regenerate")) {
+                    state.generateReadyAnswers(for: id)
+                }
+                .disabled(state.readyInProgress.contains(id) || profile.isEmpty)
+                if profile.isEmpty { Text("Add a resume first.").foregroundStyle(.secondary) }
+                Spacer()
+                Button("Add") { profile.readyAnswers.append(ReadyAnswer(phase: .curveballs, prompt: "", answer: "")) }
+            }
+            Text("Short answers for questions that come up in almost every interview, and the ones that catch people off guard. Your location, local time and today's weather are added live during a session. Edit anything; a question that matches one of these shows its answer instantly.")
+                .font(.caption).foregroundStyle(.secondary)
+            List {
+                ForEach(InterviewPhase.allCases) { phase in
+                    let items = profile.readyAnswers.indices.filter { profile.readyAnswers[$0].phase == phase }
+                    if !items.isEmpty {
+                        Section(phase.label) {
+                            ForEach(items, id: \.self) { i in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        TextField("Question", text: $profile.readyAnswers[i].prompt).font(.system(size: 12, weight: .semibold))
+                                        Picker("", selection: $profile.readyAnswers[i].phase) {
+                                            ForEach(InterviewPhase.allCases) { Text($0.label).tag($0) }
+                                        }
+                                        .labelsHidden().fixedSize()
+                                        Button(role: .destructive) { profile.readyAnswers.remove(at: i) } label: { Image(systemName: "trash") }
+                                            .buttonStyle(.borderless)
+                                    }
+                                    TextField("Answer", text: $profile.readyAnswers[i].answer, axis: .vertical).lineLimit(1...6)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 8)
     }
 }

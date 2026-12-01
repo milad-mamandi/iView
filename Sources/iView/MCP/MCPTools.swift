@@ -93,7 +93,7 @@ final class MCPTools {
 
         // Improving the copilot itself (for an assistant working on iView's source, e.g. Claude Code).
         ["name": "list_flags", "title": "List flagged moments",
-         "description": "Moments where the copilot went wrong in past interviews: flags raised by the user (hotkey, overlay, phone, review) and automatic ones detected from the trace (signal names like answerNowAfterSkip, slowAnswer, unansweredQuestion). Newest sessions first.",
+         "description": "Moments where the copilot went wrong in past interviews: flags raised by the user (hotkey, overlay, review) and automatic ones detected from the trace (signal names like answerNowAfterSkip, slowAnswer, unansweredQuestion). Newest sessions first.",
          "inputSchema": schema(["session_id": str("Only this session (default: all)"),
                                 "category": ["type": "string", "enum": SessionFlag.Category.allCases.map(\.rawValue)],
                                 "source": ["type": "string", "enum": ["manual", "auto"]],

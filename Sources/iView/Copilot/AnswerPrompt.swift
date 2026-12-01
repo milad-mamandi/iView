@@ -11,6 +11,8 @@ struct AnswerPrompt {
     /// The interviewer's last words (added to the retrieval query).
     var lastInterviewerLine: String = ""
     var retriever: Retriever
+    /// Place, local time and weather right now (small talk), if known.
+    var rightNow: String = ""
 
     static let preamble = """
     You are a real-time interview copilot. During a live interview you write exactly what the candidate should say next, in the first person, \
@@ -40,6 +42,7 @@ struct AnswerPrompt {
         var out = PromptLibrary.ledgerBlock(ledger) + "\n\n"
         let retrieved = retriever.block(for: question + " " + lastInterviewerLine)
         if !retrieved.isEmpty { out += retrieved + "\n\n" }
+        if !rightNow.isEmpty { out += "## RIGHT NOW (where I am)\n\(rightNow)\n\n" }
         out += "## CONVERSATION SO FAR\n\(conversation.isEmpty ? "(just started)" : conversation)\n\n"
         out += "## MODE: \(mode.label)\n\(mode.playbook(settings.answer, codingLanguage: settings.codingLanguage))\n\n"
         if hasImages {
@@ -52,17 +55,16 @@ struct AnswerPrompt {
         return out
     }
 
-    /// Request parameters used for the full answer, by mode.
-    static func fullRequest(system: String, user: String, mode: InterviewMode, images: [LLMImage] = []) -> LLMRequest {
-        let heavy: Set<InterviewMode> = [.coding, .systemDesign, .sqlData, .productCase]
-        let isHeavy = heavy.contains(mode) || !images.isEmpty
+    /// Request parameters for the full answer at a tier (screenshots get the deep budget).
+    static func fullRequest(system: String, user: String, tier: AnswerTier, images: [LLMImage] = []) -> LLMRequest {
+        let deep = tier == .deep || !images.isEmpty
         return LLMRequest(system: system, messages: [.user(user, images: images)],
-                          maxTokens: isHeavy ? 12_000 : 4_000, effort: isHeavy ? .medium : .low,
-                          minimalLatency: mode == .smallTalk)
+                          maxTokens: deep ? 12_000 : 4_000, effort: deep ? .medium : .low,
+                          minimalLatency: tier == .fast && images.isEmpty)
     }
 
-    static func role(for mode: InterviewMode, hasImages: Bool) -> ModelRole {
-        hasImages ? .vision : (mode == .smallTalk ? .fast : .main)
+    static func role(for tier: AnswerTier, hasImages: Bool) -> ModelRole {
+        hasImages ? .vision : tier.role
     }
 
     // MARK: Other copilot requests (all built here so replay and evals test what runs live)
@@ -172,6 +174,10 @@ enum PromptRegistry {
             Entry(name: "detector.answerNow", text: QuestionDetector.answerNowInstruction,
                   file: "Sources/iView/Copilot/QuestionDetector.swift (answerNowInstruction)"),
             Entry(name: "prep.system", text: PrepGenerator.coachIntro, file: "Sources/iView/Context/PrepGenerator.swift (coachIntro)"),
+            Entry(name: "ready.system", text: ReadyAnswers.system, file: "Sources/iView/Context/ReadyAnswers.swift (system)"),
+            Entry(name: "profile.autofill", text: ProfileAutofill.system + "\n" + ProfileAutofill.outputSpec,
+                  file: "Sources/iView/Context/ProfileAutofill.swift (system, outputSpec)"),
+            Entry(name: "ready.output", text: ReadyAnswers.outputSpec, file: "Sources/iView/Context/ReadyAnswers.swift (outputSpec)"),
             Entry(name: "prep.output", text: PrepGenerator.outputSpec, file: "Sources/iView/Context/PrepGenerator.swift (outputSpec)"),
             Entry(name: "mock.interviewer", text: MockInterviewer.interviewerInstructions,
                   file: "Sources/iView/Extras/MockInterviewer.swift (interviewerInstructions)"),

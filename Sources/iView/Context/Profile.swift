@@ -164,6 +164,12 @@ struct Profile: Codable, Hashable, Identifiable {
     var extraDocs: [ContextDoc] = []
     var stories: [Story] = []
     var prep: PrepPack?
+    /// Where you are (for small talk: place, local time, weather).
+    var city: String = ""
+    var region: String = ""
+    var country: String = ""
+    /// Short answers prepared for common and curveball questions, by interview phase.
+    var readyAnswers: [ReadyAnswer] = []
     var updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
 
     init() {}
@@ -189,13 +195,17 @@ struct Profile: Codable, Hashable, Identifiable {
         extraDocs = (try? c.decode([ContextDoc].self, forKey: .extraDocs)) ?? []
         stories = (try? c.decode([Story].self, forKey: .stories)) ?? []
         prep = try? c.decode(PrepPack.self, forKey: .prep)
+        city = (try? c.decode(String.self, forKey: .city)) ?? ""
+        region = (try? c.decode(String.self, forKey: .region)) ?? ""
+        country = (try? c.decode(String.self, forKey: .country)) ?? ""
+        readyAnswers = (try? c.decode([Lossy<ReadyAnswer>].self, forKey: .readyAnswers))?.compactMap(\.value) ?? []
         updatedAt = (try? c.decode(Date.self, forKey: .updatedAt)) ?? Date()
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, candidateName, targetRole, company, stage, companyNotes, resumeText, resumeFileName
         case jobDescription, jdSourceURL, salaryExpectation, logistics, whyLeaving, customInstructions
-        case extraDocs, stories, prep, updatedAt
+        case extraDocs, stories, prep, updatedAt, city, region, country, readyAnswers
     }
 
     var isEmpty: Bool { resumeText.isEmpty && jobDescription.isEmpty }
@@ -206,6 +216,8 @@ struct Profile: Codable, Hashable, Identifiable {
         if !candidateName.isEmpty { s += "Name: \(candidateName)\n" }
         if !targetRole.isEmpty { s += "Target role: \(targetRole)\n" }
         if !company.isEmpty { s += "Company: \(company)\n" }
+        let place = [city, region, country].filter { !$0.isEmpty }.joined(separator: ", ")
+        if !place.isEmpty { s += "Based in: \(place)\n" }
         s += "Interview stage: \(stage.label)\n"
         if !salaryExpectation.isEmpty { s += "Salary expectation: \(salaryExpectation)\n" }
         if !logistics.isEmpty { s += "Availability / location / visa / notice: \(logistics)\n" }

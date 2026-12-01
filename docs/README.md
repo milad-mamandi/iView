@@ -7,7 +7,7 @@ iView is a native macOS interview copilot. It runs as a floating overlay that sc
 | Doc | What's in it |
 |---|---|
 | [Getting started](getting-started.md) | Build, install, permissions, API keys, your first session |
-| [User guide](user-guide.md) | Profiles and prep, the overlay, hotkeys, screen analysis, mock interviews, Phone Mode, Session History, every setting |
+| [User guide](user-guide.md) | Quick profiles and prep, ready answers, the overlay, hotkeys, model choice by question type, screen analysis, mock interviews, Session History, every setting |
 | [Data and privacy](data-and-privacy.md) | What is stored where, what never leaves your Mac, stealth, deleting data |
 | [Improving the copilot](improving.md) | Flag problems, review them in the Debrief, fix and prove changes with replays and evals |
 | [MCP connector](mcp.md) | Using iView from Claude Desktop, Claude Code and other MCP clients; tool reference |

@@ -3,16 +3,23 @@ import Security
 
 /// API keys live in the login Keychain, never in the JSON settings file.
 enum SecretKey: String, CaseIterable, Identifiable {
-    case anthropic, openai, gemini, deepgram
+    case anthropic, openai, gemini, xai, mistral, deepseek, openrouter, deepgram
     var id: String { rawValue }
     var label: String {
         switch self {
         case .anthropic: "Anthropic API key"
         case .openai: "OpenAI API key"
         case .gemini: "Google Gemini API key"
+        case .xai: "xAI API key"
+        case .mistral: "Mistral API key"
+        case .deepseek: "DeepSeek API key"
+        case .openrouter: "OpenRouter API key"
         case .deepgram: "Deepgram API key"
         }
     }
+
+    /// The model provider this key belongs to (nil for Deepgram).
+    var provider: ProviderID? { ProviderID.allCases.first { $0.secretKey == self } }
 }
 
 enum Keychain {

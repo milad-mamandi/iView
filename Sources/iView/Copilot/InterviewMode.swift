@@ -1,7 +1,7 @@
 import Foundation
 
 /// What kind of question is being asked; each mode has its own answer playbook.
-enum InterviewMode: String, Codable, CaseIterable, Identifiable {
+enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
     case smallTalk, screening, motivation, behavioral, resumeDeepDive, technical, coding, systemDesign
     case sqlData, productCase, assessment, salary, culture, reverseQuestions, general
 

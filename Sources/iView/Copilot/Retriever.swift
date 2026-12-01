@@ -21,6 +21,7 @@ struct Retriever {
         c += Self.split(profile.companyNotes, source: "Company notes")
         for d in profile.extraDocs { c += Self.split(d.text, source: d.name) }
         for s in profile.stories { c.append(Chunk(source: "Story: \(s.title)", text: s.asText)) }
+        for r in profile.readyAnswers { c.append(Chunk(source: "Ready answer", text: "Q: \(r.prompt)\nA: \(r.answer)")) }
         if let prep = profile.prep {
             for qa in prep.questions { c.append(Chunk(source: "Prepared answer", text: "Q: \(qa.question)\nA: \(qa.answer)")) }
             for g in prep.gapAnalysis { c.append(Chunk(source: "Gap analysis", text: "\(g.requirement): \(g.bridge)")) }

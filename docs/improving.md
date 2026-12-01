@@ -20,7 +20,7 @@ It also records the build (git commit), the settings, and the **prompt version**
 
 During the interview:
 
-- Press **⇧⌘B** (or ⚑ in the overlay or Phone Mode) the moment something goes wrong. Picking a category from the toast is optional.
+- Press **⇧⌘B** (or ⚑ in the overlay) the moment something goes wrong. Picking a category from the toast is optional.
 
 After the interview, in **Session History → Debrief**:
 

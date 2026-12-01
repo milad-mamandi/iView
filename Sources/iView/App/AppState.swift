@@ -66,9 +66,6 @@ final class AppState {
     var stealthChecking = false
     @ObservationIgnored var stealthCheckedThisLaunch = false
 
-    // Phone Mode
-    @ObservationIgnored var phone: PhoneServer?
-    var phoneURL: URL?
 
     // Screen analysis
     static let maxScreenshots = 10
@@ -77,6 +74,14 @@ final class AppState {
     var capturing = false
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
+    /// Place, time zone and today's weather for small talk; refreshed when a session starts.
+    var localFacts: LocalFacts?
+    /// The ready-answers panel is open in the overlay.
+    var showReady = false
+    /// Profiles whose ready answers are being generated.
+    var readyInProgress: Set<UUID> = []
+    /// Profiles being set up from a quick profile (job page fetch, autofill).
+    var setupInProgress: Set<UUID> = []
     private(set) var copilot: Copilot!
 
     init() {
@@ -112,7 +117,6 @@ final class AppState {
             show(.warning, recovered == 1 ? "Recovered an interrupted session. It's in Session History."
                                           : "Recovered \(recovered) interrupted sessions. They're in Session History.")
         }
-        if settings.phoneModeEnabled { setPhoneMode(true) }
         startWatchingData()
     }
 
@@ -160,6 +164,7 @@ final class AppState {
         switch action {
         case .startStop: toggleSession()
         case .flag: flag(source: .hotkey)
+        case .readyAnswers: showReady.toggle()
         case .toggleHidden: overlayHidden.toggle()
         case .toggleClickThrough:
             clickThrough.toggle()
