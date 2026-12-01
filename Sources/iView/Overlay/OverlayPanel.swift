@@ -5,6 +5,9 @@ import SwiftUI
 /// - `sharingType = .none` keeps it out of screen shares, screenshots and recordings.
 /// - `.nonactivatingPanel` means clicking it never steals focus from the call or the coding editor.
 /// - It floats above full-screen apps on every Space and has no Dock or Cmd-Tab presence.
+/// Set IVIEW_DEBUG_VISIBLE=1 to make windows capturable (for screenshots and demos only).
+let debugVisibleToCapture = ProcessInfo.processInfo.environment["IVIEW_DEBUG_VISIBLE"] == "1"
+
 final class OverlayPanel: NSPanel {
     init<Content: View>(rootView: Content) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 540, height: 460),
@@ -13,7 +16,7 @@ final class OverlayPanel: NSPanel {
         isFloatingPanel = true
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        sharingType = .none
+        sharingType = debugVisibleToCapture ? .readOnly : .none
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
@@ -54,7 +57,7 @@ final class AppWindow: NSWindow {
                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                   backing: .buffered, defer: false)
         self.title = title
-        sharingType = .none
+        sharingType = debugVisibleToCapture ? .readOnly : .none
         isReleasedWhenClosed = false
         contentViewController = NSHostingController(rootView: rootView)
         setContentSize(size)
