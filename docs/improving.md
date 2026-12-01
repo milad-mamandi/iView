@@ -28,7 +28,7 @@ After the interview, in **Session History → Debrief**:
 - For each answer, rate it 👍/👎. On a 👎, write **what you needed instead**. That text is what future versions are judged against, so it is the most valuable label you can give.
 - Fix a flag's category, add a note, or flag a moment you missed.
 
-Automatic flags come from `SignalDetector`. Each has a stable `signal` name:
+Automatic flags come from `SignalDetector`. Each has a stable `signal` name. If one fires too often for how you interview, relax it in Settings → Answers → Automatic flags:
 
 | Signal | Meaning |
 |---|---|
@@ -36,7 +36,7 @@ Automatic flags come from `SignalDetector`. Each has a stable `signal` name:
 | `answerNowAfterAuto` | Answer now pressed although an auto answer had just started |
 | `unansweredQuestion` | A question-like turn with no answer |
 | `supersededQuickly` | An auto answer replaced within 5 s |
-| `slowDetection`, `slowInstant`, `slowAnswer` | Over 2.5 s, 2 s and 4 s (10 s for heavy modes) |
+| `slowDetection`, `slowInstant`, `slowAnswer` | Over 2.5 s, 2 s and 4 s (the last two adjustable, with a separate value for coding and system design) |
 | `refined`, `verifierContradiction`, `scriptUnused` | Answer quality |
 | `sttLost`, `sttFallback`, `systemAudioFailed`, `deadChannel`, `silentChannel` | Audio or transcription |
 

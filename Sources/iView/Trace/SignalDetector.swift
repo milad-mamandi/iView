@@ -7,19 +7,30 @@ enum SignalDetector {
     struct Thresholds {
         var instantTTFTms = 2_000
         var fullTTFTms = 4_000
-        /// For heavier answers (coding, system design, screenshots) that think longer by design.
-        var heavyTTFTms = 10_000
+        /// For heavier answers (coding, system design, SQL, product, screenshots), which run at higher effort.
+        var heavyTTFTms = 4_000
         var detectMs = 2_500
         var answerNowWindow: TimeInterval = 20
         var supersededWithin: TimeInterval = 5
         var unansweredWindow: TimeInterval = 30
         var unansweredScore = 0.6
-        var silentSeconds: TimeInterval = 120
-        var silentOtherTurns = 3
+        var silentSeconds: TimeInterval = 45
+        var silentOtherTurns = 2
         var scriptCoverage = 0.2
         var scriptPoints = 3
         var spokeSeconds: TimeInterval = 20
         var dedupeWindow: TimeInterval = 15
+
+        init() {}
+
+        /// The user-adjustable part comes from settings; the rest keeps its defaults.
+        init(_ s: AutoFlagSettings) {
+            instantTTFTms = Int(s.slowFirstLineSeconds * 1000)
+            fullTTFTms = Int(s.slowAnswerSeconds * 1000)
+            heavyTTFTms = Int(s.slowHeavyAnswerSeconds * 1000)
+            silentSeconds = s.silentChannelSeconds
+            silentOtherTurns = s.silentChannelOtherTurns
+        }
     }
 
     /// Every signal name with what it means (shown in the debrief and in docs).
@@ -44,7 +55,9 @@ enum SignalDetector {
         "deadChannel": "One audio channel never picked up any sound during the session.",
     ]
 
-    static func flags(in tl: TraceTimeline, thresholds th: Thresholds = Thresholds()) -> [SessionFlag] {
+    /// Uses the thresholds from the session's own settings unless `thresholds` is given.
+    static func flags(in tl: TraceTimeline, thresholds: Thresholds? = nil) -> [SessionFlag] {
+        let th = thresholds ?? Thresholds(tl.settings?.autoFlags ?? AutoFlagSettings())
         let events = tl.events
         guard !events.isEmpty else { return [] }
         let autoAnswer = tl.settings?.autoAnswer ?? true

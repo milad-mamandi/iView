@@ -61,13 +61,13 @@ Every buffer's RMS level feeds the meters in the overlay's transcript strip, whi
 
 The same loop watches for dead channels:
 
-- If a channel stays below the silence threshold for 45 s, iView traces `audio.silent state=silent` (with `neverHeard: true` if the channel hasn't carried any sound yet this session) and logs a warning.
+- If a channel stays below the silence threshold for 45 s (the silent-channel setting below; never under 15 s), iView traces `audio.silent state=silent` (with `neverHeard: true` if the channel hasn't carried any sound yet this session) and logs a warning.
 - When sound returns it traces `state=resumed` with the duration.
 - After the session, `SignalDetector` flags:
   - `deadChannel` when a channel never carried any sound;
-  - `silentChannel` when a working channel went silent for 2 minutes or more while the other side took at least 3 turns.
+  - `silentChannel` when a working channel went silent for 45 s or more while the other side took at least 2 turns.
 
-  Long silences on one side are normal (a long answer), so mid-session silence needs that evidence before it's flagged. Either flag usually means a broken tap or the wrong input or output device.
+  One side is often quiet while the other gives a long answer, which is why mid-session silence also needs the other side to keep talking. Both values are adjustable in Settings → Answers → Automatic flags (0 turns flags any silence that long). Either flag usually means a broken tap or the wrong input or output device.
 
 ## Changing language mid-call
 

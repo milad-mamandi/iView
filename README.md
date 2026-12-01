@@ -168,3 +168,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p10-tuning-loop` | Prompt registry and versions, Copilot QA, Insights, replay and eval CLI, test cases, MCP improvement tools |
 | `p11-docs` | Full documentation in `docs/`, AGENTS.md |
 | `p12-review-fixes` | Fixes from the two-axis code review: tolerant decoding, prompt registration, mid-call language switch, screenshot cap, dead-channel flag, say-next nudge, toolbar model and mode menus |
+| `p13-auto-flag-settings` | Automatic-flag thresholds at the plan's values (4 s slow answer, 45 s silent channel) and adjustable in Settings; mode-to-request mapping documented |

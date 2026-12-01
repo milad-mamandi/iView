@@ -118,7 +118,7 @@ To force one mode, use the mode lock in the toolbar, for example during a whole 
 Press ⇧⌘S. iView hides itself from the capture, takes a screenshot of the chosen display (Settings → Overlay & Privacy), and sends it to the vision model together with the transcript.
 
 - For a problem that doesn't fit one screen, press ⇧⌘D on each part first, then ⇧⌘S.
-- The arrow next to Analyze offers Solve, Explain, Debug my code, Optimize and Next hint.
+- The arrow next to Analyze offers Solve, Explain, Debug my code, Optimize and Next hint (one nudge toward the solution without solving it).
 - Coding answers follow a fixed layout: Clarify, Approach, Code, Complexity, Edge cases & tests, and a Talk track to say while typing.
 - The language is set in Settings → Answers → Coding (default: auto-detect).
 
@@ -195,6 +195,8 @@ When the session stops, iView also adds automatic flags for patterns it can dete
 | Answers | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
 | Answers | Custom instructions | — | Applied to every answer |
 | Answers | Coding language | Auto | |
+| Answers | Automatic flags: slow first line, slow answer, slow coding / system design answer | 2 s, 4 s, 4 s | When a slow response is flagged after the session. Raise the coding / system design one if those answers are flagged too often; they think longer by design. |
+| Answers | Automatic flags: silent channel, other side's turns | 45 s, 2 turns | Flags a channel that went quiet while the other side kept talking; 0 turns flags any silence that long. A channel that never picks up sound is always flagged. |
 | Hotkeys | Every action | See the table above | Reset to defaults |
 | Overlay & Privacy | Overlay opacity | 0.92 | 0.35–1.0. Click-through is ⇧⌘X. |
 | Overlay & Privacy | Display to capture | The overlay's display | For screen analysis |

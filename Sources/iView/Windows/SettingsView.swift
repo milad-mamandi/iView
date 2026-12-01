@@ -237,8 +237,37 @@ struct AnswerSettingsView: View {
                     }
                 }
             }
+            Section {
+                Stepper(value: $state.settings.autoFlags.slowFirstLineSeconds, in: 0.5...10, step: 0.5) {
+                    Text("Slow first line: over \(seconds(state.settings.autoFlags.slowFirstLineSeconds))")
+                }
+                Stepper(value: $state.settings.autoFlags.slowAnswerSeconds, in: 1...30, step: 0.5) {
+                    Text("Slow answer: over \(seconds(state.settings.autoFlags.slowAnswerSeconds))")
+                }
+                Stepper(value: $state.settings.autoFlags.slowHeavyAnswerSeconds, in: 1...60, step: 1) {
+                    Text("Slow coding / system design answer: over \(seconds(state.settings.autoFlags.slowHeavyAnswerSeconds))")
+                }
+                Stepper(value: $state.settings.autoFlags.silentChannelSeconds, in: 15...600, step: 15) {
+                    Text("Silent channel: over \(seconds(state.settings.autoFlags.silentChannelSeconds))")
+                }
+                Stepper(value: $state.settings.autoFlags.silentChannelOtherTurns, in: 0...10) {
+                    Text(state.settings.autoFlags.silentChannelOtherTurns == 0
+                         ? "…flag any silence that long"
+                         : "…while the other side takes at least \(state.settings.autoFlags.silentChannelOtherTurns) turn\(state.settings.autoFlags.silentChannelOtherTurns == 1 ? "" : "s")")
+                }
+                Button("Reset to defaults") { state.settings.autoFlags = AutoFlagSettings() }
+            } header: {
+                Text("Automatic flags")
+            } footer: {
+                Text("After each session, iView flags moments that look wrong so you can review them in the Debrief. Coding and system-design answers think longer by design, and the interviewer is often quiet while you give a long answer, so raise these if a rule flags too often. A channel that never picks up any sound is always flagged.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+    }
+
+    private func seconds(_ v: Double) -> String {
+        v.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(v)) s" : String(format: "%.1f s", v)
     }
 }
 

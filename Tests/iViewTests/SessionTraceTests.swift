@@ -133,14 +133,29 @@ struct SignalDetectorTests {
         #expect(answered.signals().isEmpty)
     }
 
-    @Test func slowCallsAreFlaggedByEffort() {
-        var b = TraceBuilder()
-        let a = b.answer(at: 1)
-        b.add(TraceType.llmCall, at: 1, answer: a, ["call": "i", "purpose": "instant", "effort": "low"])
-        b.add(TraceType.llmFirst, at: 4, answer: a, ["call": "i", "ttftMs": 3000])
-        b.add(TraceType.llmCall, at: 1, answer: a, ["call": "f", "purpose": "full", "effort": "medium"])
-        b.add(TraceType.llmFirst, at: 7, answer: a, ["call": "f", "ttftMs": 6000]) // fine for a heavy answer
-        #expect(b.signals() == ["slowInstant"])
+    /// A first line and a heavy answer, each slow by the plan's defaults, on separate answers.
+    func slowSession(_ settings: AppSettings = AppSettings()) -> TraceBuilder {
+        var b = TraceBuilder(settings: settings)
+        let quick = b.answer(at: 1)
+        b.add(TraceType.llmCall, at: 1, answer: quick, ["call": "i", "purpose": "instant", "effort": "low"])
+        b.add(TraceType.llmFirst, at: 4, answer: quick, ["call": "i", "ttftMs": 3000])
+        let heavy = b.answer(at: 60)
+        b.add(TraceType.llmCall, at: 60, answer: heavy, ["call": "f", "purpose": "full", "effort": "medium"])
+        b.add(TraceType.llmFirst, at: 66, answer: heavy, ["call": "f", "ttftMs": 6000])
+        return b
+    }
+
+    @Test func slowCallsUseThePlanDefaults() {
+        #expect(slowSession().signals() == ["slowInstant", "slowAnswer"]) // 2 s first line, 4 s for every answer
+    }
+
+    @Test func slowThresholdsComeFromTheSessionSettings() {
+        var s = AppSettings()
+        s.autoFlags.slowFirstLineSeconds = 5
+        s.autoFlags.slowHeavyAnswerSeconds = 10
+        #expect(slowSession(s).signals().isEmpty)
+        s.autoFlags.slowHeavyAnswerSeconds = 5
+        #expect(slowSession(s).signals() == ["slowAnswer"])
     }
 
     @Test func refineVerifyAndFailure() {
@@ -174,12 +189,26 @@ struct SignalDetectorTests {
 
     @Test func silentChannelAndSTTDrops() {
         var b = TraceBuilder()
-        b.add(TraceType.audioSilent, at: 70, ["speaker": "interviewer", "state": "silent",
+        b.add(TraceType.audioSilent, at: 55, ["speaker": "interviewer", "state": "silent",
                                               "since": .string(Tracer.timestamp.string(from: b.at(10)))])
-        for i in 0..<4 { b.utterance(.me, "talking \(i)", from: Double(20 + i * 30), to: Double(40 + i * 30)) }
-        b.add(TraceType.audioSilent, at: 200, ["speaker": "interviewer", "state": "resumed"])
-        b.add(TraceType.sttEngine, at: 210, ["state": "lost", "error": "socket closed"])
-        #expect(b.signals() == ["silentChannel", "sttLost"])
+        for i in 0..<2 { b.utterance(.me, "hello are you there \(i)", from: Double(20 + i * 15), to: Double(30 + i * 15)) }
+        b.add(TraceType.audioSilent, at: 60, ["speaker": "interviewer", "state": "resumed"])
+        b.add(TraceType.sttEngine, at: 70, ["state": "lost", "error": "socket closed"])
+        #expect(b.signals() == ["silentChannel", "sttLost"]) // 50 s silent while I took 2 turns
+    }
+
+    @Test func silenceDuringOneLongAnswerIsNotFlagged() {
+        var b = TraceBuilder()
+        b.add(TraceType.audioSilent, at: 55, ["speaker": "interviewer", "state": "silent",
+                                              "since": .string(Tracer.timestamp.string(from: b.at(10)))])
+        b.utterance(.me, "a long answer about the architecture", from: 12, to: 70)
+        b.add(TraceType.audioSilent, at: 72, ["speaker": "interviewer", "state": "resumed"])
+        #expect(b.signals().isEmpty)
+        var s = AppSettings()
+        s.autoFlags.silentChannelOtherTurns = 0 // flag any silence that long
+        var any = TraceBuilder(settings: s)
+        any.events.append(contentsOf: b.events.dropFirst())
+        #expect(any.signals() == ["silentChannel"])
     }
 
     @Test func everySignalHasADescription() {
@@ -315,7 +344,7 @@ struct DeadChannelTests {
                                               "since": .string(Tracer.timestamp.string(from: b.at(2)))])
         b.utterance(.me, "Hello, can you hear me?", from: 5, to: 8)
         #expect(b.signals() == ["deadChannel"])
-        // A channel that went quiet after working needs minutes of silence and turns from the other side.
+        // A channel that went quiet after working also needs the other side to keep talking.
         var quiet = TraceBuilder()
         quiet.add(TraceType.audioSilent, at: 60, ["speaker": "interviewer", "state": "silent", "neverHeard": false,
                                                   "since": .string(Tracer.timestamp.string(from: quiet.at(15)))])

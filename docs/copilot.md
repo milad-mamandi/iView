@@ -28,23 +28,25 @@ When the classifier decides an automatic turn needs no answer (or repeats the la
 
 `InterviewMode` has 15 cases. Each has a one-line `definition` (for the classifier) and a `playbook` (for the answer). Playbooks are registered as `mode.<name>`.
 
-| Mode | Playbook in brief |
-|---|---|
-| `smallTalk` | One or two warm sentences; fast model; no instant line |
-| `screening` | A 45–60 s present→past→future pitch; logistics straight from the profile; positive about leaving |
-| `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it |
-| `behavioral` | STAR (configurable): pick a Story Bank or ledger story first, quantified result, one-line lesson |
-| `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger |
-| `technical` | Crisp answer → how it works → my example → trade-offs |
-| `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track** |
-| `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives, Bottlenecks & trade-offs, Wrap-up |
-| `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance |
-| `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math |
-| `assessment` | Correct answer first in bold, one or two lines of justification; no instant line |
-| `salary` | Enthusiasm → defer → anchor at the top of your stated range as total compensation |
-| `culture` | Company values plus one specific example |
-| `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation |
-| `general` | Direct and concise |
+The third column shows which interview type in the original request each mode serves. The request named screening, hiring manager, technical interview, coding challenges and system design "and…"; the plan's interview-type list added the rest.
+
+| Mode | Playbook in brief | Interview type in the request or plan |
+|---|---|---|
+| `smallTalk` | One or two warm sentences; fast model; no instant line | Small talk (a short reply only) |
+| `screening` | A 45–60 s present→past→future pitch; logistics straight from the profile; positive about leaving | Recruiter screening |
+| `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it | Hiring manager ("why this company", goals, strengths and weaknesses) |
+| `behavioral` | STAR (configurable): pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
+| `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
+| `technical` | Crisp answer → how it works → my example → trade-offs | Technical interview |
+| `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track** | Coding challenges |
+| `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives, Bottlenecks & trade-offs, Wrap-up | System design |
+| `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance | SQL and data |
+| `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math | Product and case |
+| `assessment` | Correct answer first in bold, one or two lines of justification; no instant line | Online assessments and quizzes |
+| `salary` | Enthusiasm → defer → anchor at the top of your stated range as total compensation | Salary negotiation |
+| `culture` | Company values plus one specific example | Culture fit |
+| `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation | Reverse questions |
+| `general` | Direct and concise | The fallback when classification fails or a question fits no other mode |
 
 The **mode lock** (overlay toolbar) overrides the classifier. Screen analysis defaults to `coding`.
 
@@ -163,3 +165,12 @@ When you move off an answer, its coverage is traced (`teleprompter`). Low covera
 4. moves on. Repeat and Next question are on the overlay's mock bar.
 
 Auto-answer is turned off during a mock and restored afterwards; "show hints" runs the copilot on each question anyway.
+
+## Additions beyond the plan
+
+Two features weren't in the approved plan. They were kept deliberately because they extend planned features without changing them:
+
+| Addition | What it does | Extends |
+|---|---|---|
+| **Next hint** (screen analysis) | Gives one hint toward the solution, without solving it | The planned Explain / Debug / Optimize / Solve coding actions |
+| **`review_last_interview`** (MCP prompt) | Has Claude review the latest session and save improved answers to the profile | The MCP connector (Claude supplying context) and the post-interview report |
