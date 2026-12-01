@@ -75,6 +75,56 @@ extension DataFolderTests {
         #expect(app.queuedShots.isEmpty)
     }
 
+    @Test func sayNextAppearsWhenTheCandidateStalls() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .zero, responder: { _, req in
+            req.messages.last?.text.contains("INSTANT MODE") == true ? "Sure."
+                : "- Led the payments rebuild at Acme\n- Cut checkout latency by forty percent\n- Mentored three junior engineers"
+        })
+        app.copilot.startAnswer(question: "Tell me about a project", mode: .behavioral, isFollowUp: false)
+        try await waitUntil { app.copilot.current?.status == .done }
+        let later = Date().addingTimeInterval(10)
+        #expect(app.copilot.sayNext(at: later) == nil) // hasn't spoken yet
+        app.copilot.heard("So yes I led the payments rebuild at Acme last year", interim: false)
+        #expect(app.copilot.sayNext(at: Date()) == nil) // just made progress
+        let nudge = app.copilot.sayNext(at: Date().addingTimeInterval(10))
+        #expect(nudge?.contains("latency") == true)
+    }
+
+    @Test func stagedAnswersTrackTheVisibleStage() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.settings.twoStageAnswers = false
+        app.llmOverride = FakeLLM(delay: .zero, responder: { _, _ in
+            "## 1 · Clarify\n- Confirm read heavy traffic patterns\n## 2 · Estimates\n- Ten million daily active users"
+        })
+        app.copilot.startAnswer(question: "Design a feed", mode: .systemDesign, isFollowUp: false)
+        try await waitUntil { app.copilot.current?.status == .done }
+        app.copilot.heard("first confirm read heavy traffic patterns", interim: false)
+        #expect(app.copilot.covered.count == 1)
+        app.copilot.setStage(1)
+        #expect(app.copilot.stageIndex == 1 && app.copilot.covered.isEmpty)
+        app.copilot.heard("about ten million daily active users", interim: false)
+        #expect(app.copilot.covered.count == 1)
+    }
+
+    @Test func autoDetectSaysWhenThereIsNoQuestion() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .zero)
+        app.transcriber.audioEnabled = false
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        app.transcript.apply(.final("So we mostly use Kafka for our events and it scales well enough"), from: .interviewer)
+        app.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { app.copilot.detectionNote != nil }
+        #expect(app.copilot.detectionNote == "No question detected")
+        #expect(app.copilot.answers.isEmpty)
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+    }
+
     @Test func emptySessionsAreDiscarded() async throws {
         useFreshDataDir()
         let app = AppState()

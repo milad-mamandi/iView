@@ -40,16 +40,9 @@ private struct ActionBar: View {
             Button("Ask them") { copilot.questionsToAsk() }.chip().help("Questions to ask the interviewer")
             ScreenButtons()
             Spacer(minLength: 2)
-            Menu {
-                Button("Auto-detect") { copilot.modeLock = nil }
-                Divider()
-                ForEach(InterviewMode.allCases) { m in Button(m.label) { copilot.modeLock = m } }
-            } label: {
-                Text(copilot.modeLock?.label ?? "Auto mode").font(.system(size: 11, weight: .medium))
+            if let note = copilot.detectionNote {
+                Text(note).font(.system(size: 10)).foregroundStyle(OV.dim).transition(.opacity)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Lock the answer playbook to one interview type")
             Toggle(isOn: $state.settings.autoAnswer) { Text("Auto").font(.system(size: 11)) }
                 .toggleStyle(.switch).controlSize(.mini)
                 .help("Answer automatically when the interviewer asks a question")
@@ -132,6 +125,7 @@ struct AnswerCard: View {
         let copilot = state.copilot!
         VStack(alignment: .leading, spacing: 6) {
             header(copilot)
+            SayNextNudge()
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if !answer.instant.isEmpty {
@@ -276,7 +270,7 @@ private struct StagedScript: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 3) {
                 ForEach(Array(stages.enumerated()), id: \.offset) { idx, s in
-                    Button { state.copilot.stageIndex = idx } label: {
+                    Button { state.copilot.setStage(idx) } label: {
                         Text("\(idx + 1)").font(.system(size: 10, weight: .bold)).frame(width: 18, height: 16)
                     }
                     .buttonStyle(.plain)
@@ -285,7 +279,7 @@ private struct StagedScript: View {
                 }
                 Text(stages[i].title).font(.system(size: 12, weight: .bold)).foregroundStyle(OV.accent).padding(.leading, 4)
             }
-            ScriptView(text: stages[i].body)
+            ScriptView(text: stages[i].body, covered: state.copilot.covered, next: state.copilot.nextPoint)
             Text("\(state.settings.hotkeys[.previous]?.display ?? "") / \(state.settings.hotkeys[.next]?.display ?? "") to move between stages")
                 .font(.system(size: 10)).foregroundStyle(OV.dim)
         }
@@ -350,5 +344,24 @@ private struct InputBar: View {
         guard !t.isEmpty else { return }
         if refineMode, state.copilot.current != nil { state.copilot.refine(t) } else { state.copilot.ask(t) }
         text = ""
+    }
+}
+
+/// "Say this next": when you pause mid-answer without covering anything new, the next point appears here.
+private struct SayNextNudge: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            if let text = state.copilot.sayNext(at: context.date) {
+                HStack(alignment: .top, spacing: 6) {
+                    Text("SAY NEXT").font(.system(size: 9, weight: .bold)).foregroundStyle(OV.accent)
+                    Text(text).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                }
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6).fill(OV.accent.opacity(0.18)))
+            }
+        }
     }
 }

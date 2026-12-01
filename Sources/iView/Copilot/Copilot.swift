@@ -59,7 +59,12 @@ final class Copilot {
     private(set) var ledger: [LedgerFact] = []
     private(set) var covered: Set<Int> = []
     private(set) var nextPoint: Int?
-    var stageIndex = 0
+    private(set) var stageIndex = 0
+    /// A short status after auto-detect passed on a turn ("No question detected"), cleared after a few seconds.
+    private(set) var detectionNote: String?
+    @ObservationIgnored private var answerShownAt = Date()
+    @ObservationIgnored private var lastSpokeAt: Date?
+    @ObservationIgnored private var lastProgressAt = Date()
 
     @ObservationIgnored private var tasks: [UUID: [Task<Void, Never>]] = [:]
     @ObservationIgnored private var prompts: [UUID: (system: String, user: String, images: [LLMImage])] = [:]
@@ -146,10 +151,12 @@ final class Copilot {
                 guard !Task.isCancelled else { return }
                 guard r.needsAnswer, !r.question.isEmpty else {
                     result("noQuestion", r)
+                    if !force { note("No question detected") }
                     if force { app.show(.info, "No question detected. Type one below.") }
                     return
                 }
                 if !force, let last = answers.last, last.kind == .answer, Self.similar(last.question, r.question) {
+                    note("Same question as before")
                     return result("similarToLast", r)
                 }
                 let id = startAnswer(question: r.question, mode: modeLock ?? r.interviewMode, isFollowUp: r.isFollowUp ?? false,
@@ -205,6 +212,7 @@ final class Copilot {
         answers.append(answer)
         currentIndex = answers.count - 1
         stageIndex = 0
+        detectionNote = nil
         resetTracking()
 
         let settings = app.settings
@@ -380,7 +388,7 @@ final class Copilot {
         if let a = current, a.mode == .systemDesign {
             let count = ScriptParser.stages(a.full).count
             let next = stageIndex + delta
-            if count > 1, next >= 0, next < count { stageIndex = next; return }
+            if count > 1, next >= 0, next < count { setStage(next); return }
         }
         let j = min(max(0, i + delta), answers.count - 1)
         guard j != i else { return }
@@ -390,11 +398,42 @@ final class Copilot {
         resetTracking()
     }
 
+    /// Shows a system-design stage; teleprompter tracking follows the stage on screen.
+    func setStage(_ index: Int) {
+        guard index != stageIndex else { return }
+        logTeleprompter()
+        stageIndex = index
+        resetTracking()
+        retrack()
+    }
+
     /// Words the candidate has said (finals) or is saying (interim).
     func heard(_ text: String, interim: Bool) {
-        guard current != nil, !interim else { return }
+        guard current != nil else { return }
+        lastSpokeAt = Date()
+        guard !interim else { return }
         if tracker == nil { retrack() }
-        if tracker?.hear(text) == true { publishTracking() }
+        if tracker?.hear(text) == true {
+            lastProgressAt = Date()
+            publishTracking()
+        }
+    }
+
+    /// The point to say next when the candidate has stalled: they spoke during this answer, then
+    /// paused, and covered nothing new for a few seconds.
+    func sayNext(at now: Date) -> String? {
+        guard let next = nextPoint, let spoke = lastSpokeAt, spoke > answerShownAt,
+              now.timeIntervalSince(spoke) >= 1.5, now.timeIntervalSince(lastProgressAt) >= 4,
+              let point = trackedPoints.first(where: { $0.id == next }) else { return nil }
+        return MarkedText.plain(point.text)
+    }
+
+    private func note(_ text: String) {
+        detectionNote = text
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if detectionNote == text { detectionNote = nil }
+        }
     }
 
     /// Records how much of the current script the candidate covered, before moving off it.
@@ -404,6 +443,8 @@ final class Copilot {
     }
 
     private func resetTracking() {
+        answerShownAt = Date()
+        lastProgressAt = Date()
         tracker = nil
         trackedPoints = []
         covered = []
@@ -413,12 +454,19 @@ final class Copilot {
     /// Re-parses the current script while it streams, keeping coverage already earned.
     private func retrack() {
         guard let a = current else { return }
-        let points = ScriptParser.points(a.full)
+        let points = ScriptParser.points(trackedText(a))
         guard points != trackedPoints || tracker == nil else { return }
         trackedPoints = points
         // Point ids are positional and the script only grows while streaming, so coverage carries over.
         tracker = TeleprompterTracker(points: points, carrying: tracker)
         publishTracking()
+    }
+
+    /// The text being followed: the visible stage for staged system-design answers, else the whole script.
+    private func trackedText(_ a: CopilotAnswer) -> String {
+        guard a.mode == .systemDesign else { return a.full }
+        let stages = ScriptParser.stages(a.full)
+        return stages.count > 1 ? stages[min(stageIndex, stages.count - 1)].body : a.full
     }
 
     private func publishTracking() {
