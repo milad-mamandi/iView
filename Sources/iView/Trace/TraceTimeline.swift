@@ -39,8 +39,17 @@ struct TraceTimeline {
     }
 
     /// The active profile as it was when the session started.
-    var profile: Profile? {
-        guard let json = text(startEvent?["profile"]), let data = json.data(using: .utf8) else { return nil }
+    var profile: Profile? { decodeProfile(startEvent?["profile"]) }
+
+    /// The profile answers were written for at `date`: the start profile, or the one the copilot
+    /// switched to later (`context.profile`, after a switch or an edit mid-session).
+    func profile(at date: Date) -> Profile? {
+        guard let e = events.last(where: { $0.type == TraceType.contextProfile && $0.t <= date }) else { return profile }
+        return decodeProfile(e["profile"])
+    }
+
+    private func decodeProfile(_ value: TraceValue?) -> Profile? {
+        guard let json = text(value), let data = json.data(using: .utf8) else { return nil }
         return try? Store.decoder.decode(Profile.self, from: data)
     }
 

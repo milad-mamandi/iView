@@ -144,16 +144,30 @@ struct Replayer {
                             adjust: (inout AppSettings) -> Void = { _ in }) -> [AnswerCase] {
         var settings = tl.settings ?? (try? Store.decoder.decode(AppSettings.self, from: Data(record.settingsSnapshot.utf8))) ?? AppSettings()
         adjust(&settings)
-        let profile = tl.profile
-        let utterances = record.utterances.isEmpty ? tl.utterances : record.utterances
-        let answers = record.answers.isEmpty ? tl.answers : record.answers
-        let retriever = Retriever(profile: profile)
+        // Times come from the trace (milliseconds); a saved record keeps whole seconds only.
+        let utterances = tl.utterances.isEmpty ? record.utterances : tl.utterances
+        let started = Dictionary(tl.answers.map { ($0.id, $0.createdAt) }, uniquingKeysWith: { first, _ in first })
+        let answers = (record.answers.isEmpty ? tl.answers : record.answers).map { a in
+            var a = a
+            a.createdAt = started[a.id] ?? a.createdAt
+            return a
+        }
+        // One retriever per profile version the session used.
+        var retrievers: [String: Retriever] = [:]
+        func retriever(for p: Profile?) -> Retriever {
+            let key = p.map { "\($0.id)-\($0.updatedAt.timeIntervalSince1970)" } ?? "none"
+            if let r = retrievers[key] { return r }
+            let r = Retriever(profile: p)
+            retrievers[key] = r
+            return r
+        }
         return answers.compactMap { a in
             // Cut-off answers aren't a fair "original" to judge a new answer against.
             guard a.kind == .answer, !a.full.isEmpty, a.status != .cancelled else { return nil }
             let flags = record.flags.filter { $0.answerID == a.id }
             let rating = record.rating(for: a.id)
             if flaggedOnly && flags.isEmpty && rating?.good != false { return nil }
+            let profile = tl.profile(at: a.createdAt)
             let upTo = utterances.filter { $0.start <= a.createdAt }
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
             let detection = tl.detection(for: a.id)
@@ -162,7 +176,7 @@ struct Replayer {
             let builder = AnswerPrompt(profile: profile, settings: settings,
                                        ledger: LedgerBuilder.ledger(before: a.createdAt, answers: answers, profile: profile),
                                        conversation: Transcript.format(upTo, maxChars: 5000),
-                                       lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever,
+                                       lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever(for: profile),
                                        rightNow: tl.localFacts(at: a.createdAt)?.promptBlock(a.createdAt) ?? "")
             return AnswerCase(sessionID: record.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,

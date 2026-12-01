@@ -46,3 +46,7 @@ _Avoid_: recording, run
 
 **Session override**:
 A setting that applies to one **Interview session** only and is never saved, such as a mock interview turning **Auto-answer** off.
+
+**Session context**:
+What **Answers** are tailored to at a given moment of an **Interview session**: the active profile and where the candidate is right now (place, local time, weather).
+_Avoid_: context (alone; too vague)

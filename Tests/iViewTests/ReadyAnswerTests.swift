@@ -173,12 +173,20 @@ extension DataFolderTests {
         #expect(details.contains("New prep fact") && !details.contains("Old prep fact"))
         #expect(details.contains(claim.detail)) // what was already said stays
         #expect(app.localFacts?.city == "Lisbon")
+        app.copilot.startAnswer(question: "Why this job?", mode: .motivation, isFollowUp: false)
+        try await waitUntil { app.copilot.current?.status == .done }
 
         let id = try #require(app.currentSessionID)
         app.stopSession()
         try await waitUntil { app.currentSessionID == nil }
-        #expect(app.sessions.session(id)?.profileName == "Right job")
-        #expect(TraceTimeline.load(id).events.contains { $0["action"]?.string == "profileChanged" })
+        let record = try #require(app.sessions.session(id))
+        #expect(record.profileName == "Right job")
+        let tl = TraceTimeline.load(id)
+        #expect(tl.events.contains { $0["action"]?.string == "profileChanged" })
+        // Replay rebuilds each answer from the profile it was written for.
+        let cases = Replayer.answerCases(tl, record: record, flaggedOnly: false)
+        #expect(cases.map { $0.prompt.profile?.name } == ["Wrong job", "Right job"])
+        #expect(cases[1].prompt.ledger.contains { $0.detail == "New prep fact" })
     }
 }
 }

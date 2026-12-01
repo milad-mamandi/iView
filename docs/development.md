@@ -72,6 +72,7 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 - Tests that only need a trace on disk can use `tempTracer()` (`TraceTests.swift`), which writes to a temp folder and needs no global state.
 - Build traces in memory with `TraceBuilder` (`SessionTraceTests.swift`). It provides `utterance`, `answer`, `add`, `blob` and `timeline`.
 - Use `FakeLLM(delay: .zero, responder:)` or `scriptedLLM(judge:answer:)` (`TuningTests.swift`) for deterministic model output. In `AppState` tests, set `app.llmOverride` and `app.transcriber.audioEnabled = false`.
+- Test copilot behaviour without the app through `TestHost` (`CopilotHostTests.swift`), the second `CopilotHost` adapter: set its settings, model, transcript and `SessionContext`, and call `host.copilot()`.
 - Unit-test logging never writes files; `Log.mirrorFiles` is off under tests.
 
 ## Conventions

@@ -41,7 +41,7 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 
 - `settings: AppSettings`. Saved to `settings.json` on every change; hotkeys are re-registered when they change.
 - `transcript: Transcript` and `transcriber: LiveTranscriber`.
-- `copilot: Copilot`: answers, current answer, mode lock, Story Ledger, teleprompter state.
+- `copilot: Copilot`: answers, current answer, mode lock, Story Ledger, teleprompter state. Copilot sees the app only through `CopilotHost` (settings in effect, model client, transcript, `SessionContext`, notices); `AppState` is that host live, and tests use `TestHost`.
 - `profiles: ProfileStore`, `sessions: SessionStore`, `mock: MockInterviewer`.
 - `localFacts`: place, local time and weather for small talk (refreshed at session start); `showReady` for the overlay's Ready panel.
 - `session: InterviewSession?`: the interview being recorded. It owns the `Tracer`, flags, autosave timers, the audio recorder and settings overrides for that session only (`effectiveSettings` applies them; a mock interview turns auto-answer off this way, without touching saved settings).
