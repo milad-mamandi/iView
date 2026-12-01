@@ -110,7 +110,8 @@ final class SessionStore {
     init() { reload() }
 
     func reload() {
-        sessions = Store.loadAll(SessionRecord.self, in: "sessions").sorted { $0.startedAt > $1.startedAt }
+        let loaded = Store.loadAll(SessionRecord.self, in: "sessions").sorted { $0.startedAt > $1.startedAt }
+        if loaded.map(\.id) != sessions.map(\.id) || loaded.map(\.report) != sessions.map(\.report) { sessions = loaded }
     }
 
     func session(_ id: UUID?) -> SessionRecord? { sessions.first { $0.id == id } }

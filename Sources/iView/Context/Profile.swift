@@ -136,7 +136,7 @@ struct Profile: Codable, Hashable, Identifiable {
     var extraDocs: [ContextDoc] = []
     var stories: [Story] = []
     var prep: PrepPack?
-    var updatedAt = Date()
+    var updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
 
     init() {}
 
@@ -198,7 +198,8 @@ final class ProfileStore {
     init() { reload() }
 
     func reload() {
-        profiles = Store.loadAll(Profile.self, in: "profiles").sorted { $0.updatedAt > $1.updatedAt }
+        let loaded = Store.loadAll(Profile.self, in: "profiles").sorted { $0.updatedAt > $1.updatedAt }
+        if loaded != profiles { profiles = loaded }
     }
 
     func profile(_ id: UUID?) -> Profile? {
@@ -217,7 +218,8 @@ final class ProfileStore {
         guard let i = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         guard profiles[i] != profile else { return }
         var p = profile
-        p.updatedAt = Date()
+        // Whole seconds, so the on-disk copy (ISO-8601) compares equal to memory after a save.
+        p.updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
         profiles[i] = p
         save(p)
     }
