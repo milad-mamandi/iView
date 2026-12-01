@@ -83,15 +83,7 @@ enum CLI {
 
     /// Runs synchronously (the async work happens off the main thread) and returns the exit code.
     static func run(_ args: [String]) -> Int32 {
-        final class Box: @unchecked Sendable { var code: Int32 = 0 }
-        let box = Box()
-        let done = DispatchSemaphore(value: 0)
-        Task.detached {
-            box.code = await main(args)
-            done.signal()
-        }
-        done.wait()
-        return box.code
+        runBlocking { await main(args) }
     }
 
     static func main(_ args: [String]) async -> Int32 {
@@ -107,7 +99,7 @@ enum CLI {
         let modelsLine = ModelRole.allCases.map { "\($0.rawValue)=\(llm.model($0).provider.rawValue):\(llm.model($0).model)" }.joined(separator: " ")
         print("Data: \(Store.root.path)\nModels: \(modelsLine)\(llm is FakeLLM ? " (FAKE: IVIEW_FAKE_LLM=1)" : "") · prompts \(PromptRegistry.version)")
         do {
-            if args.contains("--eval") { return try await EvalRunner(llm: llm).runCLI(o) }
+            if args.contains("--eval") { return try await eval(o, llm: llm) }
             return try await replay(o, llm: llm)
         } catch {
             FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
@@ -174,5 +166,45 @@ enum CLI {
         }
         print("Report: \(dir.appendingPathComponent("report.md").path)")
         return 0
+    }
+
+    static func eval(_ o: Options, llm: any LLMClient) async throws -> Int32 {
+        let runner = EvalRunner(llm: llm)
+        if o.fromFlags {
+            print("Added \(EvalStore.promoteLabels(sessions: loadSessions())) test case(s) from your labels.")
+        }
+        var cases = EvalStore.all()
+        if let k = o.kind {
+            guard let kind = EvalCase.Kind(rawValue: k) else { throw UsageError(description: "--kind must be detection or answer") }
+            cases = cases.filter { $0.kind == kind }
+        }
+        guard !cases.isEmpty else {
+            print("No test cases yet. Flag moments and rate answers in the debrief, then run with --from-flags (or use Save as test case).")
+            return 0
+        }
+        let answerCount = cases.filter { $0.kind == .answer }.count
+        print("Running \(cases.count) case(s): \(cases.count - answerCount) detection, \(answerCount) answer (≈\(cases.count - answerCount + answerCount * 2) model calls).")
+        if answerCount > 10 && !o.yes && !(llm is FakeLLM) {
+            print("That's \(answerCount * 2) calls for answer cases. Re-run with --yes, or use --kind detection.")
+            return 2
+        }
+        let previous = EvalStore.lastRun()
+        var results: [EvalRunner.Result] = []
+        for c in cases { results.append(await runner.run(c)) }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let dir = try RunReport.write(markdown: EvalRunner.markdown(results, previous: previous), json: enc.encode(results),
+                                      kind: "eval", to: o.out)
+        for kind in EvalCase.Kind.allCases {
+            let r = results.filter { $0.kind == kind }
+            guard !r.isEmpty else { continue }
+            print("\(kind.rawValue): \(r.filter(\.pass).count)/\(r.count) pass")
+        }
+        let newlyFailing = results.filter { !$0.pass && previous[$0.caseID] == true }
+        let newlyPassing = results.filter { $0.pass && previous[$0.caseID] == false }
+        if !previous.isEmpty { print("Since last run: \(newlyPassing.count) now pass, \(newlyFailing.count) now fail") }
+        for r in newlyFailing { print("  REGRESSED: \(r.title) — \(r.detail)") }
+        print("Report: \(dir.appendingPathComponent("report.md").path)")
+        return results.allSatisfy(\.pass) ? 0 : 3
     }
 }

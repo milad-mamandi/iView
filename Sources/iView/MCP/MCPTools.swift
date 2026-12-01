@@ -409,15 +409,9 @@ final class MCPTools {
         cases = Array(cases.prefix(60))
         guard !cases.isEmpty else { return "Nothing to replay." }
         let replayer = Replayer(llm: LLMService.client(settings: AppSettings.load()))
-        final class Box: @unchecked Sendable { var results: [Replayer.DetectionResult] = [] }
-        let box = Box()
-        let done = DispatchSemaphore(value: 0)
-        Task.detached {
-            box.results = await replayer.replayDetection(cases)
-            done.signal()
-        }
-        done.wait()
-        let report = Replayer.Report(sessions: [s], detection: box.results)
+        let batch = cases
+        let results = runBlocking { await replayer.replayDetection(batch) }
+        let report = Replayer.Report(sessions: [s], detection: results)
         let dir = try? report.write()
         return report.markdown + (dir.map { "\nSaved to \($0.path)" } ?? "")
     }

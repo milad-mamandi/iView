@@ -430,9 +430,7 @@ final class Copilot {
     // MARK: Helpers
 
     nonisolated static func similar(_ a: String, _ b: String) -> Bool {
-        let x = Set(Retriever.tokens(a)), y = Set(Retriever.tokens(b))
-        guard !x.isEmpty, !y.isEmpty else { return a == b }
-        return Double(x.intersection(y).count) / Double(x.union(y).count) >= 0.7
+        Retriever.overlap(a, b) >= 0.7
     }
 
     nonisolated static func sentence(containing fragment: String, in text: String) -> String? {

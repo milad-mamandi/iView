@@ -280,19 +280,8 @@ struct Replayer {
 
         /// Writes `report.md` and `results.json` under `evals/runs/<timestamp>-replay` (or `dir`).
         func write(to dir: URL? = nil) throws -> URL {
-            let out = dir ?? Store.dir("evals").appendingPathComponent("runs/\(Self.stamp())-replay", isDirectory: true)
-            try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-            try markdown.write(to: out.appendingPathComponent("report.md"), atomically: true, encoding: .utf8)
-            try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
-                .write(to: out.appendingPathComponent("results.json"))
-            return out
-        }
-
-        static func stamp() -> String {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "yyyyMMdd-HHmmss"
-            return f.string(from: Date())
+            try RunReport.write(markdown: markdown, json: JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]),
+                                kind: "replay", to: dir)
         }
     }
 }
