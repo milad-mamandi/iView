@@ -35,6 +35,10 @@ final class AppState {
     let transcript = Transcript()
     let transcriber: LiveTranscriber
     let profiles = ProfileStore()
+    let sessions = SessionStore()
+    var reportsInProgress: Set<UUID> = []
+    /// True while the current session is a mock interview (set by the mock-interview milestone).
+    var isMockSession = false
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
     private(set) var copilot: Copilot!
@@ -173,12 +177,46 @@ final class AppState {
         }
     }
 
-    /// Hook for saving the session (added with the history milestone).
-    func sessionDidStop() {}
+    func sessionDidStop() {
+        copilot.cancelAll()
+        guard settings.saveTranscripts, let start = sessionStart,
+              !transcript.utterances.isEmpty || !copilot.answers.isEmpty else { return }
+        let p = activeProfile
+        let record = SessionRecord(startedAt: start, endedAt: Date(), profileID: p?.id, profileName: p?.name ?? "No profile",
+                                   role: p?.targetRole ?? "", company: p?.company ?? "", language: settings.language,
+                                   isMock: isMockSession, utterances: transcript.utterances,
+                                   answers: copilot.answers.filter { !$0.full.isEmpty }, ledger: copilot.ledger)
+        sessions.save(record)
+        let interviewerTurns = record.utterances.filter { $0.speaker == .interviewer }.count
+        if record.duration >= 5 * 60 && interviewerTurns >= 3 {
+            generateReport(record.id)
+            show(.info, "Session saved. Your interview report is being written. Open Session History to read it.")
+        } else {
+            show(.info, "Session saved to Session History.")
+        }
+    }
+
+    func generateReport(_ id: UUID) {
+        guard let session = sessions.session(id), !reportsInProgress.contains(id) else { return }
+        reportsInProgress.insert(id)
+        let gen = ReportGenerator(llm: llm, profile: profiles.profile(session.profileID), language: session.language)
+        Task {
+            defer { reportsInProgress.remove(id) }
+            do {
+                let report = try await gen.generate(for: session)
+                guard var s = sessions.session(id) else { return }
+                s.report = report
+                sessions.save(s)
+            } catch {
+                show(.error, "Report failed: \(error.localizedDescription)")
+            }
+        }
+    }
 
     /// Called after "Delete all data" so in-memory copies are dropped too.
     func dataWasReset() {
         profiles.reload()
+        sessions.reload()
         show(.info, "All iView data deleted")
     }
 

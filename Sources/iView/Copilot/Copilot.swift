@@ -61,14 +61,6 @@ final class Copilot {
         refreshRetriever(force: true)
     }
 
-    /// Restores answers and ledger from a saved session (history view → "continue").
-    func load(answers: [CopilotAnswer], ledger: [LedgerFact]) {
-        cancelAll()
-        self.answers = answers
-        self.ledger = ledger
-        currentIndex = answers.indices.last
-    }
-
     private func refreshRetriever(force: Bool = false) {
         let p = app.activeProfile
         let key = p.map { (id: $0.id, updated: $0.updatedAt) }
