@@ -34,6 +34,9 @@ final class AppState {
 
     let transcript = Transcript()
     let transcriber: LiveTranscriber
+    let profiles = ProfileStore()
+
+    var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
 
     init() {
         settings = AppSettings.load()
@@ -103,6 +106,7 @@ final class AppState {
 
     /// Called after "Delete all data" so in-memory copies are dropped too.
     func dataWasReset() {
+        profiles.reload()
         show(.info, "All iView data deleted")
     }
 
