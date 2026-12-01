@@ -173,4 +173,5 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p13-auto-flag-settings` | Automatic-flag thresholds at the plan's values (4 s slow answer, 45 s silent channel) and adjustable in Settings; mode-to-request mapping documented |
 | `p14-review-fixes` | Fixes from the whole-project code review: stop/start race, Deepgram leak and thread races, own-write reloads, faster recovery, Phone Mode port errors, turn ends on UtteranceEnd, cut-off answers, registered prompts |
 | `p15-interview-readiness` | Phone Mode removed; xAI, Mistral, DeepSeek and OpenRouter; model tier by question type; ready answers by phase with place, time and weather; quick profiles from a resume |
-| `p16-profile-controls` | Delete button with confirmation (right-click too); overlay profile picker, switchable mid-interview |
+| `p16-profile-controls` | Delete button with confirmation (right-click too); overlay profile picker (locked during sessions since p17) |
+| `p17-profile-at-start` | The profile is picked before a session starts and locked while it runs |

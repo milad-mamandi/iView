@@ -303,7 +303,7 @@ struct ModelMenu: View {
     }
 }
 
-/// Which profile this interview uses; switchable before or during a session.
+/// Which profile this interview uses; picked before the session starts.
 struct ProfileMenu: View {
     @Environment(AppState.self) private var state
 
@@ -333,7 +333,9 @@ struct ProfileMenu: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help(active == nil ? "Pick the profile for this interview" : "Profile for this interview: \(active!.name). Click to switch")
+        .disabled(state.isRunning) // chosen before the interview starts
+        .help(state.isRunning ? "Profile for this interview: \(active?.name ?? "none"). Stop the session to pick another."
+              : active == nil ? "Pick the profile for this interview" : "Profile for this interview: \(active!.name). Click to switch")
     }
 
     static func short(_ name: String, max: Int = 18) -> String {
