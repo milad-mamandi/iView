@@ -9,7 +9,7 @@ import Foundation
 @MainActor
 final class MCPServer {
     static let supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-    static let serverVersion = "0.2.0"
+    static let serverVersion = "0.3.0"
 
     let tools: MCPTools
 
@@ -116,5 +116,8 @@ final class MCPServer {
     for an interview: research the company with your own web tools, then save what matters with add_company_notes, \
     add_story and add_prepared_answer, so the live overlay can use it during the interview. Most tools default to the \
     active profile when profile_id is omitted. Mark any detail you invent (not from the user's resume) by wrapping it in ⟦ ⟧.
+
+    If you are working on iView's own source code, list_flags, get_session_trace, get_copilot_qa, get_prompt, get_insights and \
+    run_detection_replay show where the copilot failed in real interviews and let you check a fix; see the improve_copilot prompt.
     """
 }

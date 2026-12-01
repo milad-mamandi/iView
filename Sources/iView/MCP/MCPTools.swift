@@ -350,7 +350,7 @@ final class MCPTools {
                 (category == nil || f.category == category) && (source == nil || (source == "auto") == f.isAuto)
             }.sorted { $0.at < $1.at }
             guard !flags.isEmpty else { continue }
-            lines.append("## \(s.title) · \(s.startedAt.formatted(date: .abbreviated, time: .shortened)) · id \(s.id.uuidString) · build \(s.gitCommit) · prompts \(s.promptVersion)")
+            lines.append("## \(s.title) · \(s.startedAt.formatted(date: .abbreviated, time: .shortened)) · id \(s.id.uuidString) · build \(s.gitCommit.isEmpty ? "?" : s.gitCommit) · prompts \(s.promptVersion.isEmpty ? "?" : s.promptVersion)")
             let utterances = s.utterances
             for f in flags {
                 let t = Int(f.at.timeIntervalSince(s.startedAt))
