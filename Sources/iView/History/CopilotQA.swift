@@ -86,9 +86,9 @@ enum CopilotQA {
         SETTINGS (fixTarget "setting:<name>"): models.fast / models.main / models.vision, autoAnswer, twoStageAnswers, verifyAnswers, \
         answer.creativity, answer.format, answer.length, stt, echoCancellation
         HEURISTICS (fixTarget "heuristic:<name>"): QuestionDetector.heuristicScore (starter phrases, weights), \
-        Copilot.onInterviewerTurn gate (score ≥ 0.3 or ≥ 8 words), QuestionDetector.isTrivial word list, Copilot.similar (0.7 Jaccard), \
+        QuestionDetector.prefilter (score ≥ 0.3 or ≥ 8 words), QuestionDetector.isTrivial word list, QuestionDetector.isRepeat (0.7 overlap), QuestionDetector.fallbackScore (0.6), \
         SignalDetector thresholds
-        CODE (fixTarget "code:<file or type>"): anything else, e.g. code:Copilot.detect, code:LiveTranscriber
+        CODE (fixTarget "code:<file or type>"): anything else, e.g. code:QuestionDetector.decide, code:LiveTranscriber
         """
     }
 
@@ -168,15 +168,17 @@ enum CopilotQA {
     }
 
     static func detectionText(_ e: TraceEvent) -> String {
-        if e.type == TraceType.detectSkip {
-            return "skipped before the model (\(e["reason"]?.string ?? "?"), heuristic \(String(format: "%.2f", e["score"]?.double ?? 0)))"
-        }
         let took = e["ms"]?.int.map { " in \(ms($0))" } ?? ""
-        switch e["action"]?.string {
-        case "answered": return "answered as \"\(e["question"]?.string ?? "")\" (\(e["mode"]?.string ?? ""))\(took)"
-        case "noQuestion": return "model said no answer needed\(took)"
-        case "similarToLast": return "skipped as a repeat of the previous question\(took)"
-        default: return e["action"]?.string ?? "?"
+        switch Detection(event: e) {
+        case .skipped(.emptyTranscript)?: return "skipped: nothing transcribed yet"
+        case .skipped(let r)?:
+            return "skipped before the model (\(r.rawValue), heuristic \(String(format: "%.2f", e["score"]?.double ?? 0)))"
+        case .answered(let q, let m, _)?: return "answered as \"\(q)\" (\(m.rawValue))\(took)"
+        case .noQuestion?: return "model said no answer needed\(took)"
+        case .repeatQuestion?: return "skipped as a repeat of the previous question\(took)"
+        case .fallback(let q, let err)?: return "detection failed (\(err)); answered the turn as said: \"\(q)\""
+        case .failed(let err)?: return "detection failed: \(err)"
+        case .unknown?, nil: return e["action"]?.string ?? "?"
         }
     }
 

@@ -17,14 +17,11 @@ struct EvalRunner {
     func run(_ c: EvalCase) async -> Result {
         switch c.kind {
         case .detection:
-            let u = Utterance(speaker: .interviewer, text: c.utteranceText, start: c.createdAt, end: c.createdAt)
-            let dc = Replayer.DetectionCase(sessionID: c.sessionID ?? c.id, utterance: u, at: c.createdAt, transcript: c.transcript,
-                                            lastQuestion: c.lastQuestion, original: .unknown, expected: c.shouldAnswer, labelReason: nil)
-            let d = await Replayer(llm: llm).decide(dc)
+            let d = await QuestionDetector(llm: llm).decide(c.detectionInput, answerNow: false)
             var pass = c.shouldAnswer.map { d.answers == $0 } ?? true
             var why = "expected \(c.shouldAnswer == false ? "no answer" : "an answer"), got \(d.text)"
-            if pass, case .answered(let q, let m) = d {
-                if let mode = c.expectedMode, InterviewMode.from(m) != InterviewMode.from(mode) {
+            if pass, case .answered(let q, let m, _) = d {
+                if let mode = c.expectedMode, m != InterviewMode.from(mode) {
                     pass = false; why += "; expected mode \(mode)"
                 }
                 if let eq = c.expectedQuestion, !eq.isEmpty, Retriever.overlap(eq, q) < 0.4 {

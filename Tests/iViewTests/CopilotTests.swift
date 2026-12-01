@@ -99,8 +99,8 @@ import Foundation
 
 @Suite struct CopilotHelperTests {
     @Test func similarity() {
-        #expect(Copilot.similar("Tell me about yourself", "Can you tell me about yourself?"))
-        #expect(!Copilot.similar("Design a cache", "Why do you want to leave?"))
+        #expect(QuestionDetector.isRepeat("Can you tell me about yourself?", of: "Tell me about yourself"))
+        #expect(!QuestionDetector.isRepeat("Why do you want to leave?", of: "Design a cache"))
     }
 
     @Test func sentenceExtraction() {

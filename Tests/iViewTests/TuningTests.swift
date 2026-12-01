@@ -103,7 +103,7 @@ func scriptedLLM(judge: String = #"{"winner":"B","scoreA":4,"scoreB":8,"reason":
                  answer: String? = nil) -> FakeLLM {
     FakeLLM(delay: .zero, responder: { role, req in
         if req.system == AnswerJudge.system { return judge }
-        if let answer, !req.system.contains("Reply with ONLY a JSON object: {\"needsAnswer\"") { return answer }
+        if let answer, req.system != QuestionDetector.systemPrompt { return answer }
         return FakeLLM.defaultResponse(role, req)
     })
 }
@@ -127,24 +127,24 @@ struct ReplayerTests {
         #expect(cases.count == 2)
         let c = cases[0]
         #expect(c.utterance.id == u && c.expected == true && c.original == .noQuestion)
-        #expect(c.transcript.contains("walk me through") && !c.transcript.contains("Sure, so"))
+        #expect(c.input.transcript.contains("walk me through") && !c.input.transcript.contains("Sure, so"))
         #expect(cases[1].expected == nil)
     }
 
     @Test func verdicts() {
-        let yes = Replayer.Decision.answered(question: "q", mode: "technical")
+        let yes = Detection.answered(question: "q", mode: .technical, isFollowUp: false)
         #expect(Replayer.verdict(original: .noQuestion, new: yes, expected: true) == .fixed)
-        #expect(Replayer.verdict(original: yes, new: .skipped("lowScore"), expected: true) == .regressed)
+        #expect(Replayer.verdict(original: yes, new: .skipped(.lowScore), expected: true) == .regressed)
         #expect(Replayer.verdict(original: .noQuestion, new: .noQuestion, expected: true) == .stillWrong)
         #expect(Replayer.verdict(original: yes, new: .noQuestion, expected: nil) == .changed)
-        #expect(Replayer.verdict(original: .noQuestion, new: .skipped("trivial"), expected: nil) == .same)
+        #expect(Replayer.verdict(original: .noQuestion, new: .skipped(.trivial), expected: nil) == .same)
     }
 
     @Test func detectionReplayShowsTheFix() async {
         let (b, r, _) = missedQuestionSession()
         let results = await Replayer(llm: scriptedLLM()).replayDetection(Replayer.detectionCases(b.timeline, record: r))
         #expect(results[0].verdict == .fixed) // the fake detector answers clear questions
-        #expect(results[1].new == .skipped("lowScore"))
+        #expect(results[1].new == .skipped(.lowScore))
         let md = Replayer.Report(sessions: [r], detection: results).markdown
         #expect(md.contains("Fixed: 1") && md.contains("### fixed:"))
     }

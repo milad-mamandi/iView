@@ -98,7 +98,7 @@ struct DebriefModel {
 
     /// What auto-detect decided for an interviewer turn (skip, no question, answered…).
     func detection(forUtterance id: UUID) -> TraceEvent? {
-        timeline.events.last { ($0.type == TraceType.detectSkip || $0.type == TraceType.detectResult) && $0["utterance"]?.uuid == id }
+        timeline.events.last { $0["utterance"]?.uuid == id && Detection(event: $0) != nil }
     }
 
     /// The interviewer's words just before an answer started (what was actually asked).

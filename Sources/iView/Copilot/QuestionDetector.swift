@@ -1,6 +1,8 @@
 import Foundation
 
-/// Decides whether the interviewer's latest turn needs an answer, and what kind.
+/// Decides whether the interviewer's latest turn needs an answer, and what kind: the whole
+/// `Detection`, from the free pre-check through the model to the repeat check and the fallback.
+/// Live (`Copilot`), replay (`Replayer`) and evals (`EvalRunner`) all go through `decide`.
 struct QuestionDetector {
     struct Result: Decodable, Equatable {
         var needsAnswer: Bool
@@ -86,5 +88,63 @@ struct QuestionDetector {
         prompt += "\nClassify the interviewer's latest turn."
         let request = LLMRequest(system: Self.systemPrompt, messages: [.user(prompt)], maxTokens: 600, effort: .low, minimalLatency: true)
         return try await llm.completeJSON(.fast, request, as: Result.self, purpose: .detect)
+    }
+
+    // MARK: Detection
+
+    /// What a detection reads.
+    struct Input: Equatable, Sendable {
+        /// The interviewer turn being decided (empty for Answer now before the interviewer has spoken).
+        var turn: String
+        /// The conversation up to the turn, formatted for the prompt.
+        var transcript: String
+        /// The question of the most recent answer.
+        var lastQuestion: String?
+    }
+
+    static let transcriptChars = 3_500
+    /// The heuristic score above which a turn is answered as said when the model fails.
+    static let fallbackScore = 0.6
+
+    /// Builds the input the same way live and in replay. The transcript holds finished lines only (no
+    /// "still speaking" text), so a past moment can be rebuilt exactly from its trace. The last question
+    /// is the most recent *answer's*: a recap or other response in between doesn't count.
+    static func input(turn: Utterance?, conversation: [Utterance], answers: [CopilotAnswer]) -> Input {
+        Input(turn: turn?.text ?? "", transcript: Transcript.format(conversation, maxChars: transcriptChars),
+              lastQuestion: answers.last { $0.kind == .answer }?.question)
+    }
+
+    /// The free check before any model call: why the turn is skipped, or nil when it's worth classifying.
+    static func prefilter(_ text: String) -> Detection.SkipReason? {
+        if isTrivial(text) { return .trivial }
+        // Short non-questions don't earn a model call.
+        if heuristicScore(text) < 0.3 && text.split(separator: " ").count < 8 { return .lowScore }
+        return nil
+    }
+
+    /// Whether a detected question repeats the one last answered.
+    static func isRepeat(_ question: String, of last: String) -> Bool {
+        Retriever.overlap(last, question) >= 0.7
+    }
+
+    /// Decides one turn. `answerNow` is the candidate asking for an answer: no pre-check, no repeat
+    /// check, and a failed model still answers the turn.
+    func decide(_ input: Input, answerNow: Bool) async -> Detection {
+        if !answerNow, let skip = Self.prefilter(input.turn) { return .skipped(skip) }
+        guard !input.transcript.isEmpty else { return .skipped(.emptyTranscript) }
+        do {
+            let r = try await classify(transcript: input.transcript, lastQuestion: input.lastQuestion, force: answerNow)
+            guard r.needsAnswer, !r.question.isEmpty else { return .noQuestion }
+            if !answerNow, let last = input.lastQuestion, Self.isRepeat(r.question, of: last) {
+                return .repeatQuestion(question: r.question)
+            }
+            return .answered(question: r.question, mode: r.interviewMode, isFollowUp: r.isFollowUp ?? false)
+        } catch {
+            let turn = input.turn.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !turn.isEmpty, answerNow || Self.heuristicScore(turn) >= Self.fallbackScore {
+                return .fallback(question: turn, error: error.localizedDescription)
+            }
+            return .failed(error.localizedDescription)
+        }
     }
 }

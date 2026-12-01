@@ -57,7 +57,7 @@ Prompts live in the source. `get_prompt` (MCP) or `PromptRegistry.sourceFile` te
 | `mode.<name>` | `Sources/iView/Copilot/InterviewMode.swift` |
 | `creativity.<level>` | `Sources/iView/App/Settings.swift` / `PromptLibrary.swift` |
 
-The detection gate is the heuristic score in `QuestionDetector.heuristicScore`. `Copilot.onInterviewerTurn` calls the model only when the score is 0.3 or more, or the turn has 8 or more words.
+The detection gate is `QuestionDetector.prefilter`, built on the heuristic score in `QuestionDetector.heuristicScore`: the model is called only when the score is 0.3 or more, or the turn has 8 or more words. All of detection (pre-check, classifier, repeat check, fallback) is `QuestionDetector.decide`, so a fix there is exactly what replay and evals test.
 
 ## 5. Prove it
 

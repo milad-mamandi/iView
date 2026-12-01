@@ -50,10 +50,12 @@ Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "
 | `stt.engine` | `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`, `languageChanged`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `language`, `error` | `LiveTranscriber` |
 | `audio.silent` | `speaker`, `state` (`silent` with `since` and `neverHeard`, `resumed` with `seconds`) | Silence watch (after the silent-channel setting, default 45 s) |
 | `audio.start` | `speaker`, `file`, `start` | `SessionAudioRecorder` |
-| `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score` | `Copilot.onInterviewerTurn` |
+| `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score`, `force` | `Copilot.onInterviewerTurn` |
 | `detect.call` | `force`, `utterance` | `Copilot.detect` |
 | `detect.result` | `action` (`answered`, `noQuestion`, `similarToLast`, `emptyTranscript`, `superseded`), `force`, `utterance`, `ms`, `needsAnswer`, `question`, `mode`, `isFollowUp`, `answer` | `Copilot.detect` |
-| `detect.error` | `error`, `force`, `utterance`, `answer` (fallback answer, if any) | `Copilot.detect` |
+| `detect.error` | `error`, `force`, `utterance`, `ms`, `answer` and `question` (the fallback answer, if any) | `Copilot.detect` |
+
+The three `detect.*` decision events are written and read by one type, `Detection` (`Detection.trace` and `Detection(event:)`). Readers (`Replayer`, `SignalDetector`, `CopilotQA`, the debrief) decode through it, never by matching `action` strings. `superseded` is not a decision and decodes to nil. A `detect.error` with an `answer` decodes as a fallback answer, including in traces written before the `question` field existed.
 | `llm.call` | `call`, `purpose`, `role`, `provider`, `model`, `system` (blob), `messages` (blob), `images`, `maxTokens`, `effort`, `minimalLatency` | `LLMClient.stream` |
 | `llm.first` | `call`, `ttftMs` | `LLMClient.stream` |
 | `llm.done` | `call`, `purpose`, `model`, `ttftMs`, `totalMs`, `chars`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `stopReason`, `servedModel`, `response` (blob) | `LLMClient.stream` |
@@ -102,7 +104,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 
 | Signal | Category | Rule |
 |---|---|---|
-| `answerNowAfterSkip` | missedQuestion | Answer now within 20 s of a `detect.skip` / `noQuestion` / `similarToLast` (only with auto-answer on) |
+| `answerNowAfterSkip` | missedQuestion | Answer now within 20 s of an automatic decision that skipped the turn, found no question, or called it a repeat (only with auto-answer on) |
 | `answerNowAfterAuto` | wrongQuestion | Answer now within 20 s of an automatic answer |
 | `answerNowNoDetection` | missedQuestion | Answer now with no detection in the last 20 s |
 | `unansweredQuestion` | missedQuestion | An interviewer turn with heuristic score ≥ 0.6 and no answer started within 30 s |

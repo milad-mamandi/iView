@@ -10,30 +10,13 @@ struct Replayer {
 
     // MARK: Detection
 
-    enum Decision: Equatable, Codable {
-        case skipped(String), noQuestion, repeatOfLast, answered(question: String, mode: String), failed(String), unknown
-
-        var answers: Bool { if case .answered = self { true } else { false } }
-
-        var text: String {
-            switch self {
-            case .skipped(let r): "skipped (\(r))"
-            case .noQuestion: "no question"
-            case .repeatOfLast: "repeat of last question"
-            case .answered(let q, let m): "answered “\(q)” [\(m)]"
-            case .failed(let e): "failed: \(e)"
-            case .unknown: "not recorded"
-            }
-        }
-    }
-
     struct DetectionCase {
         var sessionID: UUID
         var utterance: Utterance
         var at: Date
-        var transcript: String
-        var lastQuestion: String?
-        var original: Decision
+        /// What detection read at that moment, rebuilt the way live builds it.
+        var input: QuestionDetector.Input
+        var original: Detection
         /// From your labels: true = should have answered, false = shouldn't have; nil = unlabeled.
         var expected: Bool?
         var labelReason: String?
@@ -46,27 +29,19 @@ struct Replayer {
 
     struct DetectionResult {
         var c: DetectionCase
-        var new: Decision
+        var new: Detection
         var verdict: Verdict
     }
 
-    static func originalDecision(_ tl: TraceTimeline, utterance: UUID) -> Decision {
-        guard let e = tl.events.last(where: { ($0.type == TraceType.detectSkip || $0.type == TraceType.detectResult
-            || $0.type == TraceType.detectError) && $0["utterance"]?.uuid == utterance && $0["force"]?.bool != true }) else { return .unknown }
-        switch e.type {
-        case TraceType.detectSkip: return .skipped(e["reason"]?.string ?? "?")
-        case TraceType.detectError: return .failed(e["error"]?.string ?? "?")
-        default:
-            switch e["action"]?.string {
-            case "answered": return .answered(question: e["question"]?.string ?? "", mode: e["mode"]?.string ?? "")
-            case "noQuestion": return .noQuestion
-            case "similarToLast": return .repeatOfLast
-            default: return .unknown
-            }
-        }
+    /// What live decided for an automatic turn (Answer now presses are left out).
+    static func originalDecision(_ tl: TraceTimeline, utterance: UUID) -> Detection {
+        tl.events.last { e in
+            e["utterance"]?.uuid == utterance && e["force"]?.bool != true && Detection(event: e) != nil
+        }.flatMap(Detection.init(event:)) ?? .unknown
     }
 
-    /// One case per interviewer turn, with the transcript as it was when the turn ended.
+    /// One case per interviewer turn, with the conversation as it was when the turn ended. Turns that
+    /// arrived while auto-answer was off are left out: detection never ran on them.
     static func detectionCases(_ tl: TraceTimeline, record: SessionRecord?) -> [DetectionCase] {
         let utterances = tl.utterances.isEmpty ? (record?.utterances ?? []) : tl.utterances
         let answers = tl.answers.isEmpty ? (record?.answers ?? []) : tl.answers
@@ -90,32 +65,22 @@ struct Replayer {
                 expected[u] = (false, "answer was replaced within seconds (premature trigger)")
             }
         }
-        return interviewerTurns.map { u, at in
-            let upTo = utterances.filter { $0.start <= at }
-            let last = answers.last { $0.kind == .answer && $0.createdAt < at }?.question
-            return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, transcript: Transcript.format(upTo, maxChars: 3500),
-                                 lastQuestion: last, original: originalDecision(tl, utterance: u.id),
+        return interviewerTurns.compactMap { u, at in
+            let original = originalDecision(tl, utterance: u.id)
+            if original == .skipped(.autoAnswerOff) { return nil }
+            let input = QuestionDetector.input(turn: u, conversation: utterances.filter { $0.start <= at },
+                                               answers: answers.filter { $0.createdAt < at })
+            return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
                                  expected: expected[u.id]?.0, labelReason: expected[u.id]?.1)
         }
     }
 
-    /// Runs the live gate and detector on one case, exactly as `Copilot.onInterviewerTurn` would now.
-    func decide(_ c: DetectionCase) async -> Decision {
-        let text = c.utterance.text
-        if QuestionDetector.isTrivial(text) { return .skipped("trivial") }
-        let score = QuestionDetector.heuristicScore(text)
-        if score < 0.3 && text.split(separator: " ").count < 8 { return .skipped("lowScore") }
-        do {
-            let r = try await QuestionDetector(llm: llm).classify(transcript: c.transcript, lastQuestion: c.lastQuestion, force: false)
-            guard r.needsAnswer, !r.question.isEmpty else { return .noQuestion }
-            if let last = c.lastQuestion, Copilot.similar(last, r.question) { return .repeatOfLast }
-            return .answered(question: r.question, mode: r.interviewMode.rawValue)
-        } catch {
-            return .failed(error.localizedDescription)
-        }
+    /// Decides one case exactly as the live copilot would now.
+    func decide(_ c: DetectionCase) async -> Detection {
+        await QuestionDetector(llm: llm).decide(c.input, answerNow: false)
     }
 
-    static func verdict(original: Decision, new: Decision, expected: Bool?) -> Verdict {
+    static func verdict(original: Detection, new: Detection, expected: Bool?) -> Verdict {
         if let expected {
             let was = original.answers == expected, now = new.answers == expected
             return was == now ? (now ? .stillRight : .stillWrong) : (now ? .fixed : .regressed)
@@ -133,12 +98,9 @@ struct Replayer {
         return out
     }
 
-    /// Model calls a detection replay would make (turns that pass the free heuristic gate).
+    /// Model calls a detection replay would make (turns that pass the free pre-check).
     static func detectionCalls(_ cases: [DetectionCase]) -> Int {
-        cases.filter { c in
-            !QuestionDetector.isTrivial(c.utterance.text)
-                && (QuestionDetector.heuristicScore(c.utterance.text) >= 0.3 || c.utterance.text.split(separator: " ").count >= 8)
-        }.count
+        cases.filter { QuestionDetector.prefilter($0.input.turn) == nil && !$0.input.transcript.isEmpty }.count
     }
 
     // MARK: Answers

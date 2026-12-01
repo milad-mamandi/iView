@@ -85,9 +85,9 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.sessionID = c.sessionID
         e.sourceID = c.utterance.id
         e.sourcePromptVersion = record?.promptVersion ?? ""
-        e.transcript = c.transcript
-        e.utteranceText = c.utterance.text
-        e.lastQuestion = c.lastQuestion
+        e.transcript = c.input.transcript
+        e.utteranceText = c.input.turn
+        e.lastQuestion = c.input.lastQuestion
         e.shouldAnswer = shouldAnswer
         return e
     }
@@ -108,6 +108,11 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.wanted = wanted
         e.baseline = c.answer.full
         return e
+    }
+
+    /// What a detection case reads.
+    var detectionInput: QuestionDetector.Input {
+        QuestionDetector.Input(turn: utteranceText, transcript: transcript, lastQuestion: lastQuestion)
     }
 
     /// The prompt context to answer with the current prompt code.

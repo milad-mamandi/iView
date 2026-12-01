@@ -78,7 +78,7 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 
 - **Branches and commits.** Each milestone gets its own branch (`p<N>-<topic>`) off `main`. Make several focused commits (one logical unit each, with a message explaining why), then merge into `main` with `--no-ff`. The repository is local only: never push. Make sure `scripts/test.sh` passes before merging. See the milestones table in the [README](../README.md#milestones).
 - **Persistence.** Persisted types decode tolerantly, nested ones included: declare `CodingKeys` in the type and write `init(from:)` in an extension (which keeps the memberwise initializer), falling back to defaults with `try?`, so older files keep loading. Use `Lossy<T>` to decode collections entry by entry. Never rename a stored key without a fallback.
-- **Main actor.** UI, `AppState` and the stores are `@MainActor`. Anything used by the CLI, the replayer or audio threads must stay nonisolated (`Replayer`, `QuestionDetector`, `AnswerPrompt`, `Transcript.format`, `Copilot.similar`).
+- **Main actor.** UI, `AppState` and the stores are `@MainActor`. Anything used by the CLI, the replayer or audio threads must stay nonisolated (`Replayer`, `QuestionDetector`, `AnswerPrompt`, `Transcript.format`, `Detection`).
 - **Model calls** go through `LLMClient.stream` / `complete` / `completeJSON` with a `purpose` (and `answerID` when there is one). Never call providers directly.
 - **Tracing.** New behavior that affects what the copilot does should be traced with a `TraceType` constant. Large text goes through `Trace.blob(...)`.
 - **Logging.** Use `Log`, never `print` (except CLI output) or `NSLog`. Never log transcript, prompt or response text, or keys.
