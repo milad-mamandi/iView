@@ -106,6 +106,24 @@ struct SessionRecord: Codable, Hashable, Identifiable {
             if !r.thankYouEmail.isEmpty { md += "### Thank-you email\n\n\(r.thankYouEmail)\n\n" }
         }
         if !notes.isEmpty { md += "## Notes\n\n\(notes)\n\n" }
+        if !flags.isEmpty {
+            md += "## Flags\n\n"
+            for f in flags.sorted(by: { $0.at < $1.at }) {
+                let t = Int(f.at.timeIntervalSince(startedAt))
+                let what = [f.category?.label, f.signal.map { "`\($0)`" }, f.note.isEmpty ? nil : f.note].compactMap { $0 }.joined(separator: " · ")
+                let answer = f.answerID.flatMap { id in answers.first { $0.id == id } }.map { " (answer: \($0.question))" } ?? ""
+                md += "- \(String(format: "%02d:%02d", t / 60, t % 60)) \(f.isAuto ? "auto" : "by me, \(f.source.rawValue)"): \(what)\(answer)\n"
+            }
+            md += "\n"
+        }
+        if !ratings.isEmpty {
+            md += "## Answer ratings\n\n"
+            for r in ratings {
+                let q = answers.first { $0.id == r.answerID }?.question ?? "answer"
+                md += "- \(r.good ? "👍" : "👎") \(q)\(r.wanted.isEmpty ? "" : " — needed instead: \(r.wanted)")\n"
+            }
+            md += "\n"
+        }
         md += "## Transcript\n\n" + utterances.map { "**\($0.speaker == .me ? "Me" : "Interviewer"):** \($0.text)" }.joined(separator: "\n\n") + "\n\n"
         md += "## Suggested answers\n\n"
         for a in answers where !a.full.isEmpty {

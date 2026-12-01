@@ -278,3 +278,29 @@ struct SessionAudioRecorderTests {
         #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("me.m4a").path))
     }
 }
+
+struct DebriefModelTests {
+    @Test func joinsRecordAndTrace() {
+        var b = TraceBuilder()
+        let u = UUID()
+        b.utterance(.interviewer, "How do you handle conflict?", from: 1, to: 3, id: u)
+        b.add(TraceType.detectCall, at: 3, ["utterance": .id(u)])
+        let a = b.answer(at: 4)
+        b.add(TraceType.detectResult, at: 4, ["action": "answered", "answer": .id(a), "ms": 900, "utterance": .id(u)])
+        b.add(TraceType.llmCall, at: 4, answer: a, ["call": "i", "purpose": "instant", "model": "haiku", "effort": "low"])
+        b.add(TraceType.llmDone, at: 5, answer: a, ["call": "i", "ttftMs": 600, "totalMs": 1100, "inputTokens": 3000, "outputTokens": 40])
+        b.add(TraceType.sttEngine, at: 30, ["state": "lost", "error": "socket"])
+        var record = b.timeline.record(base: nil)
+        record.flags = [SessionFlag(at: b.at(10), source: .hotkey, category: .weakAnswer, answerID: a)]
+        let m = DebriefModel(session: record, timeline: b.timeline)
+        #expect(m.metrics(for: a).detectMs == 900)
+        #expect(m.metrics(for: a).instantTTFTms == 600)
+        #expect(m.metrics(for: a).inputTokens == 3000)
+        #expect(m.detection(forUtterance: u)?["action"]?.string == "answered")
+        #expect(m.filtered(.flags).count == 1)
+        // The flagged answer, the flag and the STT drop.
+        #expect(m.filtered(.problems).count == 3)
+        #expect(m.offset(b.at(75)) == "01:15")
+        #expect(record.markdown().contains("## Flags"))
+    }
+}
