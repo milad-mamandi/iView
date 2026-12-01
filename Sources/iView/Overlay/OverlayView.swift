@@ -11,7 +11,7 @@ struct OverlayView: View {
                 if let notice = state.notice { NoticeBanner(notice: notice) }
                 TranscriptStrip()
                 Divider().overlay(Color.white.opacity(0.12))
-                OverlayContent()
+                CopilotPanel()
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)
@@ -105,19 +105,5 @@ struct StealthBadge: View {
             .font(.system(size: 13))
             .foregroundStyle(OV.you)
             .help("This window is excluded from screen sharing and recordings")
-    }
-}
-
-/// Placeholder body; the live copilot replaces this in later milestones.
-struct OverlayContent: View {
-    @Environment(AppState.self) private var state
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(state.isRunning ? "Listening…" : "Ready")
-                .font(.system(size: 15, weight: .semibold))
-            Text("Press \(state.settings.hotkeys[.startStop]?.display ?? "⇧⌘↩") to start a session.")
-                .font(.system(size: 12)).foregroundStyle(OV.dim)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
