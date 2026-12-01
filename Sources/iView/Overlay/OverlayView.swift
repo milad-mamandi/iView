@@ -265,8 +265,11 @@ struct ModelMenu: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
+        @Bindable var state = state
         let main = state.settings.models[.main] ?? AppSettings().models[.main]!
         Menu {
+            Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)
+            Divider()
             ForEach(ModelRole.allCases) { role in
                 Text("\(role.rawValue.capitalized): \(state.settings.models[role]?.display ?? "–")")
             }
@@ -283,7 +286,8 @@ struct ModelMenu: View {
             Divider()
             Button("Model settings…") { state.windows?.showSettings() }
         } label: {
-            Text(Self.short(main.model)).font(.system(size: 11, weight: .medium))
+            Text(state.settings.routing.auto ? "Auto · \(Self.short(main.model))" : Self.short(main.model))
+                .font(.system(size: 11, weight: .medium))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

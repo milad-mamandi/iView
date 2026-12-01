@@ -158,10 +158,17 @@ struct AnswerCard: View {
                 .padding(.horizontal, 5).padding(.vertical, 2)
                 .background(Capsule().fill(OV.accent.opacity(0.25)))
                 .foregroundStyle(OV.accent)
-            Text(answer.question)
-                .font(.system(size: 12, weight: .semibold))
-                .lineLimit(3)
-                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(answer.question)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(3)
+                    .textSelection(.enabled)
+                if let model = answer.model {
+                    Text("\(ModelMenu.short(model))\(answer.tier.map { " · \($0.label.lowercased())" } ?? "")")
+                        .font(.system(size: 9)).foregroundStyle(OV.dim)
+                        .help("The model that wrote this answer, picked for the question type (Settings → Models)")
+                }
+            }
             Spacer(minLength: 4)
             if answer.isActive { ProgressView().controlSize(.mini) }
             HStack(spacing: 2) {

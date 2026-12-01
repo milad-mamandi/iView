@@ -17,11 +17,14 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var verification: String?
     var refinements: [String] = []
     var screenshotCount = 0
+    /// The tier and model that wrote the full answer (shown on the answer card).
+    var tier: AnswerTier?
+    var model: String?
 
     var isActive: Bool { status == .thinking || status == .streaming }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount
+        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount, tier, model
     }
 }
 
@@ -43,6 +46,8 @@ extension CopilotAnswer {
         verification = try? c.decode(String.self, forKey: .verification)
         refinements = (try? c.decode([String].self, forKey: .refinements)) ?? []
         screenshotCount = (try? c.decode(Int.self, forKey: .screenshotCount)) ?? 0
+        tier = try? c.decode(AnswerTier.self, forKey: .tier)
+        model = try? c.decode(String.self, forKey: .model)
     }
 }
 
@@ -204,10 +209,16 @@ final class Copilot {
         logTeleprompter()
         refreshRetriever()
         answer.screenshotCount = images.count
+        let settings = app.settings
+        let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: answers.last { $0.kind == .answer }?.tier,
+                             routing: settings.routing)
+        let role = AnswerPrompt.role(for: tier, hasImages: !images.isEmpty)
+        answer.tier = tier
+        answer.model = app.llm.model(role).model
         Trace.log(TraceType.answerStart, answerID: answer.id, [
             "kind": .string(kind.rawValue), "mode": .string(mode.rawValue), "question": .string(question),
             "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger), "screenshots": .n(images.count),
-            "modeLocked": .bool(modeLock != nil),
+            "modeLocked": .bool(modeLock != nil), "tier": .string(tier.rawValue), "model": .s(answer.model),
         ])
         answers.append(answer)
         currentIndex = answers.count - 1
@@ -215,21 +226,21 @@ final class Copilot {
         detectionNote = nil
         resetTracking()
 
-        let settings = app.settings
         let system = systemPrompt(settings)
         let user = userPrompt(question: question, mode: mode, isFollowUp: isFollowUp, kind: kind, extra: extra,
                               hasImages: !images.isEmpty, settings: settings)
         prompts[answer.id] = (system, user, images)
 
         var started: [Task<Void, Never>] = []
-        let wantsInstant = settings.twoStageAnswers && kind == .answer && mode != .smallTalk && mode != .assessment
+        // A fast-tier answer arrives about as quickly as the instant line would, so it gets none.
+        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode != .assessment
         if wantsInstant {
             started.append(stream(id: answer.id, role: .fast, into: \.instant,
                                   request: AnswerPrompt.instantRequest(system: system, user: user),
                                   purpose: .instant, finishesAnswer: false))
         }
-        started.append(stream(id: answer.id, role: AnswerPrompt.role(for: mode, hasImages: !images.isEmpty), into: \.full,
-                              request: AnswerPrompt.fullRequest(system: system, user: user, mode: mode, images: images),
+        started.append(stream(id: answer.id, role: role, into: \.full,
+                              request: AnswerPrompt.fullRequest(system: system, user: user, tier: tier, images: images),
                               purpose: .full, finishesAnswer: true))
         tasks[answer.id] = started
         return answer.id
@@ -476,6 +487,16 @@ final class Copilot {
     }
 
     // MARK: Helpers
+
+    /// The tier for an answer: by question type, never lower than the answer it follows up on
+    /// (so a follow-up stays as thorough and consistent), and balanced for recaps and similar tasks.
+    nonisolated static func tier(for mode: InterviewMode, kind: CopilotAnswer.Kind, isFollowUp: Bool,
+                                 previous: AnswerTier?, routing: ModelRouting) -> AnswerTier {
+        guard kind == .answer || kind == .screen else { return .balanced }
+        let base = routing.tier(for: mode)
+        guard isFollowUp, let previous else { return base }
+        return max(base, previous)
+    }
 
     nonisolated static func similar(_ a: String, _ b: String) -> Bool {
         Retriever.overlap(a, b) >= 0.7

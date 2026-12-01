@@ -148,7 +148,9 @@ struct Replayer {
         var answer: CopilotAnswer
         var interviewer: String
         var mode: InterviewMode
-        var role: ModelRole
+        /// Tier from the session's routing settings (what the live copilot would pick).
+        var tier: AnswerTier
+        var role: ModelRole { AnswerPrompt.role(for: tier, hasImages: false) }
         var system: String
         var user: String
         var profileBrief: String
@@ -197,7 +199,8 @@ struct Replayer {
                                        conversation: Transcript.format(upTo, maxChars: 5000),
                                        lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever)
             return AnswerCase(sessionID: record.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
-                              role: AnswerPrompt.role(for: a.mode, hasImages: false), system: builder.system(),
+                              tier: Copilot.tier(for: a.mode, kind: a.kind, isFollowUp: isFollowUp, previous: nil, routing: settings.routing),
+                              system: builder.system(),
                               user: builder.user(question: a.question, mode: a.mode, isFollowUp: isFollowUp),
                               profileBrief: profile?.brief(maxResumeChars: 6_000, maxJDChars: 3_000) ?? "", wanted: rating?.wanted,
                               flags: flags, rating: rating, isFollowUp: isFollowUp, prompt: builder)
@@ -209,7 +212,7 @@ struct Replayer {
         var out: [AnswerResult] = []
         for c in cases {
             do {
-                let new = try await llm.complete(c.role, AnswerPrompt.fullRequest(system: c.system, user: c.user, mode: c.mode),
+                let new = try await llm.complete(c.role, AnswerPrompt.fullRequest(system: c.system, user: c.user, tier: c.tier),
                                                  purpose: .full)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
