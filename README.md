@@ -47,6 +47,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 | ⇧⌘R | Recap so far |
 | ⇧⌘F | Predict follow-ups |
 | ⇧⌘B | Flag this moment (something went wrong) |
+| ⇧⌘G | Show / hide ready answers |
 
 ## What's in it
 
@@ -61,12 +62,13 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
   - Sourced facts are shown in blue, invented ones in orange.
   - A Story Ledger keeps invented details consistent for the whole interview.
   - An optional verifier pass checks answers for contradictions.
-- **Control**: refine any answer ("shorter", "add metrics"), type questions, lock the mode, pick a model per role (fast, main, vision), and choose format, length, tone, STAR and creativity.
+- **Control**: refine any answer ("shorter", "add metrics"), type questions, lock the mode, pick the model per question type (speed-first, from Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter or Ollama), and choose format, length, tone, STAR and creativity.
 - **Screen analysis**: Solve, Explain, Debug, Optimize and Hint for LeetCode, HackerRank and CoderPad-style problems.
 - **Stealth**:
   - Windows are excluded from screen capture, with no Dock icon and no bot in the call.
   - A self-test confirms invisibility with a real capture and turns the badge red if the overlay is visible.
-- **Phone Mode**: answers stream to your phone over Wi-Fi via a QR code, with remote buttons.
+- **Ready answers**: by interview phase, including where you are, your local time and today's weather for small talk; a matching question shows its ready answer instantly.
+- **Quick profiles**: drop a resume (plus the job description or notes if you have them) and iView fills in the rest.
 - **Mock Interview**: an AI interviewer asks questions aloud and follows up, then scores you.
 - **MCP connector**: see below.
 - **Session History**:
@@ -88,7 +90,7 @@ Every session is saved while it runs, so a crash loses at most a few seconds. On
 
   Each trace also records the app version, git commit and settings, so results can be compared across builds.
 - **Flags:**
-  - ⇧⌘B, the ⚑ button in the overlay or Phone Mode marks a moment. A few one-click categories show for 8 s (missed question, wrong question, too slow, weak answer, wrong facts, transcript error); picking one is optional.
+  - ⇧⌘B or the ⚑ button in the overlay marks a moment. A few one-click categories show for 8 s (missed question, wrong question, too slow, weak answer, wrong facts, transcript error); picking one is optional.
   - When a session stops, iView also adds automatic flags from patterns in the trace:
     - Answer now pressed right after auto-detect skipped a turn;
     - unanswered questions;
@@ -162,7 +164,7 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p4-live-copilot` | Question detection, mode routing, streaming answers, Story Ledger, teleprompter |
 | `p5-screen-analysis` | Screenshot analysis for coding, quizzes and diagrams |
 | `p6-history-reports` | Session history, post-interview reports, ask-past-sessions |
-| `p7-extras` | Stealth self-test, Phone Mode, Mock Interview |
+| `p7-extras` | Stealth self-test, Phone Mode (removed in p15), Mock Interview |
 | `p8-mcp-connector` | MCP server, live reload of external changes, Connectors settings |
 | `p9-session-tracing` | Session traces, crash recovery, flags (manual and automatic), optional audio, Debrief tab, logging |
 | `p10-tuning-loop` | Prompt registry and versions, Copilot QA, Insights, replay and eval CLI, test cases, MCP improvement tools |
@@ -170,3 +172,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p12-review-fixes` | Fixes from the two-axis code review: tolerant decoding, prompt registration, mid-call language switch, screenshot cap, dead-channel flag, say-next nudge, toolbar model and mode menus |
 | `p13-auto-flag-settings` | Automatic-flag thresholds at the plan's values (4 s slow answer, 45 s silent channel) and adjustable in Settings; mode-to-request mapping documented |
 | `p14-review-fixes` | Fixes from the whole-project code review: stop/start race, Deepgram leak and thread races, own-write reloads, faster recovery, Phone Mode port errors, turn ends on UtteranceEnd, cut-off answers, registered prompts |
+| `p15-interview-readiness` | Phone Mode removed; xAI, Mistral, DeepSeek and OpenRouter; model tier by question type; ready answers by phase with place, time and weather; quick profiles from a resume |

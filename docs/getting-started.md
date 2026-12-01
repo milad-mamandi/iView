@@ -4,7 +4,7 @@
 
 - An Apple silicon Mac running macOS 26 or later.
 - Swift 6 from the Xcode Command Line Tools (`xcode-select --install`). Full Xcode is not needed.
-- At least one LLM provider: an Anthropic, OpenAI or Gemini API key, or a local [Ollama](https://ollama.com) server.
+- At least one LLM provider: an Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek or OpenRouter API key, or a local [Ollama](https://ollama.com) server.
 - Optional: a Deepgram API key for fast cloud transcription. Without it, iView uses Apple's on-device speech recognition.
 
 ## Build and run
@@ -30,7 +30,6 @@ macOS asks the first time each one is needed:
 | System audio recording | Start session | Transcribes the call app's audio ("Interviewer") |
 | Screen recording | Analyze screen, stealth self-test | Reads coding problems and diagrams; checks that the overlay is hidden |
 | Speech recognition | On-device transcription | Apple's local speech engine |
-| Local network | Phone Mode | Serves the answer page to your phone |
 
 If you denied one, re-enable it in System Settings → Privacy & Security.
 
@@ -52,7 +51,7 @@ In **Settings → Models**, choose a provider and model for each role:
 
 ## Your first session
 
-1. **Create a profile.** Open Profiles & Prep, click New profile, import your resume (PDF, DOCX, RTF, TXT…), and paste or fetch the job description. Click **Use for interviews**.
+1. **Create a profile.** Open Profiles & Prep, click **New profile** and drop your resume (PDF, Word, text…). Add the job description (text, link or file) and any notes if you have them, then **Create profile**. It becomes active, and iView fills in the details and your ready answers in a minute. Add your city on the Basics tab if it wasn't on your resume.
 2. **Generate prep** (optional, recommended). In the Prep tab you get:
    - a "tell me about yourself" pitch;
    - a gap analysis;

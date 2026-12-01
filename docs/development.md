@@ -48,7 +48,8 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 | `TranscriptTests` | Deepgram message parsing and model choice, utterance assembly, prompt formatting |
 | `ContextTests` | HTML and JSON-LD job-page import, plain text and RTF import, tolerant profile and prep decoding, fact markers |
 | `CopilotTests` | Trivial-turn filter, classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
-| `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; Phone Mode HTTP/SSE on real localhost, QR code, the stealth comparison; session Markdown and tolerant report decoding |
+| `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
+| `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints, model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
 | `MCPTests` | MCP protocol, profile tools, connector installer, data watcher |
 | `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
 | `AppFlowTests` | A whole session through the real `AppState` with `FakeLLM` and no audio |
@@ -88,6 +89,8 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 ## How to…
 
 **Add an LLM provider.**
+- If it speaks the OpenAI chat API, add an `OpenAIProvider.Flavor` (base URL, max-tokens key, whether it accepts `stream_options` and `reasoning_effort`) plus a `ProviderID` and `SecretKey` case, and map it in `LLMService.provider(for:)`.
+- Otherwise:
 1. Implement `LLMProvider` (`stream`, `listModels`) with a static `parse(_:usage:)` for its SSE payloads.
 2. Add a `ProviderID` case and a `SecretKey` if it needs a key.
 3. Wire it into `LLMService.provider(for:)` and the Providers and Models settings.

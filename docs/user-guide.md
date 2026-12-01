@@ -8,22 +8,28 @@ iView has no Dock icon. Its menu-bar menu has:
 - Start / Stop Session
 - Profiles & Prep…
 - Mock Interview…
-- Phone Mode…
 - Session History…
 - Settings…
 - Quit iView
 
 ## Profiles and prep
 
-A **profile** is one target interview: your resume plus one job. Create one per application in **Profiles & Prep**, and mark the one you're interviewing for with **Use for interviews**. That is the *active profile*, and every live answer is tailored to it.
+A **profile** is one target interview: your resume plus one job. The profile you're interviewing for is the *active profile*, and every live answer is tailored to it.
+
+**Creating one takes a resume.** Click **New profile** in Profiles & Prep and drop your resume (or click to choose it). Optionally:
+- paste the job description, a link to the posting (it's fetched), or drop a file;
+- drop anything else (notes, project write-ups, the recruiter's email) or type a note such as "second round, system design".
+
+Click **Create profile**. It becomes active immediately; in the background iView fills in the profile name, your name, the role, the company, your location and (if your note says) the interview stage, then writes your ready answers. A spinner next to the profile shows it's still working. Anything you type yourself is never overwritten. "Start blank instead" gives an empty profile.
 
 | Tab | Contents |
 |---|---|
-| Basics | Profile name, your name, target role, company, interview stage, screening answers (salary expectation, logistics such as notice period and visa, why you're leaving), and custom instructions for this profile |
+| Basics | Profile name, your name, target role, company, interview stage, **where you are** (city, state or region, country), screening answers (salary expectation, logistics such as notice period and visa, why you're leaving), and custom instructions for this profile |
 | Resume | Import a file (PDF, DOCX, DOC, RTF, RTFD, ODT, HTML, TXT, Markdown) or paste text. Only the extracted text is stored. |
 | Job & Company | The job description (paste, import, or fetch from a URL) and company notes |
 | Story Bank | STAR stories (situation, task, action, result, tags). Mark made-up ones as Invented. |
 | Documents | Extra context: project write-ups, prepared answers, notes |
+| Ready answers | Short answers for questions that come up in almost every interview and the ones that catch you off guard, grouped by phase. Generated automatically for quick profiles; Generate, edit, add or delete here. |
 | Prep | Generate a prep pack (see below) |
 
 **Prep pack** (one call to the main model, using your creativity setting):
@@ -45,16 +51,18 @@ From top to bottom:
 
 - **Toolbar:**
   - Start/Stop with a timer;
+  - 📖 **Ready answers** (⇧⌘G);
   - the interview language. Changing it mid-call restarts transcription in the new language;
   - the **mode lock** (Auto mode, or force one interview type);
-  - the **model** in use, with a quick switch for the main model and a link to Model settings;
+  - the **model**: "Auto" while it's picked by question type (see below), with a quick switch for the main model;
   - the stealth badge (click it to re-test);
   - ⚑ flag (while a session is running);
   - Profiles, Settings, Hide.
 - **Notices:** short messages, plus the flag toast after ⇧⌘B.
 - **Transcript strip:** the last two lines of the conversation (You in green, Them), one line each with the newest words visible, plus live level meters for both channels.
+- **Ready panel:** before the first question, and whenever you press ⇧⌘G, the overlay shows your ready answers for the current phase of the interview (it follows the conversation; click a phase to pin another). Opening small talk includes where you are, your local time and today's weather.
 - **Answer card:**
-  - the question and its mode;
+  - the question and its mode, and the model that answered;
   - the **instant line** (what to say right now) and three key points;
   - the **full script**.
 
@@ -90,6 +98,7 @@ They work everywhere, even while your call app is focused. You can rebind them i
 | ⇧⌘R | Recap so far |
 | ⇧⌘F | Predict follow-ups |
 | ⇧⌘B | Flag this moment (something went wrong) |
+| ⇧⌘G | Show / hide ready answers |
 
 ## Interview types
 
@@ -113,6 +122,38 @@ Each question is classified into one of 15 modes. Each mode has its own answer p
 
 To force one mode, use the mode lock in the toolbar, for example during a whole coding round.
 
+## Ready answers and small talk
+
+Some questions come up in almost every interview, and a few catch people off guard. Each profile keeps short ready answers for them, by phase:
+
+| Phase | Examples |
+|---|---|
+| Opening | How are you? Where are you based? What time is it there? How's the weather? |
+| Introduction | Tell me about yourself; walk me through your resume; your current role in one line |
+| Experience | Highlights per role; biggest achievement; why you're leaving; why this company |
+| Logistics | Notice period; remote or relocation; work authorization; salary; time-zone overlap |
+| Curveballs | Weakness; failure; resume gaps; why hire you; five years; what you know about us; hobbies |
+| Closing | Questions for them; a closing pitch; thanks and next steps |
+
+- **Where you are** comes from the profile's city, state and country. **Local time** uses that city's time zone. **Today's weather** is looked up at session start from Open-Meteo; only the city name is sent, and you can turn it off in Settings → Overlay & Privacy.
+- When the interviewer asks something that matches a ready answer ("so where are you calling from?"), it appears **instantly** as the first line, before any model answers.
+- Every answer also knows where you are and the time there, so small talk is accurate even without a ready answer.
+
+## Which model answers
+
+You don't need to know the interview type in advance. Each question's type is detected as it's asked, and the answer goes to a model tier chosen for speed first:
+
+| Tier | Model | Used for (default) |
+|---|---|---|
+| Fast | The fast model, no extra thinking | Small talk, screening, culture, salary, your questions for them, general |
+| Balanced | The main model, light thinking | Behavioral, motivation, resume deep-dives, technical concepts, quizzes, SQL, product |
+| Deep | The main model, more thinking and room for code | Coding, system design |
+
+- The instant first line (fast model) covers the wait on Balanced and Deep answers; Fast answers skip it because they arrive about as quickly.
+- A follow-up never gets a lower tier than the answer it follows, so the thread stays consistent.
+- Screenshots always go to the vision model.
+- Change any tier, or turn routing off, in Settings → Models → By question type, or from the toolbar's model menu.
+
 ## Screen analysis (coding, quizzes, diagrams)
 
 Press ⇧⌘S. iView hides itself from the capture, takes a screenshot of the chosen display (Settings → Overlay & Privacy), and sends it to the vision model together with the transcript.
@@ -134,13 +175,6 @@ Screenshots stay in memory and are never saved.
 4. When it ends you get a report.
 
 Mock sessions are saved and tagged "Mock".
-
-## Phone Mode
-
-**Phone Mode…** starts a small web server on your Mac (port 8765) and shows a QR code once the server is listening. If the port is taken (by another app or a second copy of iView), Phone Mode turns itself off and says so. Open it on your phone, on the same network, to read answers there instead of on your screen. This is useful when you share your whole screen and don't want to rely on the overlay being hidden.
-
-- The page has buttons for previous, answer, screen, recap, flag (⚑) and next.
-- The URL contains a random token, and only devices with the link can connect.
 
 ## Session History
 
@@ -164,7 +198,7 @@ The toolbar has:
 
 ## Flagging problems
 
-Press **⇧⌘B** (or ⚑ in the overlay or on your phone) the moment the copilot lets you down. A toast offers categories for 8 seconds; picking one is optional:
+Press **⇧⌘B** (or ⚑ in the overlay) the moment the copilot lets you down. A toast offers categories for 8 seconds; picking one is optional:
 
 - missed question;
 - wrong question;
@@ -180,8 +214,9 @@ When the session stops, iView also adds automatic flags for patterns it can dete
 
 | Tab | Setting | Default | Notes |
 |---|---|---|---|
-| Providers | API keys (Anthropic, OpenAI, Gemini, Deepgram), Ollama URL | — | Stored in the Keychain. Test checks the key. |
-| Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Refresh list fetches the provider's models |
+| Providers | API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Deepgram), Ollama URL | — | Stored in the Keychain. Test checks the key. OpenRouter gives one key for models from every vendor. |
+| Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; Choose lists suggested models, Refresh fetches the provider's list |
+| Models | By question type: on/off and a tier per type | On, speed-first (see above) | |
 | Speech | Engine: Auto, Deepgram only, or On-device only | Auto | Auto uses Deepgram when a key is set and falls back to on-device |
 | Speech | Interview language | en-US | 29 languages; answers are written in this language too |
 | Speech | Echo cancellation on my microphone | On | Stops the interviewer's voice leaking into your mic when you aren't using headphones |
@@ -200,6 +235,7 @@ When the session stops, iView also adds automatic flags for patterns it can dete
 | Hotkeys | Every action | See the table above | Reset to defaults |
 | Overlay & Privacy | Overlay opacity | 0.92 | 0.35–1.0. Click-through is ⇧⌘X. |
 | Overlay & Privacy | Display to capture | The overlay's display | For screen analysis |
+| Overlay & Privacy | Look up today's weather for my city | On | Sends only the profile's city name to Open-Meteo at session start |
 | Overlay & Privacy | Record interview audio | Off | Saves both sides as audio files next to each session |
 | Overlay & Privacy | Open data folder, Delete all data… | | Delete removes profiles, sessions, traces, settings and API keys |
 | Connectors | Claude Desktop install, Claude Code command, JSON config | | See [mcp.md](mcp.md) |
