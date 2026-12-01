@@ -35,19 +35,23 @@ final class AppState {
     var isRunning = false
     /// True from Stop until the stopped session is fully saved; Start waits for it.
     var stopping = false
-    var sessionStart: Date?
     var notice: Notice?
-    /// The session being recorded (set at Start, cleared at Stop).
-    var currentSessionID: UUID?
+    /// The interview being recorded (created at Start, finished and cleared at Stop).
+    /// Set only by `startSession` and `endSession`.
+    var session: InterviewSession?
+    var currentSessionID: UUID? { session?.id }
+    var sessionStart: Date? { session?.start }
     /// Flags raised in the current session.
-    var flags: [SessionFlag] = []
+    var flags: [SessionFlag] { session?.flags ?? [] }
     /// The flag just raised, while its category chips are on screen.
-    var pendingFlag: SessionFlag?
-    @ObservationIgnored var tracer: Tracer?
-    @ObservationIgnored var audioRecorder: SessionAudioRecorder?
-    @ObservationIgnored var recordedAudio = false
-    @ObservationIgnored var autosaveTimer: Timer?
-    @ObservationIgnored var autosaveSoon: DispatchWorkItem?
+    var pendingFlag: SessionFlag? {
+        get { session?.pendingFlag }
+        set { session?.pendingFlag = newValue }
+    }
+    /// True while the current session is a mock interview.
+    var isMockSession: Bool { session?.isMock ?? false }
+    /// The settings in effect: the saved ones, with the current session's overrides applied.
+    var effectiveSettings: AppSettings { session?.overrides.apply(to: settings) ?? settings }
 
     struct Notice: Equatable {
         enum Kind { case info, warning, error }
@@ -63,9 +67,6 @@ final class AppState {
     let sessions = SessionStore()
     var reportsInProgress: Set<UUID> = []
     var qaInProgress: Set<UUID> = []
-    /// True while the current session is a mock interview.
-    var isMockSession = false
-    var settingsAutoAnswerBeforeMock = true
     private(set) var mock: MockInterviewer!
 
     // Stealth self-test
@@ -101,7 +102,7 @@ final class AppState {
             guard let self else { return }
             if u.speaker == .interviewer {
                 self.copilot.onInterviewerTurn(u)
-                self.scheduleAutosave()
+                self.session?.scheduleAutosave()
             }
             if u.speaker == .me, self.mock.active { self.mock.candidateFinishedTurn() }
         }

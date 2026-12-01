@@ -17,7 +17,7 @@ enum SessionRecovery {
             handled.insert(id)
             var r = tl.record(base: sessions.session(id))
             r.endReason = .interrupted
-            r.flags += SignalDetector.flags(in: tl).filter { auto in !r.flags.contains { $0.signal == auto.signal && $0.at == auto.at } }
+            r.addSignals(from: tl)
             let t = Tracer(sessionID: id, start: tl.start ?? r.startedAt)
             t.log(TraceType.sessionStop, at: max(r.endedAt, tl.end ?? r.endedAt), ["reason": "interrupted", "recovered": true])
             t.close()

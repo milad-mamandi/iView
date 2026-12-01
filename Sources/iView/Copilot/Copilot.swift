@@ -118,7 +118,7 @@ final class Copilot {
     /// Called whenever the interviewer finishes a turn.
     func onInterviewerTurn(_ u: Utterance) {
         // Auto-answer is the copilot's on/off switch, not part of detection.
-        guard app.settings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, answerNow: false) }
+        guard app.effectiveSettings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, answerNow: false) }
         // The free pre-check runs before superseding a classification in flight, so an "okay" can't cancel a real question.
         if let skip = QuestionDetector.prefilter(u.text) { return logDetection(.skipped(skip), turn: u, answerNow: false) }
         detect(answerNow: false, turn: u)
@@ -203,7 +203,7 @@ final class Copilot {
         answer.screenshotCount = images.count
         // A prepared answer that matches the question shows instantly as the first line.
         let ready = kind == .answer ? ReadyAnswers.match(question, in: readyAnswers) : nil
-        let plan = answerPrompt(app.settings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
+        let plan = answerPrompt(app.effectiveSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
                                                    images: images, hasReadyAnswer: ready != nil)
         answer.tier = plan.tier
@@ -306,15 +306,14 @@ final class Copilot {
         ])
         recordLedger(from: a)
         retrack()
-        if app.settings.verifyAnswers, a.kind == .answer,
+        if app.effectiveSettings.verifyAnswers, a.kind == .answer,
            ![.smallTalk, .coding, .assessment, .sqlData, .reverseQuestions].contains(a.mode) {
             verify(a)
         }
-        app.answerDidFinish(a)
     }
 
     private func verify(_ a: CopilotAnswer) {
-        let request = answerPrompt(app.settings).verifyRequest(answer: a.full)
+        let request = answerPrompt(app.effectiveSettings).verifyRequest(answer: a.full)
         let llm = app.llm
         let id = a.id
         Task {
