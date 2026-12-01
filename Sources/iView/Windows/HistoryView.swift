@@ -1,0 +1,261 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct HistoryRootView: View {
+    @Environment(AppState.self) private var state
+    @Local private var selection: UUID?
+    @Local private var showAsk = false
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                ForEach(state.sessions.sessions) { s in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.title).font(.headline).lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(s.startedAt.formatted(date: .abbreviated, time: .shortened))
+                            Text("· \(max(1, Int(s.duration / 60))) min")
+                            if let r = s.report { Text("· \(r.overallScore)/10").foregroundStyle(scoreColor(r.overallScore)) }
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .tag(s.id)
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+            .toolbar {
+                ToolbarItem {
+                    Button { showAsk = true; selection = nil } label: { Label("Ask about past sessions", systemImage: "sparkle.magnifyingglass") }
+                }
+            }
+            .overlay {
+                if state.sessions.sessions.isEmpty {
+                    ContentUnavailableView("No sessions yet", systemImage: "clock",
+                                           description: Text("Sessions are saved here when you stop listening."))
+                }
+            }
+        } detail: {
+            if let id = selection, let s = state.sessions.session(id) {
+                SessionDetail(session: s).id(id)
+            } else if showAsk {
+                AskPastSessions()
+            } else {
+                ContentUnavailableView("Select a session", systemImage: "sidebar.left")
+            }
+        }
+        .onChange(of: selection) { if selection != nil { showAsk = false } }
+    }
+}
+
+func scoreColor(_ score: Int) -> Color {
+    score >= 8 ? .green : score >= 5 ? .orange : .red
+}
+
+private struct SessionDetail: View {
+    @Environment(AppState.self) private var state
+    let session: SessionRecord
+    @Local private var confirmDelete = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(session.title).font(.title2.weight(.semibold))
+                    Text("\(session.startedAt.formatted(date: .complete, time: .shortened)) · \(max(1, Int(session.duration / 60))) min · \(session.utterances.count) turns")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(state.reportsInProgress.contains(session.id) ? "Generating…" : (session.report == nil ? "Generate report" : "Regenerate report")) {
+                    state.generateReport(session.id)
+                }
+                .disabled(state.reportsInProgress.contains(session.id) || session.utterances.isEmpty)
+                Button("Export…") { export() }
+                Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
+            }
+            .padding()
+            TabView {
+                ReportTab(session: session).tabItem { Text("Report") }
+                TranscriptTab(session: session).tabItem { Text("Transcript") }
+                AnswersTab(session: session).tabItem { Text("Suggested answers (\(session.answers.count))") }
+                NotesTab(session: session).tabItem { Text("Notes & claims") }
+            }
+            .padding([.horizontal, .bottom])
+        }
+        .confirmationDialog("Delete this session?", isPresented: $confirmDelete) {
+            Button("Delete session", role: .destructive) { state.sessions.delete(session.id) }
+        } message: {
+            Text("Its transcript, answers and report are removed permanently.")
+        }
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        let safe = session.title.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
+        panel.nameFieldStringValue = "\(safe) \(session.startedAt.formatted(.iso8601.year().month().day())).md"
+        NSApp.activate()
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? session.markdown().write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+private struct ReportTab: View {
+    let session: SessionRecord
+    var body: some View {
+        if let r = session.report {
+            List {
+                Section {
+                    HStack(alignment: .top) {
+                        Text("\(r.overallScore)/10").font(.largeTitle.bold()).foregroundStyle(scoreColor(r.overallScore))
+                        Text(r.summary).padding(.leading, 8)
+                    }
+                }
+                if !r.strengths.isEmpty { Section("Strengths") { ForEach(r.strengths, id: \.self) { Text("• \($0)") } } }
+                if !r.improvements.isEmpty { Section("To improve") { ForEach(r.improvements, id: \.self) { Text("• \($0)") } } }
+                if !r.interviewerSignals.isEmpty {
+                    Section("Interviewer signals") { ForEach(r.interviewerSignals, id: \.self) { Text("• \($0)") } }
+                }
+                Section("Question by question") {
+                    ForEach(r.questions) { q in
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 6) {
+                                LabeledText(label: "What you said", text: q.yourAnswer)
+                                LabeledText(label: "Feedback", text: q.feedback)
+                                Text("Stronger answer").font(.caption.bold()).foregroundStyle(.secondary)
+                                MarkedTextView.window(q.betterAnswer, size: 12)
+                            }
+                            .padding(.vertical, 4)
+                        } label: {
+                            HStack {
+                                Text(q.question).font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                Text(q.mode).font(.caption).foregroundStyle(.secondary)
+                                Text("\(q.score)/10").font(.caption.bold()).foregroundStyle(scoreColor(q.score))
+                            }
+                        }
+                    }
+                }
+                if !r.nextSteps.isEmpty { Section("Next steps") { ForEach(r.nextSteps, id: \.self) { Text("• \($0)") } } }
+                if !r.thankYouEmail.isEmpty {
+                    Section("Thank-you email draft") {
+                        Text(r.thankYouEmail).textSelection(.enabled)
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(r.thankYouEmail, forType: .string)
+                        }
+                    }
+                }
+            }
+        } else {
+            ContentUnavailableView("No report yet", systemImage: "doc.text.magnifyingglass",
+                                   description: Text("Generate one to see each question scored, with stronger answers."))
+        }
+    }
+}
+
+private struct LabeledText: View {
+    let label: String
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption.bold()).foregroundStyle(.secondary)
+            Text(text).font(.system(size: 12)).textSelection(.enabled)
+        }
+    }
+}
+
+private struct TranscriptTab: View {
+    let session: SessionRecord
+    var body: some View {
+        List(session.utterances) { u in
+            HStack(alignment: .top) {
+                Text(u.speaker == .me ? "Me" : "Interviewer")
+                    .font(.caption.bold())
+                    .foregroundStyle(u.speaker == .me ? .green : .orange)
+                    .frame(width: 74, alignment: .leading)
+                Text(u.text).textSelection(.enabled)
+                Spacer()
+                Text(u.start.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+    }
+}
+
+private struct AnswersTab: View {
+    let session: SessionRecord
+    var body: some View {
+        List(session.answers) { a in
+            DisclosureGroup {
+                MarkedTextView.window(a.full, size: 12)
+            } label: {
+                HStack {
+                    Text(a.question).font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Text(a.mode.label).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private struct NotesTab: View {
+    @Environment(AppState.self) private var state
+    let session: SessionRecord
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text("Your notes").font(.headline)
+            TextEditor(text: Binding(get: { state.sessions.session(session.id)?.notes ?? "" }, set: { v in
+                guard var s = state.sessions.session(session.id) else { return }
+                s.notes = v
+                state.sessions.save(s)
+            }))
+            .frame(minHeight: 120)
+            Text("Claims made (Story Ledger)").font(.headline).padding(.top, 6)
+            List(session.ledger) { f in
+                HStack(alignment: .top) {
+                    Text(f.invented ? "invented" : "real").font(.caption).foregroundStyle(f.invented ? .orange : .blue)
+                        .frame(width: 54, alignment: .leading)
+                    Text("**\(f.topic):** \(f.detail)").font(.system(size: 12))
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+}
+
+private struct AskPastSessions: View {
+    @Environment(AppState.self) private var state
+    @Local private var question = ""
+    @Local private var answer = ""
+    @Local private var asking = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Ask about your past interviews").font(.title2.weight(.semibold))
+            Text("For example: “Which questions did I struggle with?”, “What did I tell Stripe about my team size?”, “Draft a follow-up email for my last interview.”")
+                .foregroundStyle(.secondary)
+            HStack {
+                TextField("Your question", text: $question).textFieldStyle(.roundedBorder).onSubmit(ask)
+                Button(asking ? "Thinking…" : "Ask", action: ask).disabled(asking || question.isEmpty || state.sessions.sessions.isEmpty)
+            }
+            ScrollView {
+                Text(LocalizedStringKey(answer)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding()
+    }
+
+    private func ask() {
+        let q = question
+        asking = true
+        let sessions = state.sessions.sessions
+        let llm = state.llm
+        Task {
+            do { answer = try await ReportGenerator.askAboutSessions(q, sessions: sessions, llm: llm) } catch {
+                answer = "Error: \(error.localizedDescription)"
+            }
+            asking = false
+        }
+    }
+}
