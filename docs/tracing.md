@@ -67,6 +67,8 @@ The three `detect.*` decision events are written and read by one type, `Detectio
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
 | `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, or a hotkey action name), `source` | Copilot entry points, `AppState.handle` |
+| `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
+| `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |
 | `teleprompter` | `covered`, `total` | When leaving an answer, and at Stop |
 | `notice` | `kind`, `text` | `AppState.show` |
 | `flag` | `flag`, `at`, `source`, `category`, `signal`, `note`, `answer`, `utterance` | `AppState.flag` |

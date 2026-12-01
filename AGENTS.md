@@ -89,7 +89,7 @@ Architecture and data flow: [docs/architecture.md](docs/architecture.md).
   - `tempTracer()` gives an isolated trace on disk.
   - `TraceBuilder` builds an in-memory trace (`utterance`, `answer`, `add`, `blob`, `timeline`).
   - `FakeLLM(delay: .zero, responder:)` and `scriptedLLM(judge:answer:)` give deterministic models.
-  - For the full app, use `AppState()` with `llmOverride` and `transcriber.audioEnabled = false` (see `AppFlowTests`).
+  - For the copilot alone, use `TestHost` (see `CopilotHostTests`); for the full app, `AppState()` with `llmOverride` and `transcriber.audioEnabled = false` (see `AppFlowTests`).
 - Prefer asserting on traces and saved records over UI.
 
 ## Common tasks

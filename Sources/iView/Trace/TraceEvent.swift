@@ -93,7 +93,7 @@ enum TraceType {
     static let answerStart = "answer.start", answerDone = "answer.done", answerFailed = "answer.failed"
     static let answerCancelled = "answer.cancelled", answerVerify = "answer.verify", answerRefine = "answer.refine"
     static let answerReady = "answer.ready"
-    static let contextLocal = "context.local"
+    static let contextLocal = "context.local", contextProfile = "context.profile"
     static let uiAction = "ui.action", teleprompter = "teleprompter", notice = "notice"
     static let flag = "flag", flagUpdate = "flag.update"
 }

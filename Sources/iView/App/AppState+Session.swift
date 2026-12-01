@@ -53,7 +53,7 @@ extension AppState {
     }
 
     func sessionWillStart() {
-        copilot.reset(profile: activeProfile)
+        copilot.reset(context: sessionContext)
         refreshLocalFacts()
         if activeProfile == nil {
             show(.warning, "No active profile: answers won't be tailored. Add your resume and JD in Profiles & Prep.")

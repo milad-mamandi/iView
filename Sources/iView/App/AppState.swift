@@ -13,7 +13,7 @@ final class AppState {
                 // The UI only switches profiles between sessions; this keeps an outside change
                 // (e.g. Claude via MCP) consistent if one happens mid-session.
                 Trace.log(TraceType.uiAction, ["action": "profileChanged", "profile": .id(settings.activeProfileID)])
-                copilot.profileDidChange(to: activeProfile)
+                copilot.profileDidChange()
                 refreshLocalFacts()
             }
             if settings.language != oldValue.language, isRunning {
@@ -95,7 +95,7 @@ final class AppState {
     init() {
         settings = AppSettings.load()
         transcriber = LiveTranscriber(transcript: transcript)
-        copilot = Copilot(app: self)
+        copilot = Copilot(host: self)
         mock = MockInterviewer(app: self)
         transcriber.onNotice = { [weak self] kind, text in self?.show(kind, text) }
         transcript.onTurnEnd = { [weak self] u in

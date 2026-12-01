@@ -55,7 +55,7 @@ extension CopilotAnswer {
 @MainActor
 @Observable
 final class Copilot {
-    @ObservationIgnored unowned let app: AppState
+    @ObservationIgnored unowned let host: any CopilotHost
 
     private(set) var answers: [CopilotAnswer] = []
     var currentIndex: Int?
@@ -79,7 +79,7 @@ final class Copilot {
     @ObservationIgnored private var retrieverProfile: (id: UUID, updated: Date)?
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
 
-    init(app: AppState) { self.app = app }
+    init(host: any CopilotHost) { self.host = host }
 
     var current: CopilotAnswer? {
         guard let i = currentIndex, answers.indices.contains(i) else { return nil }
@@ -88,29 +88,34 @@ final class Copilot {
 
     // MARK: Session lifecycle
 
-    func reset(profile: Profile?) {
+    func reset(context: SessionContext) {
         cancelAll()
         answers = []
         plans = [:]
         currentIndex = nil
-        ledger = profile?.prep?.ledger ?? []
-        refreshRetriever(force: true)
+        ledger = context.profile?.prep?.ledger ?? []
+        adopt(context.profile, force: true, trace: false) // the session start already records the profile
     }
 
     /// The active profile changed during a session: search its documents, and keep the claims
     /// already made in this interview while swapping the old profile's prep facts for the new one's.
-    func profileDidChange(to profile: Profile?) {
+    func profileDidChange() {
+        let profile = host.sessionContext.profile
         ledger = LedgerBuilder.ledger(before: .distantFuture, answers: answers, profile: profile)
-        refreshRetriever(force: true)
+        adopt(profile, force: true)
     }
 
-    private func refreshRetriever(force: Bool = false) {
-        let p = app.activeProfile
+    /// Starts using a profile (or a newer edit of it) for retrieval, and records it in the trace so
+    /// replay rebuilds later answers from the same profile.
+    private func adopt(_ p: Profile?, force: Bool = false, trace: Bool = true) {
         let key = p.map { (id: $0.id, updated: $0.updatedAt) }
-        if force || key?.id != retrieverProfile?.id || key?.updated != retrieverProfile?.updated {
-            retriever = Retriever(profile: p)
-            retrieverProfile = key
-        }
+        guard force || key?.id != retrieverProfile?.id || key?.updated != retrieverProfile?.updated else { return }
+        retriever = Retriever(profile: p)
+        retrieverProfile = key
+        guard trace else { return }
+        let json = p.flatMap { try? Store.encoder.encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+        Trace.log(TraceType.contextProfile, ["profileID": .id(p?.id), "profileName": .s(p?.name),
+                                             "profile": json.map { Trace.blob($0) } ?? .null])
     }
 
     // MARK: Triggers
@@ -118,7 +123,7 @@ final class Copilot {
     /// Called whenever the interviewer finishes a turn.
     func onInterviewerTurn(_ u: Utterance) {
         // Auto-answer is the copilot's on/off switch, not part of detection.
-        guard app.effectiveSettings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, answerNow: false) }
+        guard host.copilotSettings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, answerNow: false) }
         // The free pre-check runs before superseding a classification in flight, so an "okay" can't cancel a real question.
         if let skip = QuestionDetector.prefilter(u.text) { return logDetection(.skipped(skip), turn: u, answerNow: false) }
         detect(answerNow: false, turn: u)
@@ -127,15 +132,15 @@ final class Copilot {
     /// Hotkey / button: answer whatever was just asked, even if auto-answer missed it.
     func answerNow() {
         Trace.log(TraceType.uiAction, ["action": "answerNow"])
-        detect(answerNow: true, turn: app.transcript.lastUtterance(of: .interviewer))
+        detect(answerNow: true, turn: host.transcript.lastUtterance(of: .interviewer))
     }
 
     private func detect(answerNow: Bool, turn: Utterance?) {
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
-        let input = QuestionDetector.input(turn: turn, conversation: app.transcript.utterances, answers: answers)
-        let detector = QuestionDetector(llm: app.llm)
+        let input = QuestionDetector.input(turn: turn, conversation: host.transcript.utterances, answers: answers)
+        let detector = QuestionDetector(llm: host.llm)
         let started = Date()
         Trace.log(TraceType.detectCall, ["force": .bool(answerNow), "utterance": .id(turn?.id)])
         classifyTask = Task {
@@ -149,15 +154,15 @@ final class Copilot {
                                      trigger: answerNow ? "answerNow" : "auto")
             case .fallback(let question, let error):
                 answer = startAnswer(question: question, mode: modeLock ?? .general, isFollowUp: false, trigger: "detectFallback")
-                app.show(.warning, "Question detection failed: \(error)")
+                host.show(.warning, "Question detection failed: \(error)")
             case .failed(let error):
-                app.show(.warning, "Question detection failed: \(error)")
+                host.show(.warning, "Question detection failed: \(error)")
             case .noQuestion:
-                if answerNow { app.show(.info, "No question detected. Type one below.") } else { note("No question detected") }
+                if answerNow { host.show(.info, "No question detected. Type one below.") } else { note("No question detected") }
             case .repeatQuestion:
                 note("Same question as before")
             case .skipped(.emptyTranscript):
-                if answerNow { app.show(.info, "No question detected yet. Type one below.") }
+                if answerNow { host.show(.info, "No question detected yet. Type one below.") }
             case .skipped, .unknown:
                 break
             }
@@ -182,7 +187,7 @@ final class Copilot {
         Trace.log(TraceType.uiAction, ["action": "ask", "text": .string(q)])
         if let lock = modeLock { startAnswer(question: q, mode: lock, isFollowUp: false, trigger: "typed"); return }
         detecting = true
-        let detector = QuestionDetector(llm: app.llm)
+        let detector = QuestionDetector(llm: host.llm)
         Task {
             let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, force: true)
             detecting = false
@@ -199,15 +204,15 @@ final class Copilot {
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
         cancelStreaming(supersededBy: answer.id)
         logTeleprompter()
-        refreshRetriever()
+        adopt(host.sessionContext.profile)
         answer.screenshotCount = images.count
         // A prepared answer that matches the question shows instantly as the first line.
         let ready = kind == .answer ? ReadyAnswers.match(question, in: readyAnswers) : nil
-        let plan = answerPrompt(app.effectiveSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
+        let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
                                                    images: images, hasReadyAnswer: ready != nil)
         answer.tier = plan.tier
-        answer.model = app.llm.model(plan.role).model
+        answer.model = host.llm.model(plan.role).model
         Trace.log(TraceType.answerStart, answerID: answer.id, [
             "kind": .string(kind.rawValue), "mode": .string(mode.rawValue), "question": .string(question),
             "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger), "screenshots": .n(images.count),
@@ -215,7 +220,7 @@ final class Copilot {
         ])
         answers.append(answer)
         currentIndex = answers.count - 1
-        app.showReady = false // a new answer takes over the panel
+        host.answerWillShow()
         stageIndex = 0
         detectionNote = nil
         resetTracking()
@@ -272,7 +277,7 @@ final class Copilot {
 
     private func stream(id: UUID, role: ModelRole, into key: WritableKeyPath<CopilotAnswer, String>,
                         request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool) -> Task<Void, Never> {
-        let llm = app.llm
+        let llm = host.llm
         return Task {
             do {
                 for try await chunk in llm.stream(role, request, purpose: purpose, answerID: id) {
@@ -306,15 +311,15 @@ final class Copilot {
         ])
         recordLedger(from: a)
         retrack()
-        if app.effectiveSettings.verifyAnswers, a.kind == .answer,
+        if host.copilotSettings.verifyAnswers, a.kind == .answer,
            ![.smallTalk, .coding, .assessment, .sqlData, .reverseQuestions].contains(a.mode) {
             verify(a)
         }
     }
 
     private func verify(_ a: CopilotAnswer) {
-        let request = answerPrompt(app.effectiveSettings).verifyRequest(answer: a.full)
-        let llm = app.llm
+        let request = answerPrompt(host.copilotSettings).verifyRequest(answer: a.full)
+        let llm = host.llm
         let id = a.id
         Task {
             if let text = try? await llm.complete(.fast, request, purpose: .verify, answerID: id) {
@@ -359,15 +364,14 @@ final class Copilot {
     // MARK: Prompts
 
     /// The profile's ready answers plus the live location, time and weather ones.
-    var readyAnswers: [ReadyAnswer] {
-        (app.activeProfile?.readyAnswers ?? []) + (app.localFacts.map { ReadyAnswers.live($0) } ?? [])
-    }
+    var readyAnswers: [ReadyAnswer] { host.sessionContext.readyAnswers }
 
     /// The live context for answer prompts (see `AnswerPrompt`, shared with replay).
     func answerPrompt(_ s: AppSettings) -> AnswerPrompt {
-        AnswerPrompt(profile: app.activeProfile, settings: s, ledger: ledger, conversation: app.transcript.formatted(maxChars: 5000),
-                     lastInterviewerLine: app.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever,
-                     rightNow: app.localFacts?.promptBlock() ?? "")
+        let context = host.sessionContext
+        return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: host.transcript.formatted(maxChars: 5000),
+                     lastInterviewerLine: host.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever,
+                     rightNow: context.localFacts?.promptBlock() ?? "")
     }
 
     // MARK: Navigation & teleprompter
