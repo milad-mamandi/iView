@@ -11,6 +11,10 @@ extension AppState {
 
     func startSession() {
         guard !isRunning else { return }
+        guard !stopping else {
+            show(.info, "Still saving the last session. Start again in a moment.")
+            return
+        }
         isRunning = true
         let start = Date()
         sessionStart = start
@@ -40,9 +44,11 @@ extension AppState {
         guard isRunning else { return }
         if mock.active { mock.end(); return }
         isRunning = false
+        stopping = true
         Task {
             await transcriber.stop()
             sessionDidStop()
+            stopping = false
         }
     }
 

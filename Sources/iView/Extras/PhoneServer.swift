@@ -15,6 +15,10 @@ final class PhoneServer {
     private let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16).lowercased()
     private let snapshot: @MainActor () -> [String: Any]
     private let perform: @MainActor (String) -> Void
+    /// Called once the listener accepts connections (the URL is valid from then on).
+    var onReady: (@MainActor () -> Void)?
+    /// Called when the listener can't run, e.g. port 8765 is already in use.
+    var onFailure: (@MainActor (String) -> Void)?
 
     init(snapshot: @escaping @MainActor () -> [String: Any], perform: @escaping @MainActor (String) -> Void) {
         self.snapshot = snapshot
@@ -34,11 +38,21 @@ final class PhoneServer {
             Task { @MainActor in self?.accept(conn) }
         }
         listener.stateUpdateHandler = { [weak self] state in
-            if case .failed = state { Task { @MainActor in self?.stop() } }
+            Task { @MainActor in
+                guard let self else { return }
+                switch state {
+                case .ready:
+                    if let ip = Self.lanAddress() { self.url = URL(string: "http://\(ip):8765/p/\(self.token)/") }
+                    self.onReady?()
+                case .failed(let error):
+                    self.stop()
+                    self.onFailure?(error.localizedDescription)
+                default: break
+                }
+            }
         }
         listener.start(queue: .main)
         self.listener = listener
-        if let ip = Self.lanAddress() { url = URL(string: "http://\(ip):8765/p/\(token)/") }
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.pushIfChanged() }
         }

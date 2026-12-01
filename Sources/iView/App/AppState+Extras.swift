@@ -23,10 +23,19 @@ extension AppState {
         if settings.phoneModeEnabled != on { settings.phoneModeEnabled = on }
         if on {
             if phone == nil {
-                phone = PhoneServer(snapshot: { [weak self] in self?.phoneSnapshot() ?? [:] },
-                                    perform: { [weak self] action in self?.phoneAction(action) })
+                let server = PhoneServer(snapshot: { [weak self] in self?.phoneSnapshot() ?? [:] },
+                                         perform: { [weak self] action in self?.phoneAction(action) })
+                // The URL is shown only once the server really listens; a busy port turns Phone Mode off with a notice.
+                server.onReady = { [weak self, weak server] in self?.phoneURL = server?.url }
+                server.onFailure = { [weak self] reason in
+                    guard let self else { return }
+                    phoneURL = nil
+                    settings.phoneModeEnabled = false
+                    show(.error, "Phone Mode stopped: \(reason). Is another app using port 8765?")
+                }
+                phone = server
             }
-            do { try phone?.start(); phoneURL = phone?.url } catch {
+            do { try phone?.start() } catch {
                 show(.error, "Phone Mode couldn't start: \(error.localizedDescription)")
                 settings.phoneModeEnabled = false
             }

@@ -12,6 +12,20 @@ struct ReportGenerator {
     Quote what was said when useful, cite which session, and say so when the records don't contain the answer.
     """
 
+    static let outputSpec = """
+    Return ONLY one JSON object:
+    {
+      "summary": "three or four sentences on how it went overall",
+      "overallScore": 1-10,
+      "strengths": ["specific things that landed well"],
+      "improvements": ["specific, actionable fixes"],
+      "interviewerSignals": ["what the interviewer seemed to care about, probe, or worry about"],
+      "questions": [ { "question": "each substantive interviewer question", "mode": "behavioral | technical | coding | system design | screening | …", "yourAnswer": "a faithful one- or two-sentence summary of what I said", "score": 1-10, "feedback": "what was missing or weak", "betterAnswer": "a stronger first-person answer, consistent with the claims made; mark invented details ⟦ ⟧" } ],
+      "nextSteps": ["what to prepare or follow up on next"],
+      "thankYouEmail": "a short, specific thank-you email referencing topics discussed"
+    }
+    """
+
     var llm: any LLMClient
     var profile: Profile?
     var language: String
@@ -30,17 +44,7 @@ struct ReportGenerator {
         ## CLAIMS MADE DURING THE INTERVIEW (Story Ledger)
         \(session.ledger.map { "- \($0.topic): \($0.detail)\($0.invented ? " [invented]" : "")" }.joined(separator: "\n"))
 
-        Return ONLY one JSON object:
-        {
-          "summary": "three or four sentences on how it went overall",
-          "overallScore": 1-10,
-          "strengths": ["specific things that landed well"],
-          "improvements": ["specific, actionable fixes"],
-          "interviewerSignals": ["what the interviewer seemed to care about, probe, or worry about"],
-          "questions": [ { "question": "each substantive interviewer question", "mode": "behavioral | technical | coding | system design | screening | …", "yourAnswer": "a faithful one- or two-sentence summary of what I said", "score": 1-10, "feedback": "what was missing or weak", "betterAnswer": "a stronger first-person answer, consistent with the claims made; mark invented details ⟦ ⟧" } ],
-          "nextSteps": ["what to prepare or follow up on next"],
-          "thankYouEmail": "a short, specific thank-you email referencing topics discussed"
-        }
+        \(Self.outputSpec)
         """
         let request = LLMRequest(system: system, messages: [.user(user)], maxTokens: 16_000, effort: .medium)
         var report = try await llm.completeJSON(.main, request, as: SessionReport.self, purpose: .report)

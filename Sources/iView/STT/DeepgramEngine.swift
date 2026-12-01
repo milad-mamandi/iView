@@ -11,7 +11,13 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
     private let language: String
     private let resampler = AudioResampler(target: AudioResampler.speech16k)
     private var session: URLSession?
-    private var socket: URLSessionWebSocketTask?
+    /// Read from the audio thread in `append`, so access goes through `lock`.
+    private var _socket: URLSessionWebSocketTask?
+    private let lock = NSLock()
+    private var socket: URLSessionWebSocketTask? {
+        get { lock.withLock { _socket } }
+        set { lock.withLock { _socket = newValue } }
+    }
     private var keepAlive: Timer?
     private var opened: CheckedContinuation<Void, Error>?
     private var closedByUs = false
@@ -102,11 +108,9 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
               let alt = (channel["alternatives"] as? [[String: Any]])?.first,
               let transcript = alt["transcript"] as? String else { return [] }
         let isFinal = obj["is_final"] as? Bool ?? false
-        let speechFinal = obj["speech_final"] as? Bool ?? false
-        var out: [TranscriptEvent] = []
-        if !transcript.isEmpty { out.append(isFinal ? .final(transcript) : .interim(transcript)) }
-        if speechFinal { out.append(.utteranceEnd) }
-        return out
+        // A turn ends only on UtteranceEnd (1.2 s without words). `speech_final` fires after a 400 ms
+        // pause, which splits questions mid-sentence and triggers answers to half a question.
+        return transcript.isEmpty ? [] : [isFinal ? .final(transcript) : .interim(transcript)]
     }
 
     private func handle(_ text: String) {

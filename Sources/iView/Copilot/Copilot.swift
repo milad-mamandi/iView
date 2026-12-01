@@ -349,7 +349,7 @@ final class Copilot {
                 "supersededBy": .id(next), "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
                 "full": a.full.isEmpty ? .null : Trace.blob(a.full),
             ])
-            mutate(a.id) { $0.status = $0.full.isEmpty ? .cancelled : .done }
+            mutate(a.id) { $0.status = .cancelled } // a cut-off script is kept, but never counted as finished
         }
     }
 

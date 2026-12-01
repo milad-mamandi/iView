@@ -13,7 +13,7 @@ iView is a single Swift package (`Package.swift`). It has one executable target,
 | `iView --replay …` | The replay tool ([tuning.md](tuning.md)). No UI. |
 | `iView --eval …` | The regression suite ([tuning.md](tuning.md)). No UI. |
 
-All four read and write the same data folder ([data-and-privacy.md](data-and-privacy.md)). The running app watches that folder (`DataWatcher`), so changes made by the MCP server show up live.
+All four read and write the same data folder ([data-and-privacy.md](data-and-privacy.md)). The running app watches that folder (`DataWatcher`), so changes made by the MCP server show up live. It compares file modification dates against its own writes (`OwnWrites` in `Store.swift`) and reloads only what another process changed, so autosaves during an interview don't trigger reloads.
 
 ## Source map
 
@@ -88,7 +88,9 @@ Hotkeys, overlay buttons and Phone Mode actions all funnel into `AppState.handle
 3. Saves the final record and closes the trace.
 4. Generates the coaching report for long enough sessions.
 
-Every session is kept, even an empty one. On launch, `SessionRecovery` finishes any trace without a `session.stop`.
+Until that's done, `stopping` is true and Start shows "Still saving the last session" instead of starting, so a quick Stop → Start can't mix up the two sessions.
+
+Every session is kept, even an empty one. On launch, `SessionRecovery` finishes sessions whose record is missing or still running and whose trace has no `session.stop`.
 
 ## Concurrency
 

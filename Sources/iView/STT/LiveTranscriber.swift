@@ -179,7 +179,14 @@ final class LiveTranscriber {
             do {
                 try await engine.start()
             } catch {
+                await engine.stop()
                 if useDeepgram && settings.stt == .auto {
+                    // Stop engines already started for the other speaker before switching every stream.
+                    for slot in slots.values {
+                        let started = slot.engine
+                        slot.engine = nil
+                        await started?.stop()
+                    }
                     Trace.log(TraceType.sttEngine, ["state": "fallback", "from": "Deepgram", "error": .string(error.localizedDescription)])
                     Log.warning(.stt, "Deepgram unavailable, falling back to on-device: \(error.localizedDescription)")
                     onNotice?(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")

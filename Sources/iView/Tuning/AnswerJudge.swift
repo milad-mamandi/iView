@@ -11,6 +11,16 @@ struct AnswerJudge {
     Ignore the ⟦ ⟧ and ⟪ ⟫ markers (they only color invented and sourced facts). Be strict and consistent.
     """
 
+    static let compareInstruction = """
+    Which script would serve the candidate better right now? Return ONLY JSON:
+    {"winner": "A" | "B" | "tie", "scoreA": 1-10, "scoreB": 1-10, "reason": "one or two sentences"}
+    """
+
+    static let gradeInstruction = """
+    Grade the script. pass is true only if it is good enough to say aloud as-is (score ≥ 7) and meets what the candidate needed, if stated.
+    Return ONLY JSON: {"score": 1-10, "pass": true|false, "reason": "one or two sentences"}
+    """
+
     struct Comparison: Decodable, Equatable {
         /// "A", "B" or "tie" as returned by the model.
         var winner: String
@@ -48,8 +58,7 @@ struct AnswerJudge {
         ## SCRIPT B
         \(b)
 
-        Which script would serve the candidate better right now? Return ONLY JSON:
-        {"winner": "A" | "B" | "tie", "scoreA": 1-10, "scoreB": 1-10, "reason": "one or two sentences"}
+        \(Self.compareInstruction)
         """)], maxTokens: 800, effort: .low)
         let c = try await llm.completeJSON(.main, request, as: Comparison.self, purpose: .judge)
         let w = c.winner.uppercased()
@@ -63,8 +72,7 @@ struct AnswerJudge {
         ## SCRIPT
         \(answer)
 
-        Grade the script. pass is true only if it is good enough to say aloud as-is (score ≥ 7) and meets what the candidate needed, if stated.
-        Return ONLY JSON: {"score": 1-10, "pass": true|false, "reason": "one or two sentences"}
+        \(Self.gradeInstruction)
         """)], maxTokens: 600, effort: .low)
         return try await llm.completeJSON(.main, request, as: Grade.self, purpose: .judge)
     }

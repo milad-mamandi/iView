@@ -7,7 +7,8 @@ import Foundation
         let interim = #"{"type":"Results","is_final":false,"speech_final":false,"channel":{"alternatives":[{"transcript":"tell me about"}]}}"#
         #expect(DeepgramEngine.events(from: interim) == [.interim("tell me about")])
         let final = #"{"type":"Results","is_final":true,"speech_final":true,"channel":{"alternatives":[{"transcript":"Tell me about yourself."}]}}"#
-        #expect(DeepgramEngine.events(from: final) == [.final("Tell me about yourself."), .utteranceEnd])
+        // speech_final (a 400 ms pause) doesn't end the turn; UtteranceEnd does.
+        #expect(DeepgramEngine.events(from: final) == [.final("Tell me about yourself.")])
     }
 
     @Test func utteranceEndAndNoise() {

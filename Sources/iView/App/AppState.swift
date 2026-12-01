@@ -26,6 +26,8 @@ final class AppState {
 
     // Session
     var isRunning = false
+    /// True from Stop until the stopped session is fully saved; Start waits for it.
+    var stopping = false
     var sessionStart: Date?
     var notice: Notice?
     /// The session being recorded (set at Start, cleared at Stop).
@@ -99,6 +101,7 @@ final class AppState {
     }
 
     @ObservationIgnored private var dataWatcher: DataWatcher?
+    @ObservationIgnored private var dataSnapshot: [String: Date] = [:]
 
     /// Called once the overlay exists.
     func didLaunch() {
@@ -110,15 +113,28 @@ final class AppState {
                                           : "Recovered \(recovered) interrupted sessions. They're in Session History.")
         }
         if settings.phoneModeEnabled { setPhoneMode(true) }
+        startWatchingData()
+    }
+
+    /// (Re)starts watching the data folders; needed again after they are deleted and recreated.
+    func startWatchingData() {
+        dataSnapshot = Store.watchedFiles()
         dataWatcher = DataWatcher(directories: [Store.root, Store.dir("profiles"), Store.dir("sessions")]) { [weak self] in
             MainActor.assumeIsolated { self?.reloadExternalChanges() }
         }
     }
 
     /// Picks up profiles, sessions and the active profile changed outside the app (MCP clients).
+    /// The app's own writes (autosave, edits) are ignored, so a live session doesn't reload everything.
     func reloadExternalChanges() {
-        profiles.reload()
-        sessions.reload()
+        let now = Store.watchedFiles()
+        let changed = Store.externalChanges(from: dataSnapshot, to: now)
+        dataSnapshot = now
+        guard !changed.isEmpty else { return }
+        let profilesDir = Store.dir("profiles").standardizedFileURL.path
+        let sessionsDir = Store.dir("sessions").standardizedFileURL.path
+        if changed.contains(where: { $0.hasPrefix(profilesDir) }) { profiles.reload() }
+        if changed.contains(where: { $0.hasPrefix(sessionsDir) }) { sessions.reload() }
         let disk = AppSettings.load()
         if disk.activeProfileID != settings.activeProfileID {
             settings.activeProfileID = disk.activeProfileID
@@ -177,6 +193,7 @@ final class AppState {
     func dataWasReset() {
         profiles.reload()
         sessions.reload()
+        startWatchingData() // the old watches point at the deleted folders
         show(.info, "All iView data deleted")
     }
 

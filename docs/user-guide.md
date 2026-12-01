@@ -137,7 +137,7 @@ Mock sessions are saved and tagged "Mock".
 
 ## Phone Mode
 
-**Phone Mode…** starts a small web server on your Mac (port 8765) and shows a QR code. Open it on your phone, on the same network, to read answers there instead of on your screen. This is useful when you share your whole screen and don't want to rely on the overlay being hidden.
+**Phone Mode…** starts a small web server on your Mac (port 8765) and shows a QR code once the server is listening. If the port is taken (by another app or a second copy of iView), Phone Mode turns itself off and says so. Open it on your phone, on the same network, to read answers there instead of on your screen. This is useful when you share your whole screen and don't want to rely on the overlay being hidden.
 
 - The page has buttons for previous, answer, screen, recap, flag (⚑) and next.
 - The URL contains a random token, and only devices with the link can connect.

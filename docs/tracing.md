@@ -94,7 +94,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 - **At Start:** a running `SessionRecord` (`endReason: null`) is written immediately.
 - **While running:** it is autosaved every 30 s and 3 s after each interviewer turn or flag.
 - **At Stop:** the final record (`endReason: "completed"`) gets the automatic flags. Every session is kept, even one that captured nothing.
-- **On launch:** `SessionRecovery.run` finds traces without `session.stop`. It rebuilds each record from the trace, which is more complete than the last autosave, marks it `interrupted`, adds automatic flags, and appends `session.stop {reason: interrupted, recovered: true}`.
+- **On launch:** `SessionRecovery.run` looks only at sessions whose record is missing or still marked running (finished sessions' traces aren't parsed), and finds those without `session.stop`. It rebuilds each record from the trace, which is more complete than the last autosave, marks it `interrupted`, adds automatic flags, and appends `session.stop {reason: interrupted, recovered: true}`.
 
 ## Automatic signals
 

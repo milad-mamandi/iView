@@ -131,7 +131,8 @@ struct SessionRecord: Codable, Hashable, Identifiable {
         md += "## Transcript\n\n" + utterances.map { "**\($0.speaker == .me ? "Me" : "Interviewer"):** \($0.text)" }.joined(separator: "\n\n") + "\n\n"
         md += "## Suggested answers\n\n"
         for a in answers where !a.full.isEmpty {
-            md += "### \(a.question) _(\(a.mode.label))_\n\n\(MarkedText.plain(a.full))\n\n"
+            let cut = a.status == .cancelled ? " — cut off by the next question" : ""
+            md += "### \(a.question) _(\(a.mode.label)\(cut))_\n\n\(MarkedText.plain(a.full))\n\n"
         }
         return md
     }

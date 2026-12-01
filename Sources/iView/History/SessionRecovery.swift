@@ -9,7 +9,9 @@ enum SessionRecovery {
     static func run(sessions: SessionStore, skipping current: UUID? = nil) -> Int {
         var recovered = 0
         var handled = Set<UUID>()
-        for id in Tracer.allSessionIDs() where id != current {
+        // Only sessions without a finished record can be unfinished; don't parse every trace ever recorded.
+        let finished = Set(sessions.sessions.filter { !$0.inProgress }.map(\.id))
+        for id in Tracer.allSessionIDs() where id != current && !finished.contains(id) {
             let tl = TraceTimeline.load(id)
             guard !tl.events.isEmpty, !tl.stopped else { continue }
             handled.insert(id)

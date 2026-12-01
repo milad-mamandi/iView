@@ -27,7 +27,7 @@ The first start triggers macOS's **System audio recording** permission. If the t
 
 | Engine | When | Details |
 |---|---|---|
-| `DeepgramEngine` | Speech = Auto (with a Deepgram key) or Deepgram only | WebSocket `wss://api.deepgram.com/v1/listen`. Model `nova-3` for en, es, fr, de, it, pt, nl, ja, ru and hi, otherwise `nova-2`. linear16 at 16 kHz with interim results, smart formatting, punctuation, VAD events, `endpointing=400` and `utterance_end_ms=1200`. Interim results arrive in about 300 ms. |
+| `DeepgramEngine` | Speech = Auto (with a Deepgram key) or Deepgram only | WebSocket `wss://api.deepgram.com/v1/listen`. Model `nova-3` for en, es, fr, de, it, pt, nl, ja, ru and hi, otherwise `nova-2`. linear16 at 16 kHz with interim results, smart formatting, punctuation, VAD events, `endpointing=400` and `utterance_end_ms=1200`. Interim results arrive in about 300 ms. A turn ends only on Deepgram's `UtteranceEnd` (1.2 s without words), not on `speech_final` after a 400 ms pause, so questions with a short pause aren't split. |
 | `AppleSpeechEngine` | Speech = On-device, or Auto without a key, or as a fallback | `SpeechAnalyzer` + `SpeechTranscriber` (macOS 26), on device, with volatile results. The language is matched with `supportedLocale(equivalentTo:)`. The end of a turn is inferred from 1.1 s without new text. |
 
 ## Fallback
