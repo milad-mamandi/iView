@@ -71,7 +71,9 @@ The **mode lock** (overlay toolbar) overrides the classifier. Screen analysis de
 
 ## Two-stage answers
 
-`Copilot.startAnswer` runs two streams in parallel for `kind == .answer` (not small talk or assessments, and only when "Instant line first" is on):
+How an answer is produced is decided in one place, `AnswerPrompt.plan(question:mode:kind:isFollowUp:previousTier:extra:images:hasReadyAnswer:)`, which returns an `AnswerPlan`: the tier (`AnswerPrompt.tier`: by question type, never below the tier of the answer a follow-up builds on), the model role, the prompts, the instant-line request if the answer gets one, and the full request. `Copilot.startAnswer` runs the plan; `Replayer` and `EvalRunner` send its `full` request, with the same previous tier, so they test exactly what runs live.
+
+The plan has two streams for `kind == .answer` when "Instant line first" is on, except for fast-tier answers (they arrive about as quickly as the instant line would), assessments, and questions with a matching ready answer (which already is the first line):
 
 | Stream | Model | Request |
 |---|---|---|
@@ -87,7 +89,7 @@ Starting a new answer cancels any answer still streaming. A cut-off answer keeps
 - `askThem`: reverse questions;
 - `screen`: screen analysis.
 
-**Refinement** ("shorter", "add metrics", or typed text) resends the original prompt, the previous answer, and "Revise the answer: …" (`copilot.refine`). It uses 8,000 tokens at low effort.
+**Refinement** ("shorter", "add metrics", or typed text) resends the original prompt, the previous answer, and "Revise the answer: …" (`copilot.refine`), built by `AnswerPlan.refine`. It uses the answer's own model role and budget, so refining a fast-tier answer stays on the fast model and a deep one keeps its deep budget.
 
 Every one of these requests (instant line, full answer, refinement, recap, follow-ups, verification) is built by `AnswerPrompt`, so the replayer and evals send exactly what the live copilot sends.
 

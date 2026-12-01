@@ -41,10 +41,10 @@ struct ModelRoutingTests {
 
     @Test func followUpsNeverDropATier() {
         let r = ModelRouting()
-        #expect(Copilot.tier(for: .smallTalk, kind: .answer, isFollowUp: true, previous: .deep, routing: r) == .deep)
-        #expect(Copilot.tier(for: .coding, kind: .answer, isFollowUp: true, previous: .fast, routing: r) == .deep)
-        #expect(Copilot.tier(for: .smallTalk, kind: .answer, isFollowUp: false, previous: .deep, routing: r) == .fast)
-        #expect(Copilot.tier(for: .coding, kind: .recap, isFollowUp: false, previous: nil, routing: r) == .balanced)
+        #expect(AnswerPrompt.tier(for: .smallTalk, kind: .answer, isFollowUp: true, previous: .deep, routing: r) == .deep)
+        #expect(AnswerPrompt.tier(for: .coding, kind: .answer, isFollowUp: true, previous: .fast, routing: r) == .deep)
+        #expect(AnswerPrompt.tier(for: .smallTalk, kind: .answer, isFollowUp: false, previous: .deep, routing: r) == .fast)
+        #expect(AnswerPrompt.tier(for: .coding, kind: .recap, isFollowUp: false, previous: nil, routing: r) == .balanced)
     }
 
     @Test func tiersMapToRolesAndBudgets() {
@@ -63,5 +63,54 @@ struct ModelRoutingTests {
         #expect(back.tier(for: .technical) == .deep)
         let lenient = try Store.decoder.decode(ModelRouting.self, from: Data(#"{"tiers":{"coding":"fast","newMode":"deep"}}"#.utf8))
         #expect(lenient.auto && lenient.tier(for: .coding) == .fast)
+    }
+}
+
+/// `AnswerPrompt.plan`: the one place that decides tier, role, the instant line and the requests.
+@Suite struct AnswerPlanTests {
+    func prompt(twoStage: Bool = true) -> AnswerPrompt {
+        var s = AppSettings()
+        s.twoStageAnswers = twoStage
+        return AnswerPrompt(profile: nil, settings: s, ledger: [], conversation: "INTERVIEWER: q", retriever: Retriever(profile: nil))
+    }
+
+    @Test func instantLineOnlyWhenItHelps() {
+        let p = prompt()
+        #expect(p.plan(question: "Tell me about a conflict", mode: .behavioral, isFollowUp: false, previousTier: nil).instant != nil)
+        #expect(p.plan(question: "How are you?", mode: .smallTalk, isFollowUp: false, previousTier: nil).instant == nil) // fast tier
+        #expect(p.plan(question: "q", mode: .assessment, isFollowUp: false, previousTier: nil).instant == nil)
+        #expect(p.plan(question: "q", mode: .behavioral, isFollowUp: false, previousTier: nil, hasReadyAnswer: true).instant == nil)
+        #expect(p.plan(question: "Recap", mode: .general, kind: .recap, isFollowUp: false, previousTier: nil).instant == nil)
+        #expect(prompt(twoStage: false).plan(question: "q", mode: .behavioral, isFollowUp: false, previousTier: nil).instant == nil)
+    }
+
+    @Test func followUpsKeepTheirTierAndRefineKeepsTheModel() {
+        let p = prompt()
+        let followUp = p.plan(question: "Why that cache?", mode: .smallTalk, isFollowUp: true, previousTier: .deep)
+        #expect(followUp.tier == .deep && followUp.role == .main && followUp.full.maxTokens == 12_000)
+        let fast = p.plan(question: "Where are you based?", mode: .smallTalk, isFollowUp: false, previousTier: .deep)
+        #expect(fast.tier == .fast && fast.role == .fast)
+        let refine = fast.refine(previous: "Berlin.", instruction: "shorter")
+        #expect(refine.maxTokens == fast.full.maxTokens && refine.minimalLatency == fast.full.minimalLatency)
+        #expect(refine.messages.count == 3 && refine.messages[2].text.contains("shorter"))
+        let screen = p.plan(question: "Solve", mode: .coding, kind: .screen, isFollowUp: false, previousTier: nil,
+                            images: [LLMImage(data: Data([1]))])
+        #expect(screen.role == .vision && screen.refine(previous: "x", instruction: "y").messages[0].images.count == 1)
+    }
+}
+
+extension ReplayerTests {
+    @Test func replayedFollowUpsKeepThePreviousTier() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Design a URL shortener", from: 1, to: 3)
+        let first = b.answer(at: 4, question: "Design a URL shortener")
+        b.utterance(.interviewer, "Where are you based by the way?", from: 30, to: 32)
+        let second = b.answer(at: 33, question: "Where are you based by the way?")
+        b.add(TraceType.detectResult, at: 33, ["action": "answered", "answer": .id(second), "isFollowUp": true])
+        var r = b.timeline.record(base: nil)
+        r.answers = r.answers.map { a in var a = a; if a.id == first { a.tier = .deep }; a.mode = a.id == first ? .systemDesign : .smallTalk; return a }
+        let c = Replayer.answerCases(b.timeline, record: r, flaggedOnly: false).first { $0.answer.id == second }
+        #expect(c?.previousTier == .deep && c?.tier == .deep)
+        #expect(EvalCase.answer(c!, wanted: "", record: r).answerPlan.tier == .deep)
     }
 }

@@ -100,7 +100,7 @@ There are about 100 swift-testing tests in `Tests/iViewTests/`:
 1. Add an `InterviewMode` case with `label`, `definition` (for the classifier) and `playbook`.
 2. It is registered automatically as `mode.<name>`.
 3. If it needs more tokens or effort, add it to the heavy set in `AnswerPrompt.fullRequest`.
-4. Decide whether it gets an instant line (`Copilot.startAnswer`) and verification (`Copilot.didFinish`).
+4. Decide whether it gets an instant line (`AnswerPrompt.plan`) and verification (`Copilot.didFinish`).
 
 **Add or change a prompt.**
 1. Keep the text in a `static let` (or a static computed property) near where it's used.

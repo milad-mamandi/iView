@@ -31,14 +31,8 @@ struct EvalRunner {
             return Result(caseID: c.id, kind: .detection, title: c.title, pass: pass, detail: why, score: nil, output: d.text)
         case .answer:
             do {
-                let p = c.answerPrompt
-                let mode = InterviewMode.from(c.mode)
-                let tier = Copilot.tier(for: mode, kind: .answer, isFollowUp: c.isFollowUp, previous: nil,
-                                        routing: (c.settings ?? AppSettings()).routing)
-                let answer = try await llm.complete(AnswerPrompt.role(for: tier, hasImages: false),
-                                                    AnswerPrompt.fullRequest(system: p.system(),
-                                                                             user: p.user(question: c.question, mode: mode, isFollowUp: c.isFollowUp),
-                                                                             tier: tier), purpose: .full)
+                let plan = c.answerPlan
+                let answer = try await llm.complete(plan.role, plan.full, purpose: .full)
                 let plain = MarkedText.plain(answer).lowercased()
                 let missing = c.mustInclude.filter { !plain.contains($0.lowercased()) }
                 let banned = c.mustAvoid.filter { plain.contains($0.lowercased()) }

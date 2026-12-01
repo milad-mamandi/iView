@@ -21,6 +21,13 @@ struct CompatibilityTests {
         #expect(try decode(AppSettings.self, "{}").autoFlags == AutoFlagSettings())
     }
 
+    @Test func evalCasesWithoutAPreviousTierStillLoad() throws {
+        let c = try decode(EvalCase.self, #"{"kind":"answer","question":"Why us?","mode":"motivation"}"#)
+        #expect(c.previousTier == nil && c.answerPlan.tier == .balanced)
+        let bad = try decode(EvalCase.self, #"{"kind":"answer","previousTier":"ultra"}"#)
+        #expect(bad.previousTier == nil)
+    }
+
     @Test func oneBadHotkeyDoesNotResetTheOthers() throws {
         let s = try decode(AppSettings.self, #"{"hotkeys":{"answer":{"keyCode":12,"modifiers":256},"recap":{"modifiers":1},"futureAction":{"keyCode":1,"modifiers":1}}}"#)
         #expect(s.hotkeys[.answer] == KeyCombo(keyCode: 12, modifiers: 256))

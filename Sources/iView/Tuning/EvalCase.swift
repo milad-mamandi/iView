@@ -28,6 +28,8 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var question: String = ""
     var mode: String = ""
     var isFollowUp = false
+    /// The tier of the answer this one followed up on (a follow-up never drops below it).
+    var previousTier: AnswerTier?
     var interviewer: String = ""
     var conversation: String = ""
     var profile: Profile?
@@ -41,7 +43,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, transcript, utteranceText, lastQuestion
-        case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, interviewer, conversation, profile, settings
+        case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, interviewer, conversation, profile, settings
         case ledger, wanted, mustInclude, mustAvoid, baseline
     }
 
@@ -66,6 +68,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
         question = (try? c.decode(String.self, forKey: .question)) ?? ""
         mode = (try? c.decode(String.self, forKey: .mode)) ?? ""
         isFollowUp = (try? c.decode(Bool.self, forKey: .isFollowUp)) ?? false
+        previousTier = try? c.decode(AnswerTier.self, forKey: .previousTier)
         interviewer = (try? c.decode(String.self, forKey: .interviewer)) ?? ""
         conversation = (try? c.decode(String.self, forKey: .conversation)) ?? ""
         profile = try? c.decode(Profile.self, forKey: .profile)
@@ -100,6 +103,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.question = c.answer.question
         e.mode = c.mode.rawValue
         e.isFollowUp = c.isFollowUp
+        e.previousTier = c.previousTier
         e.interviewer = c.interviewer
         e.conversation = c.prompt.conversation
         e.profile = c.prompt.profile
@@ -113,6 +117,11 @@ struct EvalCase: Codable, Identifiable, Equatable {
     /// What a detection case reads.
     var detectionInput: QuestionDetector.Input {
         QuestionDetector.Input(turn: utteranceText, transcript: transcript, lastQuestion: lastQuestion)
+    }
+
+    /// How the current code would answer this case.
+    var answerPlan: AnswerPlan {
+        answerPrompt.plan(question: question, mode: InterviewMode.from(mode), isFollowUp: isFollowUp, previousTier: previousTier)
     }
 
     /// The prompt context to answer with the current prompt code.
