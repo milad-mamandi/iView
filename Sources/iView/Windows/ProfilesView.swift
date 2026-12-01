@@ -3,6 +3,7 @@ import SwiftUI
 struct ProfilesRootView: View {
     @Environment(AppState.self) private var state
     @Local private var selection: UUID?
+    @Local private var showQuick = false
 
     var body: some View {
         NavigationSplitView {
@@ -11,6 +12,9 @@ struct ProfilesRootView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text(p.name).font(.headline)
+                            if state.setupInProgress.contains(p.id) || state.readyInProgress.contains(p.id) {
+                                ProgressView().controlSize(.small).help("Filling in details and ready answers…")
+                            }
                             if p.id == state.settings.activeProfileID {
                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Active profile")
                             }
@@ -30,7 +34,7 @@ struct ProfilesRootView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             .toolbar {
                 ToolbarItem {
-                    Button { newProfile() } label: { Label("New profile", systemImage: "plus") }
+                    Button { showQuick = true } label: { Label("New profile", systemImage: "plus") }
                 }
             }
             .overlay {
@@ -38,9 +42,9 @@ struct ProfilesRootView: View {
                     ContentUnavailableView {
                         Label("No profiles yet", systemImage: "person.text.rectangle")
                     } description: {
-                        Text("Create one per role you're interviewing for.")
+                        Text("Drop your resume to create one. Add the job description if you have it.")
                     } actions: {
-                        Button("New profile") { newProfile() }
+                        Button("New profile") { showQuick = true }
                     }
                 }
             }
@@ -52,6 +56,12 @@ struct ProfilesRootView: View {
             }
         }
         .onAppear { selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id }
+        .sheet(isPresented: $showQuick) {
+            QuickProfileSheet { id in
+                if let id { selection = id } else { newProfile() }
+            }
+            .environment(state)
+        }
     }
 
     private func newProfile() {

@@ -105,3 +105,44 @@ extension DataFolderTests {
     }
 }
 }
+
+struct ProfileAutofillTests {
+    @Test func fillsOnlyEmptyFields() {
+        var p = ProfileAutofill.draft(resume: ("Jane_Doe_CV.pdf", "Jane Doe, Lisbon"), job: "Senior Engineer at Acme", extras: [("brief.txt", "x")], notes: "second round")
+        #expect(p.name == "New profile" && p.extraDocs.map(\.name) == ["brief.txt", "Notes"])
+        p.targetRole = "Staff Engineer" // typed by you: kept
+        let f = ProfileAutofill.Fields(profileName: "Acme – Senior Engineer", candidateName: "Jane Doe", targetRole: "Senior Engineer",
+                                       company: "Acme", city: "Lisbon", region: "", country: "Portugal", stage: "systemDesign")
+        ProfileAutofill.apply(f, to: &p)
+        #expect(p.name == "Acme – Senior Engineer" && p.candidateName == "Jane Doe" && p.company == "Acme")
+        #expect(p.targetRole == "Staff Engineer" && p.city == "Lisbon" && p.country == "Portugal" && p.stage == .systemDesign)
+        #expect(PromptRegistry.text("profile.autofill") != nil)
+    }
+}
+
+extension DataFolderTests {
+@MainActor
+@Suite struct QuickProfileFlowTests {
+    @Test func aResumeIsEnoughToGetAReadyProfile() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .zero, responder: { _, req in
+            if req.system == ProfileAutofill.system {
+                return #"{"profileName":"Acme – Backend","candidateName":"Jane Doe","targetRole":"Backend Engineer","company":"Acme","city":"Lisbon","region":"","country":"Portugal","stage":"general"}"#
+            }
+            if req.system == ReadyAnswers.system {
+                return #"{"readyAnswers":[{"phase":"introduction","prompt":"Tell me about yourself","answer":"I'm Jane…"}]}"#
+            }
+            return "{}"
+        })
+        let id = app.createQuickProfile(resume: ("cv.pdf", "Jane Doe — Backend Engineer — Lisbon, Portugal"), job: "We're hiring at Acme",
+                                        jobURL: "", extras: [], notes: "")
+        #expect(app.settings.activeProfileID == id)
+        try await waitUntil { app.profiles.profile(id)?.readyAnswers.isEmpty == false }
+        let p = try #require(app.profiles.profile(id))
+        #expect(p.name == "Acme – Backend" && p.city == "Lisbon" && p.company == "Acme" && p.jobDescription == "We're hiring at Acme")
+        #expect(p.readyAnswers.first?.prompt == "Tell me about yourself")
+        try await waitUntil { app.setupInProgress.isEmpty && app.readyInProgress.isEmpty }
+    }
+}
+}

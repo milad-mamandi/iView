@@ -80,6 +80,8 @@ final class AppState {
     var showReady = false
     /// Profiles whose ready answers are being generated.
     var readyInProgress: Set<UUID> = []
+    /// Profiles being set up from a quick profile (job page fetch, autofill).
+    var setupInProgress: Set<UUID> = []
     private(set) var copilot: Copilot!
 
     init() {

@@ -175,6 +175,8 @@ enum PromptRegistry {
                   file: "Sources/iView/Copilot/QuestionDetector.swift (answerNowInstruction)"),
             Entry(name: "prep.system", text: PrepGenerator.coachIntro, file: "Sources/iView/Context/PrepGenerator.swift (coachIntro)"),
             Entry(name: "ready.system", text: ReadyAnswers.system, file: "Sources/iView/Context/ReadyAnswers.swift (system)"),
+            Entry(name: "profile.autofill", text: ProfileAutofill.system + "\n" + ProfileAutofill.outputSpec,
+                  file: "Sources/iView/Context/ProfileAutofill.swift (system, outputSpec)"),
             Entry(name: "ready.output", text: ReadyAnswers.outputSpec, file: "Sources/iView/Context/ReadyAnswers.swift (outputSpec)"),
             Entry(name: "prep.output", text: PrepGenerator.outputSpec, file: "Sources/iView/Context/PrepGenerator.swift (outputSpec)"),
             Entry(name: "mock.interviewer", text: MockInterviewer.interviewerInstructions,
