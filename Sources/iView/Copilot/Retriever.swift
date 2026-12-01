@@ -1,0 +1,97 @@
+import Foundation
+
+/// BM25 search over the profile's documents, stories and prep answers, so each live answer
+/// gets the most relevant excerpts without sending everything every time.
+struct Retriever {
+    struct Chunk: Hashable {
+        var source: String
+        var text: String
+    }
+
+    private(set) var chunks: [Chunk] = []
+    private var termFreqs: [[String: Int]] = []
+    private var docFreq: [String: Int] = [:]
+    private var avgLen: Double = 1
+
+    init(profile: Profile?) {
+        guard let profile else { return }
+        var c: [Chunk] = []
+        c += Self.split(profile.resumeText, source: "Resume")
+        c += Self.split(profile.jobDescription, source: "Job description")
+        c += Self.split(profile.companyNotes, source: "Company notes")
+        for d in profile.extraDocs { c += Self.split(d.text, source: d.name) }
+        for s in profile.stories { c.append(Chunk(source: "Story: \(s.title)", text: s.asText)) }
+        if let prep = profile.prep {
+            for qa in prep.questions { c.append(Chunk(source: "Prepared answer", text: "Q: \(qa.question)\nA: \(qa.answer)")) }
+            for g in prep.gapAnalysis { c.append(Chunk(source: "Gap analysis", text: "\(g.requirement): \(g.bridge)")) }
+        }
+        index(c)
+    }
+
+    init(chunks: [Chunk]) { index(chunks) }
+
+    private mutating func index(_ c: [Chunk]) {
+        chunks = c
+        termFreqs = c.map { chunk in
+            var tf: [String: Int] = [:]
+            for t in Self.tokens(chunk.text) { tf[t, default: 0] += 1 }
+            return tf
+        }
+        docFreq = [:]
+        for tf in termFreqs { for t in tf.keys { docFreq[t, default: 0] += 1 } }
+        let total = termFreqs.reduce(0) { $0 + $1.values.reduce(0, +) }
+        avgLen = max(1, Double(total) / Double(max(1, termFreqs.count)))
+    }
+
+    /// Splits text into ~700-character chunks on paragraph boundaries.
+    static func split(_ text: String, source: String, target: Int = 700) -> [Chunk] {
+        let paras = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var out: [Chunk] = []
+        var current = ""
+        for p in paras {
+            if current.count + p.count > target, !current.isEmpty {
+                out.append(Chunk(source: source, text: current))
+                current = ""
+            }
+            current += (current.isEmpty ? "" : "\n") + p
+        }
+        if !current.isEmpty { out.append(Chunk(source: source, text: current)) }
+        return out
+    }
+
+    private static let stop: Set<String> = ["the", "and", "for", "you", "your", "with", "that", "this", "have", "are", "was", "were",
+                                            "what", "how", "why", "when", "can", "about", "tell", "would", "could", "from", "they",
+                                            "their", "there", "been", "into", "also", "our", "will", "did", "does", "any", "some"]
+
+    static func tokens(_ text: String) -> [String] {
+        text.lowercased()
+            .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == "#") })
+            .map(String.init)
+            .filter { $0.count > 2 && !stop.contains($0) }
+    }
+
+    func search(_ query: String, k: Int = 6) -> [Chunk] {
+        let q = Set(Self.tokens(query))
+        guard !q.isEmpty, !chunks.isEmpty else { return [] }
+        let n = Double(chunks.count), k1 = 1.4, b = 0.75
+        var scored: [(Int, Double)] = []
+        for (i, tf) in termFreqs.enumerated() {
+            let len = Double(tf.values.reduce(0, +))
+            var score = 0.0
+            for t in q {
+                guard let f = tf[t] else { continue }
+                let df = Double(docFreq[t] ?? 0)
+                let idf = log(1 + (n - df + 0.5) / (df + 0.5))
+                score += idf * (Double(f) * (k1 + 1)) / (Double(f) + k1 * (1 - b + b * len / avgLen))
+            }
+            if score > 0 { scored.append((i, score)) }
+        }
+        return scored.sorted { $0.1 > $1.1 }.prefix(k).map { chunks[$0.0] }
+    }
+
+    func block(for query: String, k: Int = 6) -> String {
+        let hits = search(query, k: k)
+        guard !hits.isEmpty else { return "" }
+        return "## MOST RELEVANT EXCERPTS\n" + hits.map { "[\($0.source)] \($0.text)" }.joined(separator: "\n---\n")
+    }
+}
