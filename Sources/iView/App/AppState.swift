@@ -10,7 +10,8 @@ final class AppState {
             settings.save()
             if settings.hotkeys != oldValue.hotkeys { registerHotkeys() }
             if settings.activeProfileID != oldValue.activeProfileID, isRunning {
-                // Switched mid-interview: answers use the new profile from the next question on.
+                // The UI only switches profiles between sessions; this keeps an outside change
+                // (e.g. Claude via MCP) consistent if one happens mid-session.
                 Trace.log(TraceType.uiAction, ["action": "profileChanged", "profile": .id(settings.activeProfileID)])
                 copilot.profileDidChange(to: activeProfile)
                 refreshLocalFacts()

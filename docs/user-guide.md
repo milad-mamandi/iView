@@ -22,7 +22,7 @@ A **profile** is one target interview: your resume plus one job. The profile you
 
 **Editing and deleting.** Select a profile and change anything on its tabs; edits save as you type. To delete one, use **Delete** next to its name or right-click it in the list → Delete…; both ask before deleting. Deleting removes the profile's resume, job description, stories, ready answers and prep, but your saved interview sessions stay.
 
-**Picking the profile for this interview.** Use the profile menu in the overlay toolbar (or **Use for interviews** in Profiles & Prep). You can switch during an interview: answers use the new profile from the next question, including its location and ready answers, and the claims you've already made in this interview are kept.
+**Picking the profile for this interview.** Before you start, use the profile menu in the overlay toolbar (or **Use for interviews** in Profiles & Prep). Once a session is running the choice is locked: the menu shows the profile in use, and switching or deleting it waits until you stop. A profile you create during a session doesn't become active until the next one.
 
 Click **Create profile**. It becomes active immediately; in the background iView fills in the profile name, your name, the role, the company, your location and (if your note says) the interview stage, then writes your ready answers. A spinner next to the profile shows it's still working. Anything you type yourself is never overwritten. "Start blank instead" gives an empty profile.
 
@@ -55,7 +55,7 @@ From top to bottom:
 
 - **Toolbar:**
   - Start/Stop with a timer;
-  - the **profile** for this interview (click to switch, even mid-interview);
+  - the **profile** for this interview (pick it before you start; locked while a session runs);
   - 📖 **Ready answers** (⇧⌘G);
   - the interview language. Changing it mid-call restarts transcription in the new language;
   - the **mode lock** (Auto mode, or force one interview type);

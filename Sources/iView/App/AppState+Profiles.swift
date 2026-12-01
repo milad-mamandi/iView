@@ -22,14 +22,14 @@ extension AppState {
     }
 
     /// Creates a profile from a resume (plus optional job text and extra material), makes it the
-    /// active one, then fills its basics and ready answers in the background.
+    /// active one (unless an interview is running), then fills its basics and ready answers in the background.
     @discardableResult
     func createQuickProfile(resume: (name: String, text: String), job: String, jobURL: String,
                             extras: [(name: String, text: String)], notes: String) -> UUID {
         var draft = ProfileAutofill.draft(resume: resume, job: job, extras: extras, notes: notes)
         draft.jdSourceURL = jobURL.trimmingCharacters(in: .whitespaces)
         let p = profiles.add(draft)
-        settings.activeProfileID = p.id
+        if !isRunning { settings.activeProfileID = p.id }
         setupInProgress.insert(p.id)
         let llm = self.llm
         Task {

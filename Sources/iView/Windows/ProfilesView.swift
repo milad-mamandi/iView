@@ -26,10 +26,11 @@ struct ProfilesRootView: View {
                     }
                     .tag(p.id)
                     .contextMenu {
-                        Button("Use for interviews") { state.settings.activeProfileID = p.id }
+                        Button("Use for interviews") { state.settings.activeProfileID = p.id }.disabled(state.isRunning)
                         Button("Duplicate") { selection = state.profiles.duplicate(p.id)?.id }
                         Divider()
                         Button("Delete…", role: .destructive) { pendingDelete = p }
+                            .disabled(state.isRunning && state.settings.activeProfileID == p.id)
                     }
                 }
             }
@@ -107,9 +108,13 @@ struct ProfileEditor: View {
                     Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 } else {
                     Button("Use for interviews") { state.settings.activeProfileID = id }
+                        .disabled(state.isRunning)
+                        .help(state.isRunning ? "Stop the session to switch profiles" : "Use this profile for the next interview")
                 }
+                let inUse = state.isRunning && state.settings.activeProfileID == id
                 Button(role: .destructive) { onDelete() } label: { Label("Delete", systemImage: "trash") }
-                    .help("Delete this profile")
+                    .disabled(inUse)
+                    .help(inUse ? "This profile is in use by the running interview" : "Delete this profile")
             }
             .padding()
             TabView {
