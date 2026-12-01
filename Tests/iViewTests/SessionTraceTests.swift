@@ -255,3 +255,26 @@ struct SessionRecordCompatibilityTests {
         #expect(back.ratings.first?.wanted == "a metric")
     }
 }
+
+import AVFoundation
+
+struct SessionAudioRecorderTests {
+    @Test func writesAPlayableFilePerSpeaker() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iview-audio-\(UUID().uuidString)")
+        let rec = SessionAudioRecorder(directory: dir)
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        for i in 0..<20 { // ~2 s of a 440 Hz tone in 100 ms buffers
+            let buf = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4_800))
+            buf.frameLength = 4_800
+            for n in 0..<4_800 {
+                buf.floatChannelData![0][n] = 0.3 * sin(Float(i * 4_800 + n) * 2 * .pi * 440 / 48_000)
+            }
+            rec.append(buf, from: .interviewer)
+        }
+        #expect(rec.finish())
+        let file = try AVAudioFile(forReading: dir.appendingPathComponent("interviewer.m4a"))
+        let seconds = Double(file.length) / file.fileFormat.sampleRate
+        #expect(seconds > 1.5 && seconds < 2.5)
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("me.m4a").path))
+    }
+}

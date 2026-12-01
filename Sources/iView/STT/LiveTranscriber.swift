@@ -12,6 +12,16 @@ private final class EngineSlot: @unchecked Sendable {
     }
 }
 
+/// Thread-safe holder for the optional session audio recorder.
+private final class RecorderSlot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _recorder: SessionAudioRecorder?
+    var recorder: SessionAudioRecorder? {
+        get { lock.withLock { _recorder } }
+        set { lock.withLock { _recorder = newValue } }
+    }
+}
+
 /// Runs mic → "You" and system audio → "Interviewer", each through its own STT engine.
 @MainActor
 @Observable
@@ -34,6 +44,13 @@ final class LiveTranscriber {
     @ObservationIgnored private var levelTimer: Timer?
     @ObservationIgnored private let levelLock = NSLock()
     @ObservationIgnored private nonisolated(unsafe) var rawLevels: [Speaker: Float] = [:]
+    @ObservationIgnored private let recorderSlot = RecorderSlot()
+
+    /// Set before `start` to also save the audio (see `SessionAudioRecorder`).
+    var recorder: SessionAudioRecorder? {
+        get { recorderSlot.recorder }
+        set { recorderSlot.recorder = newValue }
+    }
 
     init(transcript: Transcript) { self.transcript = transcript }
 
@@ -44,8 +61,9 @@ final class LiveTranscriber {
         try await startEngines(useDeepgram: wantsDeepgram)
 
         let mic = MicCapture(echoCancellation: settings.echoCancellation)
-        mic.onBuffer = { [weak self, slot = slots[.me]!] buffer in
+        mic.onBuffer = { [weak self, slot = slots[.me]!, rec = recorderSlot] buffer in
             slot.engine?.append(buffer)
+            rec.recorder?.append(buffer, from: .me)
             self?.recordLevel(buffer, .me)
         }
         try mic.start()
@@ -53,8 +71,9 @@ final class LiveTranscriber {
         micOK = true
 
         let system = SystemAudioTap()
-        system.onBuffer = { [weak self, slot = slots[.interviewer]!] buffer in
+        system.onBuffer = { [weak self, slot = slots[.interviewer]!, rec = recorderSlot] buffer in
             slot.engine?.append(buffer)
+            rec.recorder?.append(buffer, from: .interviewer)
             self?.recordLevel(buffer, .interviewer)
         }
         do {

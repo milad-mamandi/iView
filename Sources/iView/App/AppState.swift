@@ -30,6 +30,8 @@ final class AppState {
     /// The flag just raised, while its category chips are on screen.
     var pendingFlag: SessionFlag?
     @ObservationIgnored private(set) var tracer: Tracer?
+    @ObservationIgnored private var audioRecorder: SessionAudioRecorder?
+    @ObservationIgnored private var recordedAudio = false
     @ObservationIgnored private var autosaveTimer: Timer?
     @ObservationIgnored private var autosaveSoon: DispatchWorkItem?
 
@@ -312,6 +314,9 @@ final class AppState {
         autosaveTimer = nil
         autosaveSoon?.cancel()
         pendingFlag = nil
+        transcriber.recorder = nil
+        recordedAudio = audioRecorder?.finish() ?? false
+        audioRecorder = nil
         guard let id = currentSessionID, let tracer, var record = currentRecord(endReason: .completed) else { return }
         let trivial = record.duration < 20 && record.utterances.isEmpty && record.answers.isEmpty && flags.isEmpty
         tracer.log(TraceType.sessionStop, ["reason": "completed", "utterances": .n(record.utterances.count),
@@ -375,6 +380,11 @@ final class AppState {
         if let p, let json = try? Store.encoder.encode(p) { data["profile"] = .string(t.blob(String(decoding: json, as: UTF8.self))) }
         t.log(TraceType.sessionStart, at: start, data)
         Log.info(.session, "Session \(id) started")
+        recordedAudio = false
+        if settings.recordAudio {
+            audioRecorder = SessionAudioRecorder(directory: Tracer.directory(for: id))
+            transcriber.recorder = audioRecorder
+        }
         if let r = currentRecord(endReason: nil) { sessions.save(r) }
         autosaveTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.autosave() }
@@ -383,6 +393,9 @@ final class AppState {
 
     /// Start failed (permissions, missing key…): drop the empty session.
     private func abandonRecording(reason: String) {
+        transcriber.recorder = nil
+        audioRecorder?.finish()
+        audioRecorder = nil
         autosaveTimer?.invalidate()
         autosaveTimer = nil
         tracer?.log(TraceType.sessionStop, ["reason": "startFailed", "error": .string(reason)])
@@ -412,7 +425,7 @@ final class AppState {
         r.gitCommit = BuildInfo.gitCommit
         r.settingsSnapshot = settingsJSON
         r.endReason = endReason
-        r.hasAudio = false
+        r.hasAudio = recordedAudio || audioRecorder != nil
         // Keep anything edited in Session History while the session runs.
         if let saved = sessions.session(id) {
             r.notes = saved.notes
