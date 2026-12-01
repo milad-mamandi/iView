@@ -3,9 +3,15 @@ import Foundation
 /// Plain Codable JSON files under ~/Library/Application Support/iView.
 /// Audio and screenshots are never written here.
 enum Store {
+    /// Data folder. `IVIEW_DATA_DIR` overrides it (tests, or a separate sandbox of profiles).
     static var root: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let url = base.appendingPathComponent("iView", isDirectory: true)
+        let url: URL
+        if let custom = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"], !custom.isEmpty {
+            url = URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
+        } else {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            url = base.appendingPathComponent("iView", isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()
