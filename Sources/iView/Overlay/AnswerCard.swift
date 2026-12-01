@@ -57,9 +57,35 @@ private struct ActionBar: View {
     }
 }
 
-/// Filled in by the screen-analysis milestone.
+/// Screen analysis: capture now, queue extra screenshots, or run a coding action.
 struct ScreenButtons: View {
-    var body: some View { EmptyView() }
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Menu {
+                ForEach(ScreenTask.allCases) { t in Button(t.label) { state.analyzeScreen(t) } }
+                Divider()
+                Button("Add screenshot to queue (\(state.settings.hotkeys[.addScreenshot]?.display ?? ""))") {
+                    Task { await state.queueScreenshot() }
+                }
+                if !state.queuedShots.isEmpty {
+                    Button("Clear \(state.queuedShots.count) queued screenshots") { state.queuedShots = [] }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    if state.capturing { ProgressView().controlSize(.mini) } else { Image(systemName: "camera.viewfinder") }
+                    Text(state.queuedShots.isEmpty ? "Screen" : "Screen +\(state.queuedShots.count)")
+                }
+                .font(.system(size: 11, weight: .medium))
+            } primaryAction: {
+                state.analyzeScreen(.analyze)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? "")); click the arrow for Solve, Explain, Debug, Optimize or Hint")
+        }
+    }
 }
 
 private struct EmptyCopilot: View {
@@ -271,6 +297,14 @@ private struct RefineChips: View {
     let answer: CopilotAnswer
 
     var body: some View {
+        if answer.status == .done && answer.kind == .screen {
+            HStack(spacing: 4) {
+                ForEach([ScreenTask.explain, .debug, .optimize, .hint]) { t in
+                    Button(t.label) { state.analyzeScreen(t) }.chip(OV.accent)
+                }
+                Spacer()
+            }
+        }
         if answer.status == .done && answer.kind == .answer {
             HStack(spacing: 4) {
                 ForEach(["Shorter", "More detail", "Add an example", "Simpler", "More technical", "Add metrics"], id: \.self) { r in

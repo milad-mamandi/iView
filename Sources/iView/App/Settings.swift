@@ -181,6 +181,8 @@ struct AppSettings: Codable {
     var hotkeys: [HotkeyAction: KeyCombo] = AppSettings.defaultHotkeys
     var activeProfileID: UUID?
     var phoneModeEnabled: Bool = false
+    /// Display to capture for screen analysis; nil = the display the overlay is on.
+    var captureDisplayID: UInt32?
 
     static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
         .startStop: .cmdShift(kVK_Return),
@@ -220,6 +222,7 @@ struct AppSettings: Codable {
         for action in HotkeyAction.allCases where hotkeys[action] == nil { hotkeys[action] = d.hotkeys[action] }
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
         phoneModeEnabled = (try? c.decode(Bool.self, forKey: .phoneModeEnabled)) ?? d.phoneModeEnabled
+        captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)
     }
 
     static var fileURL: URL { Store.root.appendingPathComponent("settings.json") }

@@ -84,8 +84,52 @@ final class AppState {
         }
     }
 
-    /// Screen analysis hotkeys (added with the screen-analysis milestone).
-    func handleScreenAction(_ action: HotkeyAction) {}
+    func handleScreenAction(_ action: HotkeyAction) {
+        switch action {
+        case .analyzeScreen: analyzeScreen(.analyze)
+        case .addScreenshot: Task { await queueScreenshot() }
+        default: break
+        }
+    }
+
+    // MARK: Screen analysis
+
+    static let maxScreenshots = 10
+    /// Screenshots queued with the add-screenshot hotkey (memory only, never saved).
+    var queuedShots: [LLMImage] = []
+    var capturing = false
+
+    private func captureScreen() async throws -> LLMImage {
+        try await ScreenCapture.capture(preferred: settings.captureDisplayID, overlayFrame: windows?.overlay?.frame)
+    }
+
+    func queueScreenshot() async {
+        guard queuedShots.count < Self.maxScreenshots else {
+            show(.warning, "Up to \(Self.maxScreenshots) screenshots per analysis. Analyze or clear the queue.")
+            return
+        }
+        do {
+            queuedShots.append(try await captureScreen())
+            show(.info, "Screenshot \(queuedShots.count) added. Press \(settings.hotkeys[.analyzeScreen]?.display ?? "Analyze") when ready.")
+        } catch { show(.error, error.localizedDescription) }
+    }
+
+    /// Captures the screen now, adds any queued shots, and asks the vision model.
+    func analyzeScreen(_ task: ScreenTask) {
+        guard !capturing else { return }
+        capturing = true
+        Task {
+            defer { capturing = false }
+            do {
+                let shot = try await captureScreen()
+                let images = queuedShots + [shot]
+                queuedShots = []
+                copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
+                                    mode: copilot.modeLock ?? .coding, isFollowUp: false, kind: .screen,
+                                    images: images, extra: task.instruction)
+            } catch { show(.error, error.localizedDescription) }
+        }
+    }
 
     /// Called when an answer finishes streaming (phone mode and session saving hook in here).
     func answerDidFinish(_ answer: CopilotAnswer) {}
