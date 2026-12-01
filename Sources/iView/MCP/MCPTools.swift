@@ -178,7 +178,7 @@ final class MCPTools {
         case "get_session_trace": return try traceText(a)
         case "get_copilot_qa":
             let s = try session(a)
-            let model = DebriefModel(session: s, timeline: TraceTimeline.load(s.id))
+            let model = DebriefModel(.load(s))
             return (s.qa == nil ? "No QA review yet (Session History → Debrief → Copilot QA generates one). Trace digest only.\n\n" : "")
                 + CopilotQA.markdown(s.qa, model: model)
         case "get_prompt": return try promptText(a)
@@ -368,8 +368,7 @@ final class MCPTools {
 
     private func traceText(_ a: [String: Any]) throws -> String {
         let s = try session(a)
-        let tl = TraceTimeline.load(s.id)
-        let model = DebriefModel(session: s, timeline: tl)
+        let model = DebriefModel(.load(s))
         guard let around = a["around"] as? String else {
             return "Trace: \(Tracer.traceURL(for: s.id).path)\n\n" + CopilotQA.digest(model)
         }
@@ -381,10 +380,10 @@ final class MCPTools {
         var out = "Window \(around) ± \(Int(half)) s of “\(s.title)”\n\n"
         out += CopilotQA.digestItems(model, items: inWindow)
         if a["include_prompts"] as? Bool == true {
-            for c in tl.calls where abs(c.started.timeIntervalSince(center)) <= half {
+            for c in model.timeline.calls where abs(c.started.timeIntervalSince(center)) <= half {
                 out += "\n### Model call \(c.purpose) · \(c.provider):\(c.model) · first token \(ms(c.ttftMs)) · total \(ms(c.totalMs))\n"
                 for (label, hash) in [("SYSTEM", c.systemHash), ("MESSAGES", c.messagesHash), ("RESPONSE", c.responseHash)] {
-                    if let h = hash, let text = tl.blob(h) { out += "\n#### \(label)\n```\n\(text.prefix(12_000))\n```\n" }
+                    if let h = hash, let text = model.timeline.blob(h) { out += "\n#### \(label)\n```\n\(text.prefix(12_000))\n```\n" }
                 }
             }
         }
@@ -402,9 +401,9 @@ final class MCPTools {
 
     private func detectionReplay(_ a: [String: Any]) throws -> String {
         let s = try session(a)
-        let tl = TraceTimeline.load(s.id)
-        guard !tl.events.isEmpty else { throw MCPToolError("This session has no trace (recorded before tracing).") }
-        var cases = Replayer.detectionCases(tl, record: s)
+        let recorded = RecordedSession.load(s)
+        guard recorded.hasTrace else { throw MCPToolError("This session has no trace (recorded before tracing).") }
+        var cases = Replayer.detectionCases(recorded)
         if a["labeled_only"] as? Bool == true { cases = cases.filter { $0.expected != nil } }
         cases = Array(cases.prefix(60))
         guard !cases.isEmpty else { return "Nothing to replay." }

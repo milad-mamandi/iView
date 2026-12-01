@@ -80,12 +80,17 @@ The type names are constants in `TraceType`. Use them instead of string literals
 
 `TraceTimeline` rebuilds a session from its events:
 
-- `utterances`, `answers`, `flags`, `calls` (model calls with timings and tokens);
-- `settings` and `profile` (snapshots from `session.start`);
-- `detection(for: answerID)`;
-- `record(base:)`, which rebuilds a whole `SessionRecord`.
+- `utterances`, `answers` (with their tier and model), `flags`, `calls` (model calls with timings and tokens);
+- `settings` and `profile` (snapshots from `session.start`), and `profile(at:)` / `localFacts(at:)` for a moment;
+- `detection(for: answerID)`.
 
-The Debrief, Copilot QA, Insights, replay, evals and crash recovery all use it.
+`RecordedSession(record:timeline:)` (or `RecordedSession.load(record)`) joins a saved record with its trace by one rule, and every reader of a past session goes through it: the Debrief, Copilot QA, replay, evals, MCP, the CLI and crash recovery. The rule:
+
+- utterances and answers come from the trace when it has them (complete, millisecond times, survives a crash); answers only the record has are kept, and an older trace's missing tier and model fill in from the record;
+- a finished record is authoritative for everything else: profile, settings, flags (review adds and deletes them there), ratings, notes, report and QA;
+- an unfinished record (running, or a crash) takes its metadata from `session.start` and adds the trace's manual flags to its own.
+
+`TraceTimeline.record(base:)` is shorthand for the merged record.
 
 ```bash
 # quick looks with jq

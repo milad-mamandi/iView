@@ -134,7 +134,7 @@ extension AppState {
     func generateQA(_ id: UUID) {
         guard let session = sessions.session(id), !qaInProgress.contains(id) else { return }
         qaInProgress.insert(id)
-        let model = DebriefModel(session: session, timeline: TraceTimeline.load(id))
+        let model = DebriefModel(.load(session))
         let llm = self.llm
         Task {
             defer { qaInProgress.remove(id) }

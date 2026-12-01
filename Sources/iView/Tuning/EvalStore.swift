@@ -27,14 +27,14 @@ enum EvalStore {
         var known = Set(all().compactMap(\.sourceID))
         var added = 0
         for s in sessions {
-            let tl = TraceTimeline.load(s.id)
-            guard !tl.events.isEmpty else { continue }
-            for c in Replayer.detectionCases(tl, record: s) where c.expected != nil && !known.contains(c.utterance.id) {
+            let recorded = RecordedSession.load(s)
+            guard recorded.hasTrace else { continue }
+            for c in Replayer.detectionCases(recorded) where c.expected != nil && !known.contains(c.utterance.id) {
                 save(.detection(c, shouldAnswer: c.expected!, record: s, note: c.labelReason ?? ""))
                 known.insert(c.utterance.id)
                 added += 1
             }
-            for c in Replayer.answerCases(tl, record: s, flaggedOnly: true) where !known.contains(c.answer.id) {
+            for c in Replayer.answerCases(recorded, flaggedOnly: true) where !known.contains(c.answer.id) {
                 let wanted = [c.rating?.wanted ?? ""] + c.flags.filter { !$0.isAuto }.map(\.note)
                 let text = wanted.filter { !$0.isEmpty }.joined(separator: "; ")
                 guard !text.isEmpty else { continue } // nothing to judge against yet

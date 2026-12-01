@@ -132,14 +132,14 @@ enum CLI {
         var answers: [Replayer.AnswerCase] = []
         var used: [SessionRecord] = []
         for s in sessions {
-            let tl = TraceTimeline.load(s.id)
-            guard !tl.events.isEmpty else { print("Skipping “\(s.title)”: no trace (recorded before tracing)"); continue }
+            let recorded = RecordedSession.load(s)
+            guard recorded.hasTrace else { print("Skipping “\(s.title)”: no trace (recorded before tracing)"); continue }
             used.append(s)
             if o.stage != "answer" {
-                let cases = Replayer.detectionCases(tl, record: s)
+                let cases = Replayer.detectionCases(recorded)
                 detection += o.flagged ? cases.filter { $0.expected != nil } : cases
             }
-            if o.stage != "detect" { answers += replayer.answerCases(tl, record: s, flaggedOnly: o.flagged) }
+            if o.stage != "detect" { answers += replayer.answerCases(recorded, flaggedOnly: o.flagged) }
         }
         if let limit = o.limit { answers = Array(answers.prefix(limit)) }
         guard !detection.isEmpty || !answers.isEmpty else {

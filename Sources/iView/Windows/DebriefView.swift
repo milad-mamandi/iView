@@ -15,7 +15,7 @@ struct DebriefTab: View {
     var body: some View {
         Group {
             if let timeline {
-                let model = DebriefModel(session: session, timeline: timeline)
+                let model = DebriefModel(RecordedSession(record: session, timeline: timeline))
                 content(model)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -376,7 +376,7 @@ private struct DebriefInspector: View {
     }
 
     private func saveDetectionCase(_ u: Utterance, shouldAnswer: Bool) {
-        guard let c = Replayer.detectionCases(model.timeline, record: model.session).first(where: { $0.utterance.id == u.id }) else {
+        guard let c = Replayer.detectionCases(RecordedSession(record: model.session, timeline: model.timeline)).first(where: { $0.utterance.id == u.id }) else {
             state.show(.warning, "This turn has no trace data, so it can't become a test case.")
             return
         }
@@ -385,7 +385,7 @@ private struct DebriefInspector: View {
     }
 
     private func saveAnswerCase(_ a: CopilotAnswer, wanted: String) {
-        guard let c = Replayer.answerCases(model.timeline, record: model.session, flaggedOnly: false).first(where: { $0.answer.id == a.id }) else {
+        guard let c = Replayer.answerCases(RecordedSession(record: model.session, timeline: model.timeline), flaggedOnly: false).first(where: { $0.answer.id == a.id }) else {
             state.show(.warning, "This answer can't be rebuilt from the trace, so it can't become a test case.")
             return
         }

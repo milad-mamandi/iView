@@ -1,0 +1,64 @@
+import Testing
+import Foundation
+@testable import iView
+
+/// The one rule that joins a saved record with its trace.
+struct RecordedSessionTests {
+    func session() -> (TraceBuilder, flag: SessionFlag, cutOff: UUID) {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Design a cache", from: 1.25, to: 3.5)
+        let a = UUID()
+        b.add(TraceType.answerStart, at: 4.5, answer: a, ["kind": "answer", "mode": "systemDesign", "question": "Design a cache",
+                                                          "tier": "deep", "model": "main-model"])
+        let full = b.blob("Start with the read path.")
+        b.add(TraceType.answerDone, at: 7, answer: a, ["full": full])
+        let cutOff = UUID()
+        b.add(TraceType.answerStart, at: 9, answer: cutOff, ["kind": "answer", "question": "And the eviction policy?"])
+        b.add(TraceType.answerCancelled, at: 9.2, answer: cutOff, ["supersededBy": .id(UUID())])
+        let flag = SessionFlag(at: b.at(6), source: .hotkey, category: .weakAnswer, answerID: a)
+        b.add(TraceType.flag, at: 6, flag.traceData)
+        return (b, flag, cutOff)
+    }
+
+    @Test func aFinishedRecordKeepsItsReviewAndTakesContentFromTheTrace() {
+        let (b, flag, cutOff) = session()
+        var saved = b.timeline.record(base: nil)
+        saved.endReason = .completed
+        saved.profileName = "Right job" // switched mid-session; the trace's start says "P"
+        saved.flags.removeAll { $0.id == flag.id } // deleted in review
+        saved.utterances = saved.utterances.map { var u = $0; u.start = u.start.addingTimeInterval(-0.25); return u } // whole seconds
+
+        let s = RecordedSession(record: saved, timeline: b.timeline)
+        #expect(s.record.profileName == "Right job")
+        #expect(s.flags.isEmpty) // a deletion in review stays deleted
+        #expect(s.utterances.first?.start == b.at(1.25)) // millisecond times from the trace
+        #expect(s.answers.map(\.tier) == [.deep, nil] && s.answers.first?.model == "main-model")
+        #expect(s.answers.contains { $0.id == cutOff } && !s.record.answers.contains { $0.id == cutOff })
+        // The debrief and replay read the same flags.
+        #expect(DebriefModel(s).items.allSatisfy { if case .flag = $0.kind { false } else { true } })
+        #expect(Replayer.answerCases(s, flaggedOnly: true).isEmpty)
+    }
+
+    @Test func anUnfinishedRecordTakesTheTracesFlagsAndStart() {
+        let (b, flag, _) = session()
+        var stale = SessionRecord(startedAt: b.start, endedAt: b.start, profileID: nil, profileName: "Old", role: "", company: "",
+                                  language: "de", utterances: [], answers: [], ledger: [])
+        stale.id = b.id
+        stale.endReason = nil // still running when the app quit
+        let s = RecordedSession(record: stale, timeline: b.timeline)
+        #expect(s.record.profileName == "P" && s.record.language == "en-US")
+        #expect(s.flags.map(\.id) == [flag.id])
+        #expect(s.utterances.count == 1 && s.record.answers.count == 1)
+        #expect(RecordedSession(record: nil, timeline: b.timeline).flags.map(\.id) == [flag.id])
+    }
+
+    @Test func answersOnlyTheRecordHasAreKept() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Hi", from: 1, to: 2)
+        var saved = b.timeline.record(base: nil)
+        saved.endReason = .completed
+        saved.answers = [CopilotAnswer(kind: .answer, question: "From before tracing", mode: .general)]
+        saved.answers[0].full = "text"
+        #expect(RecordedSession(record: saved, timeline: b.timeline).answers.map(\.question) == ["From before tracing"])
+    }
+}

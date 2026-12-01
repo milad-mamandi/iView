@@ -42,10 +42,8 @@ struct Replayer {
 
     /// One case per interviewer turn, with the conversation as it was when the turn ended. Turns that
     /// arrived while auto-answer was off are left out: detection never ran on them.
-    static func detectionCases(_ tl: TraceTimeline, record: SessionRecord?) -> [DetectionCase] {
-        let utterances = tl.utterances.isEmpty ? (record?.utterances ?? []) : tl.utterances
-        let answers = tl.answers.isEmpty ? (record?.answers ?? []) : tl.answers
-        let flags = (record?.flags ?? []) + tl.flags.filter { f in !(record?.flags ?? []).contains { $0.id == f.id } }
+    static func detectionCases(_ s: RecordedSession) -> [DetectionCase] {
+        let tl = s.timeline, utterances = s.utterances, answers = s.answers, flags = s.flags
         let turnEnds = tl.events.filter { $0.type == TraceType.sttTurnEnd && $0["speaker"]?.string == "interviewer" && $0["manual"]?.bool != true }
         let interviewerTurns: [(u: Utterance, at: Date)] = turnEnds.compactMap { e in
             guard let id = e["utterance"]?.uuid, let u = utterances.first(where: { $0.id == id }) else { return nil }
@@ -135,23 +133,16 @@ struct Replayer {
         var error: String?
     }
 
-    func answerCases(_ tl: TraceTimeline, record: SessionRecord, flaggedOnly: Bool) -> [AnswerCase] {
-        Self.answerCases(tl, record: record, flaggedOnly: flaggedOnly, adjust: adjustSettings)
+    func answerCases(_ s: RecordedSession, flaggedOnly: Bool) -> [AnswerCase] {
+        Self.answerCases(s, flaggedOnly: flaggedOnly, adjust: adjustSettings)
     }
 
     /// Rebuilds the exact prompts each answer was written from, with the current prompt code.
-    static func answerCases(_ tl: TraceTimeline, record: SessionRecord, flaggedOnly: Bool,
+    static func answerCases(_ s: RecordedSession, flaggedOnly: Bool,
                             adjust: (inout AppSettings) -> Void = { _ in }) -> [AnswerCase] {
-        var settings = tl.settings ?? (try? Store.decoder.decode(AppSettings.self, from: Data(record.settingsSnapshot.utf8))) ?? AppSettings()
+        var settings = s.settings ?? AppSettings()
         adjust(&settings)
-        // Times come from the trace (milliseconds); a saved record keeps whole seconds only.
-        let utterances = tl.utterances.isEmpty ? record.utterances : tl.utterances
-        let started = Dictionary(tl.answers.map { ($0.id, $0.createdAt) }, uniquingKeysWith: { first, _ in first })
-        let answers = (record.answers.isEmpty ? tl.answers : record.answers).map { a in
-            var a = a
-            a.createdAt = started[a.id] ?? a.createdAt
-            return a
-        }
+        let utterances = s.utterances, answers = s.answers
         // One retriever per profile version the session used.
         var retrievers: [String: Retriever] = [:]
         func retriever(for p: Profile?) -> Retriever {
@@ -164,21 +155,21 @@ struct Replayer {
         return answers.compactMap { a in
             // Cut-off answers aren't a fair "original" to judge a new answer against.
             guard a.kind == .answer, !a.full.isEmpty, a.status != .cancelled else { return nil }
-            let flags = record.flags.filter { $0.answerID == a.id }
-            let rating = record.rating(for: a.id)
+            let flags = s.flags.filter { $0.answerID == a.id }
+            let rating = s.rating(for: a.id)
             if flaggedOnly && flags.isEmpty && rating?.good != false { return nil }
-            let profile = tl.profile(at: a.createdAt)
+            let profile = s.profile(at: a.createdAt)
             let upTo = utterances.filter { $0.start <= a.createdAt }
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
-            let detection = tl.detection(for: a.id)
+            let detection = s.timeline.detection(for: a.id)
             let isFollowUp = detection?["isFollowUp"]?.bool ?? false
             let previousTier = answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
             let builder = AnswerPrompt(profile: profile, settings: settings,
                                        ledger: LedgerBuilder.ledger(before: a.createdAt, answers: answers, profile: profile),
                                        conversation: Transcript.format(upTo, maxChars: 5000),
                                        lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever(for: profile),
-                                       rightNow: tl.localFacts(at: a.createdAt)?.promptBlock(a.createdAt) ?? "")
-            return AnswerCase(sessionID: record.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
+                                       rightNow: s.localFacts(at: a.createdAt)?.promptBlock(a.createdAt) ?? "")
+            return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,
                               plan: builder.plan(question: a.question, mode: a.mode, isFollowUp: isFollowUp, previousTier: previousTier),
                               profileBrief: profile?.brief(maxResumeChars: 6_000, maxJDChars: 3_000) ?? "", wanted: rating?.wanted,
