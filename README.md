@@ -9,7 +9,7 @@ It detects each question and shows a first-person script in a floating overlay. 
 Local only:
 - You use your own API keys: Anthropic, OpenAI, Gemini or Deepgram. Ollama and Apple's on-device speech also work.
 - Keys live in the Keychain.
-- Audio and screenshots are never written to disk.
+- Screenshots are never written to disk. Audio is saved only if you turn on Record interview audio.
 
 ## Quick start
 
@@ -42,6 +42,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 | ⇧⌘← / ⇧⌘→ | Previous / next answer or system-design stage |
 | ⇧⌘R | Recap so far |
 | ⇧⌘F | Predict follow-ups |
+| ⇧⌘B | Flag this moment (something went wrong) |
 
 ## What's in it
 
@@ -69,6 +70,45 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
   - A thank-you email draft.
   - Markdown export and "ask about past sessions".
 
+## Session traces, flags and the debrief
+
+Every session is saved while it runs, so a crash loses at most a few seconds. On the next launch an interrupted session is rebuilt from its trace and marked "recovered".
+
+- **Trace:** `traces/<session>/trace.jsonl` in the data folder holds one JSON event per line, plus `blobs/` with the full prompts and responses (deduplicated). Events include:
+  - what was said;
+  - why each interviewer turn was skipped or answered;
+  - every model call (purpose, model, time to first token, total time, tokens, stop reason);
+  - the answer lifecycle;
+  - speech-to-text drops and silent channels;
+  - notices, hotkeys and flags.
+
+  Each trace also records the app version, git commit and settings, so results can be compared across builds.
+- **Flags:**
+  - ⇧⌘B, the ⚑ button in the overlay or Phone Mode marks a moment. A few one-click categories show for 8 s (missed question, wrong question, too slow, weak answer, wrong facts, transcript error); picking one is optional.
+  - When a session stops, iView also adds automatic flags from patterns in the trace:
+    - Answer now pressed right after auto-detect skipped a turn;
+    - unanswered questions;
+    - answers replaced within seconds;
+    - slow first words;
+    - refinements;
+    - verifier contradictions;
+    - unused scripts;
+    - STT drops;
+    - silent channels.
+
+    See `Sources/iView/Trace/SignalDetector.swift`.
+- **Debrief:** the first tab in Session History. It's a timeline of the transcript, answers, flags and problems. Select a moment to see:
+  - the detected question next to what was actually said;
+  - the auto-detect decision;
+  - each model call with timings, tokens, prompts and response.
+
+  You can also rate the answer (and say what you needed instead), edit flags, and play the audio if it was recorded.
+- **Audio:** off by default. With Settings → Overlay & Privacy → Record interview audio on, each side is saved as `me.m4a` / `interviewer.m4a` next to the trace.
+- **Logs:**
+  - The unified log, subsystem `app.iview`: `log stream --predicate 'subsystem == "app.iview"' --level info`.
+  - Warnings and errors are also written to `logs/iview-YYYY-MM-DD.log` in the data folder and kept for 14 days.
+  - Logs never contain transcript or prompt text; that stays in the local trace.
+
 ## MCP connector (Claude Desktop, Claude Code, Cursor, VS Code)
 
 Running `iView.app/Contents/MacOS/iView --mcp` starts a Model Context Protocol server over stdio. It works on the same local data as the app, and the running app picks up changes immediately.
@@ -95,6 +135,7 @@ swift build
 ./scripts/bundle.sh      # release .app in build/
 IVIEW_DEBUG_VISIBLE=1 open build/iView.app   # make windows capturable for screenshots
 IVIEW_DATA_DIR=/tmp/iview-test build/iView.app/Contents/MacOS/iView --mcp   # MCP server on a scratch data folder
+IVIEW_DATA_DIR=/tmp/iview-test IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 open build/iView.app   # key-free run: scripted model, typed questions only
 ```
 
 Notes for Command Line Tools-only builds:
@@ -115,3 +156,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p6-history-reports` | Session history, post-interview reports, ask-past-sessions |
 | `p7-extras` | Stealth self-test, Phone Mode, Mock Interview |
 | `p8-mcp-connector` | MCP server, live reload of external changes, Connectors settings |
+| `p9-session-tracing` | Session traces, crash recovery, flags (manual and automatic), optional audio, Debrief tab, logging |
