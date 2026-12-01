@@ -58,7 +58,7 @@ final class MicCapture: AudioSource {
                 input.voiceProcessingOtherAudioDuckingConfiguration =
                     AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
             } catch {
-                NSLog("iView: voice processing unavailable: \(error)")
+                Log.warning(.audio, "Voice processing unavailable: \(error.localizedDescription)")
             }
         }
         let format = input.outputFormat(forBus: 0)

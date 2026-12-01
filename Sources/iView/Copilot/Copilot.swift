@@ -235,7 +235,7 @@ final class Copilot {
                 if finishesAnswer {
                     mutate(id) { $0.status = .failed; $0.error = error.localizedDescription }
                 } else {
-                    NSLog("iView: instant line failed: \(error.localizedDescription)")
+                    Log.warning(.copilot, "Instant line failed: \(error.localizedDescription)")
                 }
             }
         }
