@@ -41,6 +41,7 @@ enum SignalDetector {
         "sttFallback": "Speech-to-text fell back to the on-device engine.",
         "systemAudioFailed": "The interviewer's audio couldn't be captured.",
         "silentChannel": "One audio channel was silent for minutes while the other side kept talking.",
+        "deadChannel": "One audio channel never picked up any sound during the session.",
     ]
 
     static func flags(in tl: TraceTimeline, thresholds th: Thresholds = Thresholds()) -> [SessionFlag] {
@@ -165,7 +166,10 @@ enum SignalDetector {
                 && $0["speaker"]?.string == name && $0.t > e.t }?.t ?? tl.end ?? e.t
             let seconds = resumed.timeIntervalSince(since)
             let otherTurns = utterances.filter { $0.speaker != speaker && $0.start >= since && $0.start <= resumed }.count
-            if seconds >= th.silentSeconds, otherTurns >= th.silentOtherTurns {
+            if e["neverHeard"]?.bool == true {
+                add("deadChannel", .transcriptError, at: since,
+                    note: "No \(speaker == .me ? "microphone" : "interviewer") audio at all this session. Check the input device, or the call app's output device.")
+            } else if seconds >= th.silentSeconds, otherTurns >= th.silentOtherTurns {
                 add("silentChannel", .transcriptError, at: since,
                     note: "No \(speaker == .me ? "microphone" : "interviewer") audio for \(Int(seconds / 60)) min while the other side took \(otherTurns) turns.")
             }

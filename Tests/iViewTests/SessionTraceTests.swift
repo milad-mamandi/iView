@@ -307,3 +307,18 @@ struct DebriefModelTests {
         #expect(record.markdown().contains("## Flags"))
     }
 }
+
+struct DeadChannelTests {
+    @Test func channelThatNeverHadSoundIsFlagged() {
+        var b = TraceBuilder()
+        b.add(TraceType.audioSilent, at: 47, ["speaker": "interviewer", "state": "silent", "neverHeard": true,
+                                              "since": .string(Tracer.timestamp.string(from: b.at(2)))])
+        b.utterance(.me, "Hello, can you hear me?", from: 5, to: 8)
+        #expect(b.signals() == ["deadChannel"])
+        // A channel that went quiet after working needs minutes of silence and turns from the other side.
+        var quiet = TraceBuilder()
+        quiet.add(TraceType.audioSilent, at: 60, ["speaker": "interviewer", "state": "silent", "neverHeard": false,
+                                                  "since": .string(Tracer.timestamp.string(from: quiet.at(15)))])
+        #expect(quiet.signals().isEmpty)
+    }
+}

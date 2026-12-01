@@ -85,8 +85,8 @@ extension AppState {
         Task {
             defer { capturing = false }
             do {
-                let shot = try await captureScreen()
-                let images = queuedShots + [shot]
+                // At most `maxScreenshots` per analysis: a full queue is sent as is, without a new capture.
+                let images = queuedShots.count >= Self.maxScreenshots ? queuedShots : queuedShots + [try await captureScreen()]
                 queuedShots = []
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
                                     mode: copilot.modeLock ?? .coding, isFollowUp: false, kind: .screen,

@@ -9,6 +9,11 @@ final class AppState {
         didSet {
             settings.save()
             if settings.hotkeys != oldValue.hotkeys { registerHotkeys() }
+            if settings.language != oldValue.language, isRunning {
+                // Answers follow the new language immediately; transcription restarts in it too.
+                let updated = settings
+                Task { await transcriber.changeLanguage(to: updated) }
+            }
         }
     }
 

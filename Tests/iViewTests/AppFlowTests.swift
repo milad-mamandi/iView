@@ -64,6 +64,17 @@ extension DataFolderTests {
         #expect(SessionRecovery.run(sessions: app.sessions) == 0)
     }
 
+    @Test func aFullScreenshotQueueIsSentWithoutAnEleventh() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.queuedShots = Array(repeating: LLMImage(data: Data([1, 2, 3])), count: AppState.maxScreenshots)
+        app.analyzeScreen(.solve)
+        try await waitUntil { app.copilot.answers.first?.status == .done }
+        #expect(app.copilot.answers.first?.screenshotCount == AppState.maxScreenshots)
+        #expect(app.queuedShots.isEmpty)
+    }
+
     @Test func emptySessionsAreDiscarded() async throws {
         useFreshDataDir()
         let app = AppState()
