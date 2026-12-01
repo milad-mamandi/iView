@@ -1,0 +1,239 @@
+import Foundation
+import Observation
+
+enum InterviewStage: String, Codable, CaseIterable, Identifiable {
+    case screening, hiringManager, behavioral, technical, coding, systemDesign, onsite, general
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .screening: "Recruiter screening"
+        case .hiringManager: "Hiring manager"
+        case .behavioral: "Behavioral"
+        case .technical: "Technical Q&A"
+        case .coding: "Live coding"
+        case .systemDesign: "System design"
+        case .onsite: "Onsite / final loop"
+        case .general: "General / mixed"
+        }
+    }
+}
+
+/// A fact the candidate has "said" or will say: real (from documents) or invented for consistency.
+struct LedgerFact: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var topic: String
+    var detail: String
+    var invented: Bool
+
+    private enum CodingKeys: String, CodingKey { case topic, detail, invented }
+    init(topic: String, detail: String, invented: Bool) {
+        self.topic = topic; self.detail = detail; self.invented = invented
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        topic = (try? c.decode(String.self, forKey: .topic)) ?? ""
+        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+        invented = (try? c.decode(Bool.self, forKey: .invented)) ?? false
+    }
+}
+
+struct Story: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var title: String = ""
+    var situation: String = ""
+    var task: String = ""
+    var action: String = ""
+    var result: String = ""
+    var tags: [String] = []
+    var invented: Bool = false
+
+    private enum CodingKeys: String, CodingKey { case id, title, situation, task, action, result, tags, invented }
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        situation = (try? c.decode(String.self, forKey: .situation)) ?? ""
+        task = (try? c.decode(String.self, forKey: .task)) ?? ""
+        action = (try? c.decode(String.self, forKey: .action)) ?? ""
+        result = (try? c.decode(String.self, forKey: .result)) ?? ""
+        tags = (try? c.decode([String].self, forKey: .tags)) ?? []
+        invented = (try? c.decode(Bool.self, forKey: .invented)) ?? false
+    }
+
+    var asText: String {
+        "\(title)\(invented ? " [invented]" : "") — Situation: \(situation) Task: \(task) Action: \(action) Result: \(result) Tags: \(tags.joined(separator: ", "))"
+    }
+}
+
+struct ContextDoc: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var text: String
+}
+
+struct GapItem: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var requirement: String
+    var evidence: String
+    var status: String  // strong | partial | gap
+    var bridge: String
+
+    private enum CodingKeys: String, CodingKey { case requirement, evidence, status, bridge }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        requirement = (try? c.decode(String.self, forKey: .requirement)) ?? ""
+        evidence = (try? c.decode(String.self, forKey: .evidence)) ?? ""
+        status = (try? c.decode(String.self, forKey: .status)) ?? "partial"
+        bridge = (try? c.decode(String.self, forKey: .bridge)) ?? ""
+    }
+}
+
+struct PrepQA: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var stage: String
+    var question: String
+    var answer: String
+
+    private enum CodingKeys: String, CodingKey { case stage, question, answer }
+    init(stage: String, question: String, answer: String) {
+        self.stage = stage; self.question = question; self.answer = answer
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stage = (try? c.decode(String.self, forKey: .stage)) ?? "general"
+        question = (try? c.decode(String.self, forKey: .question)) ?? ""
+        answer = (try? c.decode(String.self, forKey: .answer)) ?? ""
+    }
+}
+
+struct PrepPack: Codable, Hashable {
+    var generatedAt = Date()
+    var pitch: String = ""
+    var gapAnalysis: [GapItem] = []
+    var questions: [PrepQA] = []
+    var questionsToAsk: [String] = []
+    var salaryTalkingPoints: [String] = []
+    var ledger: [LedgerFact] = []
+}
+
+struct Profile: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String = "New profile"
+    var candidateName: String = ""
+    var targetRole: String = ""
+    var company: String = ""
+    var stage: InterviewStage = .general
+    var companyNotes: String = ""
+    var resumeText: String = ""
+    var resumeFileName: String?
+    var jobDescription: String = ""
+    var jdSourceURL: String = ""
+    var salaryExpectation: String = ""
+    var logistics: String = ""
+    var whyLeaving: String = ""
+    var customInstructions: String = ""
+    var extraDocs: [ContextDoc] = []
+    var stories: [Story] = []
+    var prep: PrepPack?
+    var updatedAt = Date()
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Profile()
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        name = (try? c.decode(String.self, forKey: .name)) ?? d.name
+        candidateName = (try? c.decode(String.self, forKey: .candidateName)) ?? ""
+        targetRole = (try? c.decode(String.self, forKey: .targetRole)) ?? ""
+        company = (try? c.decode(String.self, forKey: .company)) ?? ""
+        stage = (try? c.decode(InterviewStage.self, forKey: .stage)) ?? .general
+        companyNotes = (try? c.decode(String.self, forKey: .companyNotes)) ?? ""
+        resumeText = (try? c.decode(String.self, forKey: .resumeText)) ?? ""
+        resumeFileName = try? c.decode(String.self, forKey: .resumeFileName)
+        jobDescription = (try? c.decode(String.self, forKey: .jobDescription)) ?? ""
+        jdSourceURL = (try? c.decode(String.self, forKey: .jdSourceURL)) ?? ""
+        salaryExpectation = (try? c.decode(String.self, forKey: .salaryExpectation)) ?? ""
+        logistics = (try? c.decode(String.self, forKey: .logistics)) ?? ""
+        whyLeaving = (try? c.decode(String.self, forKey: .whyLeaving)) ?? ""
+        customInstructions = (try? c.decode(String.self, forKey: .customInstructions)) ?? ""
+        extraDocs = (try? c.decode([ContextDoc].self, forKey: .extraDocs)) ?? []
+        stories = (try? c.decode([Story].self, forKey: .stories)) ?? []
+        prep = try? c.decode(PrepPack.self, forKey: .prep)
+        updatedAt = (try? c.decode(Date.self, forKey: .updatedAt)) ?? Date()
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, candidateName, targetRole, company, stage, companyNotes, resumeText, resumeFileName
+        case jobDescription, jdSourceURL, salaryExpectation, logistics, whyLeaving, customInstructions
+        case extraDocs, stories, prep, updatedAt
+    }
+
+    var isEmpty: Bool { resumeText.isEmpty && jobDescription.isEmpty }
+
+    /// The candidate/job brief placed (and cached) at the top of every system prompt.
+    func brief(maxResumeChars: Int = 24_000, maxJDChars: Int = 12_000) -> String {
+        var s = "## CANDIDATE PROFILE\n"
+        if !candidateName.isEmpty { s += "Name: \(candidateName)\n" }
+        if !targetRole.isEmpty { s += "Target role: \(targetRole)\n" }
+        if !company.isEmpty { s += "Company: \(company)\n" }
+        s += "Interview stage: \(stage.label)\n"
+        if !salaryExpectation.isEmpty { s += "Salary expectation: \(salaryExpectation)\n" }
+        if !logistics.isEmpty { s += "Availability / location / visa / notice: \(logistics)\n" }
+        if !whyLeaving.isEmpty { s += "Why looking / leaving: \(whyLeaving)\n" }
+        s += "\n### RESUME\n\(resumeText.isEmpty ? "(not provided)" : String(resumeText.prefix(maxResumeChars)))\n"
+        s += "\n### JOB DESCRIPTION\n\(jobDescription.isEmpty ? "(not provided)" : String(jobDescription.prefix(maxJDChars)))\n"
+        if !companyNotes.isEmpty { s += "\n### ABOUT THE COMPANY\n\(companyNotes.prefix(6000))\n" }
+        if !customInstructions.isEmpty { s += "\n### CANDIDATE'S OWN INSTRUCTIONS\n\(customInstructions)\n" }
+        return s
+    }
+}
+
+@MainActor
+@Observable
+final class ProfileStore {
+    private(set) var profiles: [Profile] = []
+
+    init() { reload() }
+
+    func reload() {
+        profiles = Store.loadAll(Profile.self, in: "profiles").sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func profile(_ id: UUID?) -> Profile? {
+        guard let id else { return nil }
+        return profiles.first { $0.id == id }
+    }
+
+    @discardableResult
+    func add(_ profile: Profile = Profile()) -> Profile {
+        profiles.insert(profile, at: 0)
+        save(profile)
+        return profile
+    }
+
+    func update(_ profile: Profile) {
+        guard let i = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        guard profiles[i] != profile else { return }
+        var p = profile
+        p.updatedAt = Date()
+        profiles[i] = p
+        save(p)
+    }
+
+    func delete(_ id: UUID) {
+        profiles.removeAll { $0.id == id }
+        Store.delete(url(id))
+    }
+
+    func duplicate(_ id: UUID) -> Profile? {
+        guard var p = profile(id) else { return nil }
+        p.id = UUID()
+        p.name += " (copy)"
+        return add(p)
+    }
+
+    private func save(_ p: Profile) { Store.save(p, to: url(p.id)) }
+    private func url(_ id: UUID) -> URL { Store.dir("profiles").appendingPathComponent("\(id.uuidString).json") }
+}
