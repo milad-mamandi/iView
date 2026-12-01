@@ -9,6 +9,7 @@ struct OverlayView: View {
             VStack(alignment: .leading, spacing: 8) {
                 OverlayToolbar()
                 if let notice = state.notice { NoticeBanner(notice: notice) }
+                if state.mock.active { MockBar() }
                 TranscriptStrip()
                 Divider().overlay(Color.white.opacity(0.12))
                 CopilotPanel()
@@ -99,11 +100,67 @@ struct OverlayToolbar: View {
 }
 
 struct StealthBadge: View {
+    @Environment(AppState.self) private var state
+
     var body: some View {
-        Label("Hidden from share", systemImage: "eye.slash.circle")
-            .labelStyle(.iconOnly)
+        Button { state.runStealthCheck() } label: {
+            HStack(spacing: 3) {
+                if state.stealthChecking {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: icon)
+                }
+                if state.stealth == .visible {
+                    Text("Visible in screen share").font(.system(size: 10, weight: .bold))
+                }
+            }
             .font(.system(size: 13))
-            .foregroundStyle(OV.you)
-            .help("This window is excluded from screen sharing and recordings")
+            .foregroundStyle(color)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private var icon: String {
+        switch state.stealth {
+        case .visible: "exclamationmark.triangle.fill"
+        case .hidden: "eye.slash.circle.fill"
+        default: "eye.slash.circle"
+        }
+    }
+
+    private var color: Color {
+        switch state.stealth {
+        case .visible: OV.danger
+        case .hidden: OV.you
+        default: OV.dim
+        }
+    }
+
+    private var help: String {
+        switch state.stealth {
+        case .hidden: "Verified hidden from screen capture. Click to re-check."
+        case .visible: "Screen capture can see this window. Click to re-check."
+        case .unavailable(let why): "Stealth check unavailable: \(why)"
+        case nil: "Hidden from screen sharing. Click to verify with a real capture."
+        }
+    }
+}
+
+/// Controls shown during a mock interview.
+struct MockBar: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        let mock = state.mock!
+        HStack(spacing: 6) {
+            Image(systemName: "person.wave.2").foregroundStyle(OV.them)
+            Text("Mock · Q\(mock.asked)/\(mock.config.questionCount)").font(.system(size: 11, weight: .semibold))
+            if mock.generating { ProgressView().controlSize(.mini) }
+            if mock.speaking { Image(systemName: "speaker.wave.2.fill").font(.system(size: 10)).foregroundStyle(OV.dim) }
+            Spacer()
+            Button("Repeat") { mock.repeatQuestion() }.chip()
+            Button("Next question") { mock.skip() }.chip(OV.accent)
+            Button("End") { mock.end() }.chip(OV.danger)
+        }
     }
 }

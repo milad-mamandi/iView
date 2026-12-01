@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setUpStatusItem()
         state.registerHotkeys()
         observeOverlayState()
+        state.didLaunch()
 
         if !UserDefaults.standard.bool(forKey: "didOnboard") {
             UserDefaults.standard.set(true, forKey: "didOnboard")
@@ -57,6 +58,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item("Start / Stop Session", #selector(toggleSession), ""))
         menu.addItem(.separator())
         menu.addItem(item("Profiles & Prep…", #selector(openProfiles), "p"))
+        menu.addItem(item("Mock Interview…", #selector(openMock), "m"))
+        menu.addItem(item("Phone Mode…", #selector(openPhone), ""))
         menu.addItem(item("Session History…", #selector(openHistory), "y"))
         menu.addItem(item("Settings…", #selector(openSettings), ","))
         menu.addItem(.separator())
@@ -74,6 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleSession() { state.toggleSession() }
     @objc private func openProfiles() { windows.showProfiles() }
     @objc private func openHistory() { windows.showHistory() }
+    @objc private func openMock() { windows.showMock() }
+    @objc private func openPhone() { windows.showPhone() }
     @objc private func openSettings() { windows.showSettings() }
     @objc private func quit() {
         state.stopSession()
@@ -89,6 +94,8 @@ final class WindowManager {
     private var settingsWindow: AppWindow?
     private var profilesWindow: AppWindow?
     private var historyWindow: AppWindow?
+    private var mockWindow: AppWindow?
+    private var phoneWindow: AppWindow?
 
     init(state: AppState) { self.state = state }
 
@@ -115,6 +122,24 @@ final class WindowManager {
         }
         present(historyWindow!)
     }
+
+    func showMock() {
+        if mockWindow == nil {
+            mockWindow = AppWindow(title: "Mock Interview", size: NSSize(width: 460, height: 420),
+                                   rootView: MockSetupView().environment(state))
+        }
+        present(mockWindow!)
+    }
+
+    func showPhone() {
+        if phoneWindow == nil {
+            phoneWindow = AppWindow(title: "Phone Mode", size: NSSize(width: 420, height: 520),
+                                    rootView: PhoneModeView().environment(state))
+        }
+        present(phoneWindow!)
+    }
+
+    func closeMock() { mockWindow?.close() }
 
     private func present(_ window: NSWindow) {
         NSApp.activate()

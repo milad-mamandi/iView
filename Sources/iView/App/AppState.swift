@@ -37,8 +37,19 @@ final class AppState {
     let profiles = ProfileStore()
     let sessions = SessionStore()
     var reportsInProgress: Set<UUID> = []
-    /// True while the current session is a mock interview (set by the mock-interview milestone).
+    /// True while the current session is a mock interview.
     var isMockSession = false
+    var settingsAutoAnswerBeforeMock = true
+    private(set) var mock: MockInterviewer!
+
+    // Stealth self-test
+    var stealth: StealthCheck.Result?
+    var stealthChecking = false
+    @ObservationIgnored private var stealthCheckedThisLaunch = false
+
+    // Phone Mode
+    @ObservationIgnored private(set) var phone: PhoneServer?
+    var phoneURL: URL?
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
     private(set) var copilot: Copilot!
@@ -47,12 +58,79 @@ final class AppState {
         settings = AppSettings.load()
         transcriber = LiveTranscriber(transcript: transcript)
         copilot = Copilot(app: self)
+        mock = MockInterviewer(app: self)
         transcriber.onNotice = { [weak self] kind, text in self?.show(kind, text) }
         transcript.onTurnEnd = { [weak self] u in
-            if u.speaker == .interviewer { self?.copilot.onInterviewerTurn(u) }
+            guard let self else { return }
+            if u.speaker == .interviewer { self.copilot.onInterviewerTurn(u) }
+            if u.speaker == .me, self.mock.active { self.mock.candidateFinishedTurn() }
         }
         transcript.onText = { [weak self] speaker, text, interim in
-            if speaker == .me { self?.copilot.heard(text, interim: interim) }
+            guard let self, speaker == .me else { return }
+            self.copilot.heard(text, interim: interim)
+            if self.mock.active { self.mock.candidateIsSpeaking() }
+        }
+    }
+
+    /// Called once the overlay exists.
+    func didLaunch() {
+        if settings.phoneModeEnabled { setPhoneMode(true) }
+    }
+
+    // MARK: Stealth
+
+    func runStealthCheck() {
+        guard !stealthChecking, let overlay = windows?.overlay else { return }
+        stealthChecking = true
+        Task {
+            let result = await StealthCheck.run(overlay: overlay)
+            stealth = result
+            stealthChecking = false
+            if result == .visible {
+                show(.error, "Warning: the overlay is visible to screen capture on this Mac. Use Phone Mode, or don't share this screen.")
+            }
+        }
+    }
+
+    // MARK: Phone Mode
+
+    func setPhoneMode(_ on: Bool) {
+        if settings.phoneModeEnabled != on { settings.phoneModeEnabled = on }
+        if on {
+            if phone == nil {
+                phone = PhoneServer(snapshot: { [weak self] in self?.phoneSnapshot() ?? [:] },
+                                    perform: { [weak self] action in self?.phoneAction(action) })
+            }
+            do { try phone?.start(); phoneURL = phone?.url } catch {
+                show(.error, "Phone Mode couldn't start: \(error.localizedDescription)")
+                settings.phoneModeEnabled = false
+            }
+        } else {
+            phone?.stop()
+            phoneURL = nil
+        }
+    }
+
+    private func phoneSnapshot() -> [String: Any] {
+        var d: [String: Any] = ["status": isRunning ? "Listening · \(transcriber.engineName)" : "Not listening"]
+        if let a = copilot.current {
+            d["question"] = a.question
+            d["mode"] = a.mode.label
+            d["instant"] = a.instant
+            d["full"] = a.full
+            if a.isActive { d["status"] = "Writing…" }
+        }
+        return d
+    }
+
+    private func phoneAction(_ action: String) {
+        switch action {
+        case "answer": copilot.answerNow()
+        case "prev": copilot.navigate(-1)
+        case "next": copilot.navigate(1)
+        case "recap": copilot.recap()
+        case "screen": analyzeScreen(.analyze)
+        default: break
         }
     }
 
@@ -152,6 +230,11 @@ final class AppState {
             do {
                 try await transcriber.start(settings: settings)
                 show(.info, "Listening · \(transcriber.engineName) · \(InterviewLanguage.name(settings.language))")
+                if !stealthCheckedThisLaunch {
+                    stealthCheckedThisLaunch = true
+                    try? await Task.sleep(for: .seconds(2))
+                    runStealthCheck()
+                }
             } catch {
                 await transcriber.stop()
                 isRunning = false
@@ -163,6 +246,7 @@ final class AppState {
 
     func stopSession() {
         guard isRunning else { return }
+        if mock.active { mock.end(); return }
         isRunning = false
         Task {
             await transcriber.stop()
@@ -187,8 +271,10 @@ final class AppState {
                                    isMock: isMockSession, utterances: transcript.utterances,
                                    answers: copilot.answers.filter { !$0.full.isEmpty }, ledger: copilot.ledger)
         sessions.save(record)
+        let wasMock = isMockSession
+        isMockSession = false
         let interviewerTurns = record.utterances.filter { $0.speaker == .interviewer }.count
-        if record.duration >= 5 * 60 && interviewerTurns >= 3 {
+        if (record.duration >= 5 * 60 && interviewerTurns >= 3) || (wasMock && interviewerTurns >= 2) {
             generateReport(record.id)
             show(.info, "Session saved. Your interview report is being written. Open Session History to read it.")
         } else {
