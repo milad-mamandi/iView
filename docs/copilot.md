@@ -22,7 +22,7 @@ The trigger is `Transcript.onTurnEnd` for an interviewer utterance, which happen
 3. **Duplicate check.** For automatic triggers, a question too similar to the last one is skipped: Jaccard similarity of 0.7 or more on content tokens (`Copilot.similar`).
 4. If the classifier fails and the turn looks like a question (heuristic score of 0.6 or more, or a manual trigger), iView still answers the last interviewer line in General mode.
 
-A new interviewer turn cancels a detection still in progress. **Answer now** (⇧⌘A) forces detection: the classifier is told the candidate pressed answer-now and must extract the most recent question. A typed question skips the gate but is still classified for its mode, unless the mode is locked.
+When the classifier decides an automatic turn needs no answer (or repeats the last question), the action bar shows "No question detected" for a few seconds. A new interviewer turn cancels a detection still in progress. **Answer now** (⇧⌘A) forces detection: the classifier is told the candidate pressed answer-now and must extract the most recent question. A typed question skips the gate but is still classified for its mode, unless the mode is locked.
 
 ## Interview modes
 
@@ -46,7 +46,7 @@ A new interviewer turn cancels a detection still in progress. **Answer now** (�
 | `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation |
 | `general` | Direct and concise |
 
-The **mode lock** (overlay action bar) overrides the classifier. Screen analysis defaults to `coding`.
+The **mode lock** (overlay toolbar) overrides the classifier. Screen analysis defaults to `coding`.
 
 ## Building the prompts
 
@@ -83,7 +83,9 @@ Starting a new answer cancels any answer still streaming; the cancelled one is k
 - `askThem`: reverse questions;
 - `screen`: screen analysis.
 
-**Refinement** ("shorter", "add metrics", or typed text) resends the original prompt, the previous answer, and "Revise the answer: …". It uses 8,000 tokens at low effort.
+**Refinement** ("shorter", "add metrics", or typed text) resends the original prompt, the previous answer, and "Revise the answer: …" (`copilot.refine`). It uses 8,000 tokens at low effort.
+
+Every one of these requests (instant line, full answer, refinement, recap, follow-ups, verification) is built by `AnswerPrompt`, so the replayer and evals send exactly what the live copilot sends.
 
 ## Fact markers and creativity
 
@@ -122,6 +124,10 @@ With **Double-check answers** on, each finished answer is checked by the fast mo
 
 `ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window. Covered points dim and the next one is highlighted. Coverage carries over while the script is still streaming.
 
+**Say next.** `Copilot.sayNext(at:)` returns the next point when you've stalled: you spoke during this answer, then paused for 1.5 s or more, and covered nothing new for 4 s or more. The overlay shows it as a SAY NEXT line above the script.
+
+**Stages.** For staged system-design answers, tracking follows the visible stage (`Copilot.setStage`): switching stages logs the old stage's coverage and starts fresh on the new one.
+
 When you move off an answer, its coverage is traced (`teleprompter`). Low coverage while you talked at length raises the `scriptUnused` signal.
 
 `ScriptParser.stages` splits system-design answers at `## ` headers into stages.
@@ -131,7 +137,7 @@ When you move off an answer, its coverage is traced (`teleprompter`). Low covera
 `AppState.analyzeScreen(task)` works like this:
 
 1. It captures the chosen display with ScreenCaptureKit, excluding iView's own windows.
-2. It adds any screenshots queued with ⇧⌘D (up to 10).
+2. It adds any screenshots queued with ⇧⌘D. At most 10 images go in one analysis: with a full queue of 10, no new capture is added.
 3. It starts a `.screen` answer on the vision model, with the task's instruction (`ScreenTask`: analyze, solve, explain, debug, optimize, hint) as the task.
 
 ## Post-interview report

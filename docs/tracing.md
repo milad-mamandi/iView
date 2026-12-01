@@ -47,8 +47,8 @@ Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "
 | `session.stop` | `reason` (`completed`, `startFailed`, `interrupted`), `utterances`, `answers`, `flags`, `error`, `recovered` | Stop, start failure, recovery |
 | `stt.final` | `utterance`, `speaker` (`me` or `interviewer`), `text` (the new chunk) | `Transcript.apply` |
 | `stt.turnEnd` | `utterance`, `speaker`, `text` (full), `start`, `end`, `manual` | `Transcript.apply`, `addManual` |
-| `stt.engine` | `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `error` | `LiveTranscriber` |
-| `audio.silent` | `speaker`, `state` (`silent` with `since`, `resumed` with `seconds`) | Silence watch |
+| `stt.engine` | `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`, `languageChanged`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `language`, `error` | `LiveTranscriber` |
+| `audio.silent` | `speaker`, `state` (`silent` with `since` and `neverHeard`, `resumed` with `seconds`) | Silence watch (45 s) |
 | `audio.start` | `speaker`, `file`, `start` | `SessionAudioRecorder` |
 | `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score` | `Copilot.onInterviewerTurn` |
 | `detect.call` | `force`, `utterance` | `Copilot.detect` |
@@ -93,8 +93,8 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 
 - **At Start:** a running `SessionRecord` (`endReason: null`) is written immediately.
 - **While running:** it is autosaved every 30 s and 3 s after each interviewer turn or flag.
-- **At Stop:** the final record (`endReason: "completed"`) gets the automatic flags. Sessions under 20 s with nothing captured are discarded.
-- **On launch:** `SessionRecovery.run` finds traces without `session.stop`. It rebuilds each record from the trace, which is more complete than the last autosave, marks it `interrupted`, adds automatic flags, and appends `session.stop {reason: interrupted, recovered: true}`. Empty ones are deleted.
+- **At Stop:** the final record (`endReason: "completed"`) gets the automatic flags. Every session is kept, even one that captured nothing.
+- **On launch:** `SessionRecovery.run` finds traces without `session.stop`. It rebuilds each record from the trace, which is more complete than the last autosave, marks it `interrupted`, adds automatic flags, and appends `session.stop {reason: interrupted, recovered: true}`.
 
 ## Automatic signals
 
@@ -115,7 +115,8 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 | `verifierContradiction` | wrongFacts | The verifier didn't say OK |
 | `scriptUnused` | weakAnswer | Coverage under 20% of 3 or more points while you spoke for 20 s or more |
 | `sttLost` / `sttFallback` / `systemAudioFailed` | transcriptError | From `stt.engine` |
-| `silentChannel` | transcriptError | A channel silent for 2 minutes or more while the other side took at least 3 turns |
+| `deadChannel` | transcriptError | A channel never carried any sound (`audio.silent` with `neverHeard`) |
+| `silentChannel` | transcriptError | A working channel silent for 2 minutes or more while the other side took at least 3 turns |
 
 Flags of the same category within 15 s are deduplicated.
 

@@ -45,12 +45,14 @@ From top to bottom:
 
 - **Toolbar:**
   - Start/Stop with a timer;
-  - the interview language;
+  - the interview language. Changing it mid-call restarts transcription in the new language;
+  - the **mode lock** (Auto mode, or force one interview type);
+  - the **model** in use, with a quick switch for the main model and a link to Model settings;
   - the stealth badge (click it to re-test);
   - ⚑ flag (while a session is running);
   - Profiles, Settings, Hide.
 - **Notices:** short messages, plus the flag toast after ⇧⌘B.
-- **Transcript strip:** the last lines from You (green) and the Interviewer, with live level meters.
+- **Transcript strip:** the last two lines of the conversation (You in green, Them), one line each with the newest words visible, plus live level meters for both channels.
 - **Answer card:**
   - the question and its mode;
   - the **instant line** (what to say right now) and three key points;
@@ -59,15 +61,16 @@ From top to bottom:
   In the script:
   - <span style="color:#1a6bd9">⟪sourced⟫</span> facts come from your resume or documents;
   - <span style="color:#d97300">⟦invented⟧</span> details were made up to fill a gap;
-  - as you speak, points you've covered dim and the next one is highlighted (the teleprompter).
+  - as you speak, points you've covered dim and the next one is highlighted (the teleprompter);
+  - if you pause mid-answer without covering anything new, a **SAY NEXT** line shows the next point above the script.
 
-  System design answers come in stages you step through with ⇧⌘← / ⇧⌘→.
+  System design answers come in stages you step through with ⇧⌘← / ⇧⌘→. The teleprompter follows the visible stage.
 - **Refine chips:** Shorter, More detail, Add an example, Simpler, More technical, Add metrics, Copy. Coding answers also get Solve, Explain, Debug, Optimize and Hint.
 - **Action bar:**
   - Answer now, Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer);
-  - a **mode lock** that forces one interview type;
-  - an **Auto** toggle for auto-answer;
-  - Analyze screen.
+  - Analyze screen;
+  - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
+  - an **Auto** toggle for auto-answer.
 - **Input bar:** type a question to answer, or an instruction to refine the current answer.
 
 ## Hotkeys
@@ -79,7 +82,7 @@ They work everywhere, even while your call app is focused. You can rebind them i
 | ⇧⌘↩ | Start / stop session |
 | ⇧⌘A | Answer now (answer the last question even if auto-detect missed it) |
 | ⇧⌘S | Analyze screen (screenshot plus vision model) |
-| ⇧⌘D | Add a screenshot to the queue (up to 10, analyzed together) |
+| ⇧⌘D | Add a screenshot to the queue (analyzed together with the current screen, at most 10 in all) |
 | ⇧⌘H | Hide / show the overlay |
 | ⇧⌘X | Click-through (the overlay ignores the mouse) |
 | ⇧⌘↑ / ⇧⌘↓ | Scroll the answer |
@@ -108,7 +111,7 @@ Each question is classified into one of 15 modes. Each mode has its own answer p
 - your questions for them;
 - general.
 
-To force one mode, use the mode lock in the action bar, for example during a whole coding round.
+To force one mode, use the mode lock in the toolbar, for example during a whole coding round.
 
 ## Screen analysis (coding, quizzes, diagrams)
 
@@ -141,7 +144,7 @@ Mock sessions are saved and tagged "Mock".
 
 ## Session History
 
-Every session is saved automatically while it runs. Sessions interrupted by a crash are recovered on the next launch and marked "recovered".
+Every session is saved automatically while it runs, even one that captured nothing (that's usually the evidence of an audio problem; delete it if you don't need it). Sessions interrupted by a crash are recovered on the next launch and marked "recovered".
 
 Each session has these tabs:
 
