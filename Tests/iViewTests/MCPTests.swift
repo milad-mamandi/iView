@@ -1,0 +1,166 @@
+import Testing
+import Foundation
+@testable import iView
+
+@MainActor
+@Suite(.serialized) struct MCPServerTests {
+    init() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iview-mcp-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        Store.root = dir
+    }
+
+    func call(_ server: MCPServer, _ json: String) throws -> [String: Any] {
+        let out = try #require(server.handle(json))
+        return try #require(try JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any])
+    }
+
+    func toolText(_ r: [String: Any]) -> (String, Bool) {
+        let result = r["result"] as? [String: Any] ?? [:]
+        let text = ((result["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
+        return (text, result["isError"] as? Bool ?? false)
+    }
+
+    @Test func initializeNegotiatesVersion() throws {
+        let s = MCPServer()
+        let r = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
+        let result = try #require(r["result"] as? [String: Any])
+        #expect(result["protocolVersion"] as? String == "2025-06-18")
+        let r2 = try call(s, #"{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"1999-01-01"}}"#)
+        #expect((r2["result"] as? [String: Any])?["protocolVersion"] as? String == MCPServer.supportedVersions[0])
+        #expect(r2["id"] as? String == "a")
+    }
+
+    @Test func notificationsGetNoResponse() {
+        #expect(MCPServer().handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
+    }
+
+    @Test func errorsForBadInput() throws {
+        let s = MCPServer()
+        #expect((try call(s, "not json")["error"] as? [String: Any])?["code"] as? Int == -32700)
+        #expect((try call(s, #"{"jsonrpc":"2.0","id":2,"method":"nope"}"#)["error"] as? [String: Any])?["code"] as? Int == -32601)
+        #expect((try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nope"}}"#)["error"] as? [String: Any])?["code"] as? Int == -32602)
+    }
+
+    @Test func toolsListHasValidSchemas() throws {
+        let r = try call(MCPServer(), #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        let tools = try #require((r["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        #expect(tools.count == MCPTools.definitions.count)
+        for t in tools {
+            let schema = t["inputSchema"] as? [String: Any]
+            #expect(schema?["type"] as? String == "object")
+            for req in schema?["required"] as? [String] ?? [] {
+                #expect((schema?["properties"] as? [String: Any])?[req] != nil, "\(t["name"]!) requires undefined \(req)")
+            }
+        }
+    }
+
+    @Test func profileLifecycle() throws {
+        let s = MCPServer()
+        var (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_story","arguments":{"title":"x","situation":"s","action":"a","result":"r"}}}"#))
+        #expect(isError)
+        #expect(text.contains("create_profile"))
+
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"Initech","company":"Initech","stage":"behavioral"}}}"#))
+        #expect(!isError)
+        let p = try #require(s.tools.profiles.profiles.first)
+        #expect(AppSettings.load().activeProfileID == p.id)
+        #expect(p.stage == .behavioral)
+
+        _ = try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_story","arguments":{"title":"Outage","situation":"s","action":"a","result":"r","tags":["ownership"],"invented":true}}}"#)
+        _ = try call(s, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_company_notes","arguments":{"notes":"Makes TPS reports"}}}"#)
+        _ = try call(s, #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"add_prepared_answer","arguments":{"question":"Why Initech?","answer":"Reports."}}}"#)
+        _ = try call(s, #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_profile","arguments":{"target_role":"PM"}}}"#)
+
+        let fresh = ProfileStore()
+        let saved = try #require(fresh.profile(p.id))
+        #expect(saved.stories.first?.invented == true)
+        #expect(saved.companyNotes.contains("TPS reports"))
+        #expect(saved.prep?.questions.first?.question == "Why Initech?")
+        #expect(saved.targetRole == "PM")
+
+        (text, _) = toolText(try call(s, #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_profile","arguments":{}}}"#))
+        #expect(text.contains("Outage"))
+        #expect(text.contains("Why Initech?"))
+
+        let res = try call(s, #"{"jsonrpc":"2.0","id":8,"method":"resources/read","params":{"uri":"iview://profiles/\#(p.id.uuidString)"}}"#)
+        let contents = (res["result"] as? [String: Any])?["contents"] as? [[String: Any]]
+        #expect((contents?.first?["text"] as? String)?.contains("Initech") == true)
+    }
+
+    @Test func importFileAsResume() throws {
+        let s = MCPServer()
+        _ = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"P"}}}"#)
+        let file = Store.root.appendingPathComponent("cv.txt")
+        try "Jane Doe, Kafka expert".write(to: file, atomically: true, encoding: .utf8)
+        let (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(file.path)","as":"resume"}}}"#))
+        #expect(!isError, "\(text)")
+        #expect(ProfileStore().profiles.first?.resumeText == "Jane Doe, Kafka expert")
+    }
+
+    @Test func promptsRender() throws {
+        let r = try call(MCPServer(), #"{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"prepare_interview","arguments":{"company":"Hooli"}}}"#)
+        let msgs = (r["result"] as? [String: Any])?["messages"] as? [[String: Any]]
+        #expect(((msgs?.first?["content"] as? [String: Any])?["text"] as? String)?.contains("Hooli") == true)
+    }
+}
+
+@Suite struct ConnectorInstallerTests {
+    func tempConfig(_ contents: String?) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("claude-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("claude_desktop_config.json")
+        if let contents { try contents.write(to: url, atomically: true, encoding: .utf8) }
+        return url
+    }
+
+    @Test func installMergesAndBacksUp() throws {
+        let url = try tempConfig(#"{"mcpServers":{"other":{"command":"/bin/x"}},"globalShortcut":"Cmd+K"}"#)
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: url, executable: "/A/iView") == .notInstalled)
+        try ConnectorInstaller.installInClaudeDesktop(configURL: url, executable: "/A/iView")
+        let obj = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        let servers = obj["mcpServers"] as! [String: Any]
+        #expect(servers["other"] != nil)
+        #expect((servers["iview"] as? [String: Any])?["args"] as? [String] == ["--mcp"])
+        #expect(obj["globalShortcut"] as? String == "Cmd+K")
+        #expect(FileManager.default.fileExists(atPath: url.path + ".bak"))
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: url, executable: "/A/iView") == .current)
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: url, executable: "/B/iView") == .outdated("/A/iView"))
+        try ConnectorInstaller.uninstallFromClaudeDesktop(configURL: url)
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: url, executable: "/A/iView") == .notInstalled)
+    }
+
+    @Test func installCreatesMissingFileAndRefusesGarbage() throws {
+        let missing = try tempConfig(nil)
+        try ConnectorInstaller.installInClaudeDesktop(configURL: missing, executable: "/A/iView")
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: missing, executable: "/A/iView") == .current)
+        let bad = try tempConfig("[1,2,3]")
+        #expect(throws: (any Error).self) { try ConnectorInstaller.installInClaudeDesktop(configURL: bad, executable: "/A/iView") }
+        #expect(try String(contentsOf: bad, encoding: .utf8) == "[1,2,3]")
+    }
+
+    @Test func shellQuoting() {
+        #expect(ConnectorInstaller.shellQuote("/Applications/iView.app/Contents/MacOS/iView") == "/Applications/iView.app/Contents/MacOS/iView")
+        #expect(ConnectorInstaller.shellQuote("/Users/a b/iView") == "'/Users/a b/iView'")
+    }
+}
+
+@Suite struct DataWatcherTests {
+    @Test func firesOnExternalWrite() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fired = Flag()
+        let watcher = DataWatcher(directories: [dir]) { fired.set() }
+        try Data("x".utf8).write(to: dir.appendingPathComponent("a.json"), options: .atomic)
+        for _ in 0..<30 where !fired.value { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(fired.value)
+        withExtendedLifetime(watcher) {}
+    }
+}
+
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = false
+    var value: Bool { lock.withLock { _value } }
+    func set() { lock.withLock { _value = true } }
+}
