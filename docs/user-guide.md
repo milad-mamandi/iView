@@ -113,7 +113,7 @@ They work everywhere, even while your call app is focused. You can rebind them i
 
 ## Interview types
 
-Each question is classified into one of 15 modes. Each mode has its own answer playbook (details in [copilot.md](copilot.md#interview-modes)):
+Each question is classified into one of 16 modes. Each mode has its own answer playbook (details in [copilot.md](copilot.md#interview-modes)):
 
 - small talk;
 - screening;
@@ -125,9 +125,10 @@ Each question is classified into one of 15 modes. Each mode has its own answer p
 - system design;
 - SQL / data;
 - product / case;
-- quiz / assessment;
+- quiz / assessment, including rapid-fire questions with one right answer (the answer comes first, alone on one line);
 - compensation;
 - culture fit;
+- AI tools ("how do you use AI in your work?");
 - your questions for them;
 - general.
 
@@ -157,7 +158,7 @@ You don't need to know the interview type in advance. Each question's type is de
 | Tier | Model | Used for (default) |
 |---|---|---|
 | Fast | The fast model, no extra thinking | Small talk, screening, culture, salary, your questions for them, general |
-| Balanced | The main model, light thinking | Behavioral, motivation, resume deep-dives, technical concepts, quizzes, SQL, product |
+| Balanced | The main model, light thinking | Behavioral, motivation, resume deep-dives, technical concepts, AI tools, quizzes, SQL, product |
 | Deep | The main model, more thinking and room for code | Coding, system design |
 
 - The instant first line (fast model) covers the wait on Balanced and Deep answers; Fast answers skip it because they arrive about as quickly.

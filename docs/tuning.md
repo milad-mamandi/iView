@@ -17,7 +17,7 @@ This page is the developer reference for the tools that improve the copilot from
 | `qa.system`, `qa.output` | `History/CopilotQA.swift` (`system`, `outputSpec`) |
 | `judge.system`, `judge.compare`, `judge.grade` | `Tuning/AnswerJudge.swift` (`system`, `compareInstruction`, `gradeInstruction`) |
 | `creativity.strict` / `.balanced` / `.bold` | `App/Settings.swift` (`Creativity.guidance`) + `PromptLibrary.creativityRules` |
-| `mode.<mode>` (15) | `Copilot/InterviewMode.swift` (`playbook`, rendered with default answer settings) |
+| `mode.<mode>` (16) | `Copilot/InterviewMode.swift` (`playbook`, rendered with default answer settings) |
 
 - `PromptRegistry.fingerprints()` maps each name to a hash.
 - `PromptRegistry.version` is an 8-character hash over all of them. It changes whenever any prompt changes.
