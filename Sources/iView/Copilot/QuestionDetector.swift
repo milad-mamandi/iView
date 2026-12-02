@@ -54,15 +54,36 @@ struct QuestionDetector {
         return words.count == 1 && oneWordQuestions.contains(words[0])
     }
 
-    /// Whether the interviewer asks for more on what was just answered ("What else?", "Any other examples?"):
-    /// short, and close to the last question on purpose, so it's never skipped as low-scoring or a repeat.
+    /// Phrases that ask for more on what was just answered.
+    static let morePattern = #"\b(what else|anything else|something else|what more|anything more|any more|is there more|"#
+        + #"one more (example|thing|reason|way)|any others?|what other|other examples?|another (example|way|reason|case)|any additional)\b|\bothers\?"#
+
+    /// Whether the interviewer asks for more on what was just answered ("What else?", "Any other examples?",
+    /// "Anything more"): a question ("?") or a turn of a few words. Short, and close to the last question on
+    /// purpose, so it's never skipped as trivial, low-scoring or a repeat. ("I don't have anything else" isn't.)
     static func asksForMore(_ text: String) -> Bool {
-        text.range(of: #"\b(what else|anything else|something else|any others?|what other|other examples?|another (example|one|way|reason|case))\b"#,
-                   options: [.regularExpression, .caseInsensitive]) != nil
+        guard text.contains("?") || text.split(whereSeparator: { $0.isWhitespace }).count <= 4 else { return false }
+        return text.range(of: morePattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Short, but a question to answer: a one-word question or a request for more.
+    static func isShortQuestion(_ text: String) -> Bool { isOneWordQuestion(text) || asksForMore(text) }
+
+    /// How many things a question asks: one, plus each "…and what/how/why…" and each "?" after the first.
+    static func parts(_ question: String) -> Int {
+        let joins = question.matchCount(of: #"\b(and|also|plus|then)\s+(what|how|why|when|where|which|who|would|could|can|do|does|did|have|has|is|are|tell|walk)\b"#,
+                                    options: [.regularExpression, .caseInsensitive])
+        return 1 + joins + max(0, question.filter { $0 == "?" }.count - 1)
+    }
+
+    /// Whether `question` asks what `earlier` asked and nothing more: close enough (`isRepeat`), and no more
+    /// parts. A long question with a short second part ("…, and what would you change?") isn't the same.
+    static func isSameQuestion(_ question: String, as earlier: String) -> Bool {
+        isRepeat(question, of: earlier) && parts(question) <= parts(earlier)
     }
 
     static func isTrivial(_ text: String) -> Bool {
-        if isOneWordQuestion(text) { return false }
+        if isShortQuestion(text) { return false }
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let trivial: Set<String> = ["okay", "ok", "yeah", "yes", "right", "sure", "great", "cool", "nice", "mm-hmm", "uh-huh",
                                     "got it", "perfect", "awesome", "thank you", "thanks", "i see", "interesting", "hmm", "mhm"]
@@ -143,7 +164,7 @@ struct QuestionDetector {
 
     /// The free check before any model call: why the turn is skipped, or nil when it's worth classifying.
     static func prefilter(_ text: String) -> Detection.SkipReason? {
-        if isOneWordQuestion(text) || asksForMore(text) { return nil } // short, but a question: classify it
+        if isShortQuestion(text) { return nil } // short, but a question: classify it
         if isTrivial(text) { return .trivial }
         // Short non-questions don't earn a model call.
         if heuristicScore(text) < questionScore && text.split(separator: " ").count < 8 { return .lowScore }
@@ -174,5 +195,17 @@ struct QuestionDetector {
             }
             return .failed(error.localizedDescription)
         }
+    }
+}
+
+private extension String {
+    func matchCount(of pattern: String, options: String.CompareOptions) -> Int {
+        var count = 0
+        var from = startIndex
+        while let r = range(of: pattern, options: options, range: from..<endIndex) {
+            count += 1
+            from = r.upperBound
+        }
+        return count
     }
 }

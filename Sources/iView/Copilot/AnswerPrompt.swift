@@ -237,7 +237,7 @@ enum PromptRegistry {
         let answer = "Sources/iView/Copilot/AnswerPrompt.swift"
         var out: [Entry] = [
             Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
-            Entry(name: "copilot.questions", text: AnswerPrompt.questionRules, file: answer),
+            Entry(name: "copilot.questionRules", text: AnswerPrompt.questionRules, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
             Entry(name: "copilot.refine", text: AnswerPrompt.refineMessage("{instruction}"), file: answer),
             Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateMessage("{question}"), file: answer),

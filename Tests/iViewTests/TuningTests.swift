@@ -17,7 +17,7 @@ struct PromptRegistryTests {
                              conversation: "INTERVIEWER: Why us?", retriever: Retriever(profile: nil))
         #expect(p.system().hasPrefix(AnswerPrompt.preamble))
         // Every answer takes several-part questions part by part, and "what else?" with new points only.
-        #expect(p.system().contains(AnswerPrompt.questionRules) && PromptRegistry.text("copilot.questions") == AnswerPrompt.questionRules)
+        #expect(p.system().contains(AnswerPrompt.questionRules) && PromptRegistry.text("copilot.questionRules") == AnswerPrompt.questionRules)
         let user = p.user(question: "Why us?", mode: .motivation, isFollowUp: true)
         #expect(user.contains("Led 5 people") && user.contains("INTERVIEWER: Why us?") && user.contains("follows up"))
     }

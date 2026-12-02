@@ -43,6 +43,29 @@ import Foundation
         #expect(!QuestionDetector.asksForMore("We'll get back to you else we'd lose time"))
     }
 
+    @Test func whatCountsAsAskingForMore() {
+        for more in ["What else?", "Anything else", "Any others?", "Others?", "Any more?", "What more could you do there?",
+                     "One more example?", "Any other challenges you hit?", "Is there more?", "any additional tools"] {
+            #expect(QuestionDetector.asksForMore(more), "\(more)")
+        }
+        // Statements, and longer turns without a question.
+        for not in ["I don't think I have anything else", "Let's talk about something else now", "We don't have any more questions",
+                    "Okay, another one for you: how would you shard it?", "We'll get back to you else we'd lose time"] {
+            #expect(!QuestionDetector.asksForMore(not), "\(not)")
+        }
+        #expect(QuestionDetector.prefilter("Anything else") == nil && QuestionDetector.prefilter("I don't have anything else") != nil)
+    }
+
+    @Test func aQuestionWithMorePartsIsNotTheSameQuestion() {
+        let first = "Walk me through how you designed the ledger service at Acme for idempotency"
+        #expect(QuestionDetector.parts(first) == 1)
+        #expect(QuestionDetector.isSameQuestion("Can you walk me through how you designed the ledger service at Acme for idempotency?", as: first))
+        let more = first + ", and what would you do differently?"
+        #expect(QuestionDetector.parts(more) == 2 && QuestionDetector.isRepeat(more, of: first))
+        #expect(!QuestionDetector.isSameQuestion(more, as: first))
+        #expect(QuestionDetector.parts("How did you test it? And how did you roll it out?") == 3)
+    }
+
     @Test func aFailedModelStillAnswersAClearQuestion() async {
         // The turn itself is scored and answered: not the transcript's last line.
         guard case .fallback(let q, _) = await decide(Self.clear, transcript: "INTERVIEWER: \(Self.clear)\nCANDIDATE: Sure",

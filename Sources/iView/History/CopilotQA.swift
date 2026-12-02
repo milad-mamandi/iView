@@ -87,7 +87,8 @@ enum CopilotQA {
         answer.creativity, answer.format, answer.length, stt, echoCancellation
         HEURISTICS (fixTarget "heuristic:<name>"): QuestionDetector.heuristicScore (starter phrases, weights), \
         QuestionDetector.prefilter (score ≥ 0.3 or ≥ 8 words), QuestionDetector.isTrivial word list, QuestionDetector.isRepeat (0.7 overlap), \
-        QuestionDetector.asksForMore ("what else", "any other…": never skipped as low-scoring or a repeat), QuestionDetector.fallbackScore (0.6), \
+        QuestionDetector.asksForMore ("what else", "any other…": never skipped as low-scoring or a repeat), \
+        QuestionDetector.parts (an early answer is kept only for a question with no more parts), QuestionDetector.fallbackScore (0.6), \
         SignalDetector thresholds
         CODE (fixTarget "code:<file or type>"): anything else, e.g. code:QuestionDetector.decide, code:LiveTranscriber
         """

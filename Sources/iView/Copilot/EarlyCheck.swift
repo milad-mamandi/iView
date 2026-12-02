@@ -48,8 +48,10 @@ enum EarlyCheck {
         return String(text[sentenceStart...]).trimmingCharacters(in: .whitespaces)
     }
 
-    /// A "?", or a question starter or phrase (`QuestionDetector.questionScore`; length alone doesn't count).
+    /// A "?", a question starter or phrase (`QuestionDetector.questionScore`; length alone doesn't count), or a
+    /// request for more.
     static func soundsLikeAQuestion(_ speech: String) -> Bool {
         speech.contains("?") || QuestionDetector.heuristicScore(speech) >= QuestionDetector.questionScore
+            || QuestionDetector.asksForMore(speech)
     }
 }
