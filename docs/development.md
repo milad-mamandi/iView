@@ -74,10 +74,10 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `TranscriptImportTests` | Transcript formats, candidate choice, live turn splitting and timing, labels, early-check counts, stable case IDs, suites, the import CLI, comparing with earlier eval runs |
 | `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
 | `AppFlowTests` | A whole session through the real `AppState` with `FakeLLM` and no audio |
-| `DetectionTests` | Every `Detection` outcome of `QuestionDetector.decide` (asking for more is never a repeat), its input rules, trace round-trips (old traces too), and live/replay parity |
+| `DetectionTests` | Every `Detection` outcome of `QuestionDetector.decide` (asking for more is never a repeat; what counts as asking for more; question parts), its input rules, trace round-trips (old traces too), and live/replay parity |
 | `ProvidersRoutingTests` (`AnswerPlanTests`) | `AnswerPrompt.plan`: tiers, the instant-line rule, refine on the answer's own model, replayed follow-up tiers |
 | `InterviewSessionTests` | A session's single ending: saved once with its flags, or deleted after a failed start |
-| `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState`: early answers kept, rewritten from a finished or still-streaming draft, Answer now mid-turn, delayed re-checks, no re-check without a question in the new speech, at most 8 checks a turn |
+| `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState`: early answers kept, rewritten from a finished or still-streaming draft, a short second part still updating the early answer, Answer now mid-turn, delayed re-checks, no re-check without a question in the new speech, at most 8 checks a turn |
 | `RecordedSessionTests` | The record + trace merge rule, and the conversation as live saw it at a moment |
 | `TranscriberTests`, `SilenceWatchTests` | Engine fallback at start and mid-session, a missing Deepgram key, silence tracing, and a mock whose start fails |
 | `TuningTests` | Prompt registry (question rules in every system prompt), QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
