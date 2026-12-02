@@ -99,8 +99,7 @@ struct PDFTextTests {
 
     @Test func cleaningDropsIconLinesAndExpandsLigatures() {
         let text = DocumentImporter.clean("Jane Doe\n• •\n\u{FB01}ve \u{FB02}ows\u{0}\nnext")
-        #expect(text == "Jane Doe\n\nfive flows \nnext" || text == "Jane Doe\n\nfive flows\nnext")
-        #expect(!text.contains("•") && !text.contains("\u{0}"))
+        #expect(text == "Jane Doe\n\nfive flows\nnext")
     }
 }
 
@@ -137,7 +136,36 @@ struct ResumeFactsTests {
         #expect(ResumeFacts.location(in: "Location: Toronto, ON") == .init(city: "Toronto", region: "ON", country: "Canada"))
         #expect(ResumeFacts.location(in: "Atlanta, Georgia")?.country == "USA")
         #expect(ResumeFacts.location(in: "Tbilisi, Georgia")?.country == "Georgia")
+        #expect(ResumeFacts.location(in: "Batumi, Georgia")?.country == "Georgia")
         #expect(ResumeFacts.location(in: "C#, .NET, React") == nil)
+    }
+
+    @Test func twoLetterCodesThatAreAlsoStatesFollowTheEvidence() {
+        #expect(ResumeFacts.location(in: "Toronto, CA") == .init(city: "Toronto", region: "", country: "Canada"))
+        #expect(ResumeFacts.location(in: "Toronto, ON, CA") == .init(city: "Toronto", region: "ON", country: "Canada"))
+        #expect(ResumeFacts.location(in: "Berlin, DE")?.country == "Germany")
+        #expect(ResumeFacts.location(in: "Bangalore, IN")?.country == "India")
+        #expect(ResumeFacts.location(in: "Los Angeles, CA") == .init(city: "Los Angeles", region: "CA", country: "USA"))
+        #expect(ResumeFacts.location(in: "Indianapolis, IN")?.country == "USA")
+        #expect(ResumeFacts.location(in: "Paris, FR")?.country == "France")
+        // Typed into the profile the same way, the time zone follows.
+        #expect(TimeZoneResolver.resolve(city: "Toronto", region: "", country: "CA")?.identifier == "America/Toronto")
+        #expect(TimeZoneResolver.resolve(city: "Bangalore", region: "", country: "IN")?.identifier == "Asia/Kolkata")
+        #expect(TimeZoneResolver.resolve(city: "Fresno", region: "", country: "CA")?.identifier == "America/Los_Angeles")
+    }
+
+    @Test func headingsThatStartLikeASectionEndTheHeader() {
+        let f = ResumeFacts.parse("""
+        Alex Example
+        Backend Engineer
+        alex@example.com
+        Experience & Projects
+        Acme — San Francisco, CA
+        """)
+        #expect(f.place.isEmpty)
+        #expect(ResumeFacts.isSectionStop("WORK HISTORY:") && ResumeFacts.isSectionStop("Education and Training"))
+        #expect(!ResumeFacts.isSectionStop("Experienced engineer with ten years in payments and data"))
+        #expect(!ResumeFacts.isSectionStop("Career Summary"))
     }
 
     @Test func neverTakesAPastJobsLocation() {
@@ -183,6 +211,14 @@ struct TimeZoneResolverTests {
         #expect(zone("", "", "Canada") == .init(identifier: "America/Toronto", exact: false))
         #expect(zone("Bucharest", "", "")?.identifier == "Europe/Bucharest") // city alone
         #expect(zone("Atlantis", "", "") == nil)
+    }
+
+    @Test func statesWithTwoZonesAreAGuessUnlessTheCityDecides() {
+        #expect(zone("El Paso", "TX", "") == .init(identifier: "America/Denver", exact: true))
+        #expect(zone("Pensacola", "FL", "USA") == .init(identifier: "America/Chicago", exact: true))
+        #expect(zone("Lubbock", "TX", "") == .init(identifier: "America/Chicago", exact: false)) // the geocoder may correct it
+        #expect(zone("Austin", "TX", "")?.exact == true)
+        #expect(zone("Denver", "CO", "") == .init(identifier: "America/Denver", exact: true))
     }
 
     @Test func profileTimeZoneDrivesTheLocalFacts() {
@@ -235,11 +271,23 @@ struct ModelFallbackTests {
         #expect(ModelFallback.effective(ollama, role: .main, hasKey: { $0 == .openrouter }) == ollama)
     }
 
-    @Test func substitutionsListEachRoleThatMoves() {
+    @Test func substitutionsListEachRoleThatMovesOrCantRun() {
         var s = AppSettings()
+        for role in ModelRole.allCases { s.models[role] = ModelRef(provider: .anthropic, model: "claude-sonnet-5-5") }
         s.models[.main] = ModelRef(provider: .openrouter, model: "openai/gpt-5")
         let subs = ModelFallback.substitutions(s, hasKey: { $0 == .openrouter })
-        #expect(subs.map(\.role).sorted { $0.rawValue < $1.rawValue } == [.fast, .vision] || !s.models.values.contains { $0.provider == .anthropic })
-        #expect(subs.allSatisfy { $0.to.provider == .openrouter })
+        #expect(subs.map(\.role) == [.fast, .vision])
+        #expect(subs.allSatisfy { $0.to == ModelRef(provider: .openrouter, model: "anthropic/claude-sonnet-5.5") })
+        // Turned off: nothing moves, and the roles without a key are listed as unable to run.
+        s.useOtherProviders = false
+        let off = ModelFallback.substitutions(s, hasKey: { $0 == .openrouter })
+        #expect(off.map(\.role) == [.fast, .vision] && off.allSatisfy { $0.to == $0.from })
+        #expect(LLMService(settings: s).model(.fast).provider == .anthropic)
+        #expect(ModelFallback.substitutions(s, hasKey: { _ in true }).isEmpty)
+    }
+
+    @Test func theSettingDefaultsOnForOlderFiles() throws {
+        #expect(try Store.decoder.decode(AppSettings.self, from: Data("{}".utf8)).useOtherProviders)
+        #expect(!(try Store.decoder.decode(AppSettings.self, from: Data(#"{"useOtherProviders":false}"#.utf8)).useOtherProviders))
     }
 }

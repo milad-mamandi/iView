@@ -8,7 +8,14 @@ enum Places {
         var name: String      // "Florida"
         var country: String   // ISO code, "US"
         var zone: String      // its main IANA zone
+        /// Part of it keeps another zone (the Florida panhandle, El Paso): `zone` is then a guess.
+        var spansZones: Bool { Places.multiZone.contains("\(country):\(code)") }
     }
+
+    static let multiZone: Set<String> = [
+        "US:AK", "US:FL", "US:ID", "US:IN", "US:KS", "US:KY", "US:MI", "US:NE", "US:ND", "US:OR", "US:SD", "US:TN", "US:TX",
+        "CA:ON", "CA:BC", "CA:NL", "CA:NU", "AU:NSW",
+    ]
 
     /// The ISO code for a country written any common way, or nil. Two-letter codes other than
     /// US/UK/GB are not countries here: after a city they are almost always a state (CA, IN, GA…).
@@ -17,6 +24,21 @@ enum Places {
         guard !key.isEmpty else { return nil }
         if key.count == 2, !["us", "uk", "gb"].contains(key) { return nil }
         return countries[key]
+    }
+
+    /// The ISO code of the country a place names, settling the ambiguous ones from the rest of the
+    /// place: two-letter codes that are also states ("CA" Canada or California, "IN", "DE"…) and
+    /// "Georgia". They're the country only when the region is one of its provinces or the city one
+    /// of its zones ("Toronto, CA", "Toronto, ON, CA", "Berlin, DE", "Tbilisi, Georgia");
+    /// otherwise the state ("Los Angeles, CA", "Atlanta, Georgia"), and this returns nil.
+    static func country(_ text: String, city: String, region: String) -> String? {
+        let key = normalize(text)
+        let ambiguous = key == "georgia" || (key.count == 2 && !["us", "uk", "gb"].contains(key))
+        guard ambiguous else { return countryCode(text) }
+        guard let iso = countries[key] else { return nil }
+        if subdivision(region, country: iso) != nil { return iso }
+        if TimeZoneResolver.cityZone(city, among: TimeZoneResolver.zones[iso] ?? []) != nil { return iso }
+        return subdivision(text) == nil ? iso : nil // "FR" is only France
     }
 
     /// The country's English name ("RO" → "Romania").
@@ -117,9 +139,15 @@ enum TimeZoneResolver {
     }
 
     static func resolve(city: String, region: String, country: String) -> Resolution? {
-        var code = Places.countryCode(country)
-        if code == nil, let sub = Places.subdivision(region) ?? Places.subdivision(country) { code = sub.country }
-        if let sub = Places.subdivision(region, country: code) { return Resolution(identifier: sub.zone, exact: true) }
+        var code = Places.country(country, city: city, region: region)
+        var sub = Places.subdivision(region, country: code)
+        if code == nil, let s = Places.subdivision(region) ?? Places.subdivision(country) { code = s.country; sub = s }
+        if let sub {
+            guard sub.spansZones else { return Resolution(identifier: sub.zone, exact: true) }
+            // A state with two zones: the city decides if it names one, else the main zone as a guess.
+            if let zone = cityZone(city, among: zones[sub.country] ?? []) { return Resolution(identifier: zone, exact: true) }
+            return Resolution(identifier: sub.zone, exact: false)
+        }
         let candidates = code.map { zones[$0] ?? [] } ?? []
         if candidates.count == 1 { return Resolution(identifier: candidates[0], exact: true) }
         if let zone = cityZone(city, among: code == nil ? allZones : candidates) { return Resolution(identifier: zone, exact: true) }
@@ -166,5 +194,12 @@ enum TimeZoneResolver {
         "austin": "America/Chicago", "dallas": "America/Chicago", "houston": "America/Chicago", "atlanta": "America/New_York",
         "miami": "America/New_York", "washington dc": "America/New_York", "philadelphia": "America/New_York",
         "san diego": "America/Los_Angeles", "san jose": "America/Los_Angeles", "portland": "America/Los_Angeles",
+        "bangalore": "Asia/Kolkata", "bengaluru": "Asia/Kolkata", "mumbai": "Asia/Kolkata", "bombay": "Asia/Kolkata",
+        "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata", "hyderabad": "Asia/Kolkata", "chennai": "Asia/Kolkata",
+        "pune": "Asia/Kolkata", "noida": "Asia/Kolkata", "gurgaon": "Asia/Kolkata", "gurugram": "Asia/Kolkata",
+        "ahmedabad": "Asia/Kolkata", "batumi": "Asia/Tbilisi", "kutaisi": "Asia/Tbilisi",
+        "munich": "Europe/Berlin", "hamburg": "Europe/Berlin", "frankfurt": "Europe/Berlin", "cologne": "Europe/Berlin",
+        "milan": "Europe/Rome", "barcelona": "Europe/Madrid", "lyon": "Europe/Paris", "manchester": "Europe/London",
+        "pensacola": "America/Chicago", "el paso": "America/Denver",
     ]
 }

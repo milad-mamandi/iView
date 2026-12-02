@@ -19,7 +19,7 @@ enum Diagnostics {
                 facts.apply(to: &p)
                 let local = LocalFacts(profile: p)
                 print("name: \(facts.name)\nheadline: \(facts.headline)\nplace: \(facts.place)")
-                print("time zone: \(local.timeZone.isEmpty ? "(unknown)" : local.timeZone)\(local.timeZoneIsGuess ? " (country default)" : "")")
+                print("time zone: \(local.timeZone.isEmpty ? "(unknown)" : local.timeZone)\(local.timeZoneIsGuess ? " (main zone, a guess: the weather lookup refines it from the city)" : "")")
                 print("characters: \(text.count)")
                 print(full ? text : String(text.prefix(600)))
             } catch {

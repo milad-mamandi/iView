@@ -59,11 +59,15 @@ struct ResumeFacts: Equatable {
         return out
     }
 
-    private static func isSectionStop(_ line: String) -> Bool {
-        let key = line.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
-        return ["experience", "work experience", "professional experience", "employment", "employment history",
-                "work history", "career history", "relevant experience", "education", "projects", "experience summary"]
-            .contains(key)
+    /// A heading that opens the body: short, and starting with a section word ("Experience",
+    /// "Experience & Projects", "WORK HISTORY:", "Education and Training").
+    static func isSectionStop(_ line: String) -> Bool {
+        let key = Places.normalize(line)
+        guard !key.isEmpty, key.split(separator: " ").count <= 5, !line.contains("@") else { return false }
+        return ["experience", "work experience", "professional experience", "relevant experience", "employment",
+                "work history", "career history", "professional history", "education", "projects",
+                "experience summary", "technical experience"]
+            .contains { key == $0 || key.hasPrefix($0 + " ") }
     }
 
     private static let email = try! NSRegularExpression(pattern: "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
@@ -133,12 +137,11 @@ struct ResumeFacts: Equatable {
         }
         let last = parts[parts.count - 1]
         let before = Array(parts.dropLast())
-        // "Georgia" is a country and a state: the city decides.
-        if Places.normalize(last) == "georgia", TimeZoneResolver.cityZone(before[0], among: TimeZoneResolver.zones["GE"] ?? []) == nil {
-            return Place(city: city(before[0]), region: last, country: "USA")
-        }
-        if Places.countryCode(last) != nil {
-            return Place(city: city(before[0]), region: before.count >= 2 ? before[1] : "", country: last) // as written
+        let region = before.count >= 2 ? before[1] : ""
+        if let iso = Places.country(last, city: before[0], region: region) {
+            // An ambiguous two-letter code is spelled out ("Toronto, CA" → Canada); names stay as written.
+            let isCode = last.count == 2 && !["us", "uk", "gb"].contains(last.lowercased())
+            return Place(city: city(before[0]), region: region, country: isCode ? Places.countryName(iso) : last)
         }
         if let sub = Places.subdivision(last) {
             return Place(city: city(before[0]), region: last, country: sub.country == "US" ? "USA" : Places.countryName(sub.country))

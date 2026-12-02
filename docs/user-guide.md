@@ -20,7 +20,7 @@ A **profile** is one target interview: your resume plus one job. The profile you
 - paste the job description, a link to the posting (it's fetched), or drop a file;
 - drop anything else (notes, project write-ups, the recruiter's email) or type a note such as "second round, system design".
 
-Your **name, headline and location** are read from the resume's header straight away, without a model (so they're right even if no AI provider works); the model then fills the rest. The location comes from the contact lines, never from a past job, and sets the **time zone** (Bucharest, Romania → Europe/Bucharest; Austin, TX → America/Chicago). Check them in Basics. PDFs whose fonts drop ligatures ("pla orms") are repaired, and scanned PDFs are read with on-device OCR; for Word files, text in headers, footers, text boxes and tables is included.
+Your **name, headline and location** are read from the resume's header straight away, without a model (so they're right even if no AI provider works); the model then fills the rest. The location comes from the contact lines, never from a past job, and sets the **time zone** (Bucharest, Romania → Europe/Bucharest; Austin, TX → America/Chicago; "Toronto, CA" is Canada, "Los Angeles, CA" California). In states and countries with several zones, the city decides, else the main zone is used until the weather lookup finds the city. Check them in Basics. PDFs whose fonts drop ligatures ("pla orms") are repaired, and scanned PDFs are read with on-device OCR; for Word files, text in headers, footers, text boxes and tables is included.
 
 **Editing and deleting.** Select a profile and change anything in its sections (Basics, Resume, Job & Company, Stories, Documents, Ready Answers, Prep: one click each in the bar under its name); edits save as you type. To delete one, use **Delete** next to its name or right-click it in the list → Delete…; both ask before deleting. Deleting removes the profile's resume, job description, stories, ready answers and prep, but your saved interview sessions stay.
 
@@ -254,6 +254,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Answer Style | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
 | Answer Style | Custom instructions | — | Applied to every answer |
 | Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; the list button shows the provider's models and can refresh them |
+| Models | Use another provider when a key is missing | On | The same model through OpenRouter, else another provider you saved a key for; your resume and the conversation then go to that provider. Off: calls to a provider without a key fail. |
 | Models | By question type: on/off and a tier per type | On, speed-first (see above) | |
 | Models | Prices: input and output $ per million tokens for each model in use, and Deepgram $ per minute | Built-in list prices | Blank uses the built-in price. Used only for cost estimates. |
 | AI Providers | API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Deepgram), Ollama URL | — | Stored in the Keychain as you type. Test checks the key. OpenRouter gives one key for models from every vendor. |
