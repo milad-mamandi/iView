@@ -214,6 +214,28 @@ extension DataFolderTests {
         #expect(detections.all.count == 2 && copilot.answers[0].question.contains("read path"))
     }
 
+    @Test func aTurnIsCheckedEarlyAtMostMaxPerTurnTimes() async throws {
+        let host = TestHost()
+        let detections = Recorder<Int>()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            guard req.system == QuestionDetector.systemPrompt else { return FakeLLM.defaultResponse(role, req) }
+            detections.add(1)
+            return #"{"needsAnswer": false, "question": "", "mode": "general", "isFollowUp": false}"#
+        })
+        let copilot = host.copilot()
+        copilot.earlyRecheckSeconds = 0
+        host.transcript.apply(.final("So we run a payments platform that handles a lot of traffic at peak times"),
+                              from: .interviewer, at: Date().addingTimeInterval(-8))
+        for i in 1...EarlyCheck.maxPerTurn {
+            try await waitUntil { detections.all.count == i && !copilot.detecting }
+            host.transcript.apply(.final("what would you do about \(i)?"), from: .interviewer)
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        host.transcript.apply(.final("and what about the rest?"), from: .interviewer)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(detections.all.count == EarlyCheck.maxPerTurn)
+    }
+
     @Test func speechTooSoonAfterACheckIsCheckedLater() async throws {
         let host = TestHost()
         let copilot = host.copilot()

@@ -243,7 +243,7 @@ enum TranscriptImport {
 
         var line: String {
             "\(Int(minutes.rounded())) min · \(interviewerTurns) interviewer turns (\(skippedFree) skipped free, \(unfinished) end mid-sentence, "
-                + "≤\(earlyChecks) early checks) · labeled \(answer) answer, \(dontAnswer) don't answer, \(unclear) unclear (left out)"
+                + "~\(earlyChecks) early checks) · labeled \(answer) answer, \(dontAnswer) don't answer, \(unclear) unclear (left out)"
         }
     }
 
@@ -258,12 +258,13 @@ enum TranscriptImport {
     /// The suite an imported file's cases belong to.
     static func suite(_ name: String) -> String { EvalCase.importedSuitePrefix + name }
 
-    /// Early checks live would make on a turn, at most (as if none found a question), by `EarlyCheck`: each
-    /// as soon as the words said by then are due one, at least `EarlyCheck.recheckSeconds` apart.
+    /// About the early checks live would make on a turn if none found a question, by `EarlyCheck`: each as
+    /// soon as the words said by then are due one, at least `EarlyCheck.recheckSeconds` apart. (Live checks
+    /// only when a piece of speech becomes final, so its count can differ a little.)
     static func earlyChecks(_ turn: Turn) -> Int {
         var record = EarlyCheck.Record()
         var t = turn.start + EarlyCheck.afterSeconds
-        while t < turn.end, record.checks < EarlyCheck.maxPerTurn {
+        while t < turn.end {
             let said = Turn(speaker: .interviewer, words: turn.words.filter { $0.end <= t }).text
             if EarlyCheck.isDue(said, duration: t - turn.start, after: record) {
                 record.checked(said)

@@ -91,8 +91,8 @@ final class Copilot {
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
     /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
     @ObservationIgnored private var early: EarlyAnswer?
-    /// The early checks of the turn checked last, and when the last of them ran.
-    @ObservationIgnored private var lastEarlyCheck: (turn: UUID, at: Date, record: EarlyCheck.Record)?
+    /// The early checks of the turn checked last.
+    @ObservationIgnored private var turnChecks: TurnChecks?
     /// Speech arrived while an early check couldn't run (another detection in flight): check once it's done.
     @ObservationIgnored private var earlyCheckWanted = false
     /// A check waiting out the re-check interval, so speech that arrived meanwhile isn't dropped.
@@ -102,6 +102,13 @@ final class Copilot {
 
     /// The least time between early checks of a turn: `EarlyCheck.recheckSeconds` (tests shorten it).
     @ObservationIgnored var earlyRecheckSeconds = EarlyCheck.recheckSeconds
+
+    /// One turn's early checks so far, and when the last ran.
+    private struct TurnChecks {
+        let turn: UUID
+        var lastAt: Date?
+        var record = EarlyCheck.Record()
+    }
 
     init(host: any CopilotHost) { self.host = host }
 
@@ -117,7 +124,7 @@ final class Copilot {
         answers = []
         plans = [:]
         early = nil
-        lastEarlyCheck = nil
+        turnChecks = nil
         earlyCheckWanted = false
         rewrittenFromDraft = []
         currentIndex = nil
@@ -173,18 +180,18 @@ final class Copilot {
         let s = host.copilotSettings
         guard s.autoAnswer, s.earlyAnswers, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id
         else { return }
-        let last = lastEarlyCheck.flatMap { $0.turn == u.id ? $0 : nil }
-        var record = last?.record ?? EarlyCheck.Record()
-        guard EarlyCheck.isDue(u.text, duration: u.duration(until: now), after: record) else { return }
+        var checks = turnChecks?.turn == u.id ? turnChecks! : TurnChecks(turn: u.id)
+        guard EarlyCheck.isDue(u.text, duration: u.duration(until: now), after: checks.record) else { return }
         guard !detecting else { earlyCheckWanted = true; return }
-        if let last {
-            let wait = earlyRecheckSeconds - now.timeIntervalSince(last.at)
+        if let last = checks.lastAt {
+            let wait = earlyRecheckSeconds - now.timeIntervalSince(last)
             if wait > 0 { return scheduleEarlyCheck(after: wait) }
         }
         earlyRecheck?.cancel()
         earlyRecheck = nil
-        record.checked(u.text)
-        lastEarlyCheck = (u.id, now, record)
+        checks.record.checked(u.text)
+        checks.lastAt = now
+        turnChecks = checks
         detect(.earlyCheck, turn: u)
     }
 

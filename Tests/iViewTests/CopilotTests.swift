@@ -134,8 +134,21 @@ struct EarlyCheckTests {
         #expect(!EarlyCheck.isDue(intro + " and the team is twelve engineers across two offices", duration: 9, after: record))
         #expect(EarlyCheck.isDue(intro + " so how would you scale the read path", duration: 9, after: record))
         #expect(EarlyCheck.isDue(intro + " and it gets slow at peak, any thoughts?", duration: 9, after: record))
-        // Text that doesn't continue the last check's is read whole.
+        // Text that doesn't continue the last check's is read from where they part.
         #expect(EarlyCheck.isDue("Tell me about the read path and how you would scale it", duration: 9, after: record))
+    }
+
+    @Test func aSentenceTheLastCheckCutOffIsReadWhole() {
+        var record = EarlyCheck.Record()
+        let cut = "We had a rough quarter with the ledger. So can you walk me"
+        record.checked(cut)
+        #expect(EarlyCheck.newSpeech(cut + " through how you'd design it.", since: cut) == "So can you walk me through how you'd design it.")
+        #expect(EarlyCheck.isDue(cut + " through how you'd design it.", duration: 9, after: record))
+        let finished = "We had a rough quarter with the ledger and the payouts. It was slow."
+        record.checked(finished)
+        #expect(EarlyCheck.newSpeech(finished + " Mostly batch jobs.", since: finished) == "Mostly batch jobs.")
+        #expect(!EarlyCheck.isDue(finished + " Mostly batch jobs.", duration: 9, after: record))
+        #expect(EarlyCheck.newSpeech(finished, since: finished).isEmpty)
     }
 
     @Test func aTurnIsCheckedAtMostMaxPerTurnTimes() {
