@@ -193,6 +193,27 @@ extension DataFolderTests {
         #expect(copilot.answers.count == 2 && copilot.answers[0].full == early.full && copilot.answers[0].question == early.question)
     }
 
+    @Test func moreSpeechWithNoQuestionInItIsNotCheckedAgain() async throws {
+        let host = TestHost()
+        let detections = Recorder<Int>()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if req.system == QuestionDetector.systemPrompt { detections.add(1) }
+            return FakeLLM.defaultResponse(role, req)
+        })
+        let copilot = host.copilot()
+        copilot.earlyRecheckSeconds = 0
+        host.transcript.apply(.final("So we run a payments platform that handles a lot of traffic at peak times"),
+                              from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await waitUntil { detections.all.count == 1 && !copilot.detecting }
+        host.transcript.apply(.final("and the team is twelve engineers across two offices"), from: .interviewer)
+        host.transcript.apply(.final("most of them on the backend side"), from: .interviewer)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(detections.all.count == 1)
+        host.transcript.apply(.final("so how would you scale the read path?"), from: .interviewer)
+        try await waitUntil { copilot.answers.first?.status == .done }
+        #expect(detections.all.count == 2 && copilot.answers[0].question.contains("read path"))
+    }
+
     @Test func speechTooSoonAfterACheckIsCheckedLater() async throws {
         let host = TestHost()
         let copilot = host.copilot()
