@@ -31,6 +31,21 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// The model to use for a role when this provider stands in for one without a key.
+    func defaultModel(for role: ModelRole) -> String? {
+        let fast = role == .fast
+        switch self {
+        case .anthropic: return fast ? "claude-haiku-5-5" : "claude-sonnet-5-5"
+        case .openai: return fast ? "gpt-5-mini" : "gpt-5"
+        case .gemini: return fast ? "gemini-2.5-flash" : "gemini-2.5-pro"
+        case .xai: return fast ? "grok-4-fast" : "grok-4"
+        case .mistral: return fast ? "mistral-small-latest" : "mistral-large-latest"
+        case .deepseek: return role == .vision ? nil : "deepseek-chat" // no image input
+        case .openrouter: return fast ? "anthropic/claude-haiku-5.5" : "anthropic/claude-sonnet-5.5"
+        case .ollama: return nil
+        }
+    }
+
     /// Model IDs offered before the provider's own list is fetched.
     var suggestedModels: [String] {
         switch self {
