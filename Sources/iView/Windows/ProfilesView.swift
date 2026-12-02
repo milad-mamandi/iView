@@ -112,10 +112,16 @@ enum ProfileSection: String, CaseIterable, Identifiable {
 
 struct ProfileEditor: View {
     @Environment(AppState.self) private var state
-    @Local private var section: ProfileSection = .basics
+    @Local private var section: ProfileSection
     let id: UUID
     /// Asks the profile list to confirm and delete this profile.
-    var onDelete: () -> Void = {}
+    var onDelete: () -> Void
+
+    init(id: UUID, section: ProfileSection = .basics, onDelete: @escaping () -> Void = {}) {
+        self.id = id
+        self.onDelete = onDelete
+        _section = Local(wrappedValue: section)
+    }
 
     var body: some View {
         let profile = binding
@@ -150,6 +156,7 @@ struct ProfileEditor: View {
                 case .prep: PrepTab(profile: profile)
                 }
             }
+            .padding(section == .basics ? EdgeInsets() : EdgeInsets(top: 4, leading: 20, bottom: 16, trailing: 20))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
@@ -231,14 +238,8 @@ private struct ResumeTab: View {
                 Text("\(profile.resumeText.split(whereSeparator: \.isWhitespace).count) words").foregroundStyle(.secondary)
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption) }
-            TextEditor(text: $profile.resumeText)
-                .font(.system(size: 12, design: .default))
-                .overlay(alignment: .topLeading) {
-                    if profile.resumeText.isEmpty {
-                        Text("Import a PDF, DOCX or text file, or paste your resume here.")
-                            .foregroundStyle(.tertiary).padding(6).allowsHitTesting(false)
-                    }
-                }
+            TextArea(text: $profile.resumeText, placeholder: "Import a PDF, DOCX or text file, or paste your resume here.",
+                     minHeight: 200, maxHeight: .infinity)
         }
         .padding(.top, 8)
     }
@@ -272,10 +273,17 @@ private struct JobTab: View {
                 }
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption) }
-            Text("Job description").font(.headline)
-            TextEditor(text: $profile.jobDescription).font(.system(size: 12))
-            Text("About the company (mission, products, values, news, interviewers' names…)").font(.headline)
-            TextEditor(text: $profile.companyNotes).font(.system(size: 12)).frame(minHeight: 90, maxHeight: 160)
+            Text("Job description").font(.headline).padding(.top, 4)
+            TextArea(text: $profile.jobDescription,
+                     placeholder: "Paste the job description, or fetch it from the posting's link above.",
+                     minHeight: 160, maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("About the company").font(.headline)
+                Text("Mission, products, values, recent news, your interviewers' names.").font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.top, 4)
+            TextArea(text: $profile.companyNotes, placeholder: "What you know about the company and the people you'll meet.",
+                     minHeight: 90, maxHeight: 160)
         }
         .padding(.top, 8)
     }
@@ -297,6 +305,17 @@ private struct StoriesTab: View {
     @Binding var profile: Profile
 
     var body: some View {
+        if profile.stories.isEmpty {
+            EmptySection(symbol: "book.pages", title: "No stories yet",
+                         message: "STAR stories the copilot draws on for behavioral answers. Add your own, or generate them with the prep pack (Prep).") {
+                Button("Add Story") { profile.stories.insert(Story(), at: 0) }
+            }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         VStack(alignment: .leading) {
             HStack {
                 Text("STAR stories the copilot draws on for behavioral answers. Prep can generate these from your resume.")
@@ -347,25 +366,46 @@ private struct DocsTab: View {
     @Local private var error: String?
 
     var body: some View {
+        if profile.extraDocs.isEmpty {
+            VStack {
+                if let error { Text(error).foregroundStyle(.red).font(.caption) }
+                EmptySection(symbol: "doc.on.doc", title: "No documents yet",
+                             message: "Extra context the copilot can use: prepared answers, project write-ups, performance reviews, portfolio notes.") {
+                    HStack {
+                        Button("Import File…") { importFile() }
+                        Button("New Note") { newNote() }
+                    }
+                }
+            }
+        } else {
+            list
+        }
+    }
+
+    private func importFile() {
+        do {
+            if let (name, text) = try DocumentImporter.pickFile() {
+                profile.extraDocs.append(ContextDoc(name: name, text: text))
+            }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func newNote() { profile.extraDocs.append(ContextDoc(name: "Note", text: "")) }
+
+    private var list: some View {
         VStack(alignment: .leading) {
             HStack {
                 Text("Extra context: prepared answers, project write-ups, performance reviews, portfolio notes.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Import file…") {
-                    do {
-                        if let (name, text) = try DocumentImporter.pickFile() {
-                            profile.extraDocs.append(ContextDoc(name: name, text: text))
-                        }
-                    } catch { self.error = error.localizedDescription }
-                }
-                Button("New note") { profile.extraDocs.append(ContextDoc(name: "Note", text: "")) }
+                Button("Import File…") { importFile() }
+                Button("New Note") { newNote() }
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption) }
             List {
                 ForEach($profile.extraDocs) { $doc in
                     DisclosureGroup {
-                        TextEditor(text: $doc.text).font(.system(size: 12)).frame(minHeight: 140)
+                        TextArea(text: $doc.text, placeholder: "Write or paste the note here.", minHeight: 140)
                         Button("Remove", role: .destructive) { profile.extraDocs.removeAll { $0.id == doc.id } }
                     } label: {
                         TextField("Name", text: $doc.name)
@@ -385,6 +425,24 @@ private struct PrepTab: View {
     @Local private var error: String?
 
     var body: some View {
+        if profile.prep == nil && !generating {
+            VStack {
+                if let error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+                EmptySection(symbol: "sparkles.rectangle.stack", title: "No prep pack yet",
+                             message: profile.isEmpty
+                                ? "Add a resume or job description first. The prep pack then gives you a pitch, a gap analysis against the job, likely questions with answers, questions to ask and salary talking points."
+                                : "A pitch, a gap analysis against the job, likely questions with answers, questions to ask and salary talking points. It also adds STAR stories from your resume.") {
+                    Button("Generate Prep Pack") { generate() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(profile.isEmpty)
+                }
+            }
+        } else {
+            pack
+        }
+    }
+
+    private var pack: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button(generating ? "Generating… \(received / 1000)k chars" : (profile.prep == nil ? "Generate prep pack" : "Regenerate")) {
@@ -405,8 +463,6 @@ private struct PrepTab: View {
             .font(.caption)
             if let prep = profile.prep {
                 PrepContent(prep: Binding(get: { profile.prep ?? prep }, set: { profile.prep = $0 }))
-            } else {
-                Spacer()
             }
         }
         .padding(.top, 8)
@@ -462,7 +518,7 @@ private struct PrepContent: View {
                 Section("Likely questions · \(stage.capitalized)") {
                     ForEach($prep.questions.filter { $0.wrappedValue.stage == stage }) { $qa in
                         DisclosureGroup {
-                            TextEditor(text: $qa.answer).font(.system(size: 12)).frame(minHeight: 90)
+                            TextArea(text: $qa.answer, minHeight: 90)
                             MarkedTextView.window(qa.answer, size: 12)
                         } label: {
                             Text(qa.question).font(.system(size: 13, weight: .medium))
@@ -506,6 +562,23 @@ private struct ReadyTab: View {
     @Binding var profile: Profile
 
     var body: some View {
+        if profile.readyAnswers.isEmpty && !state.readyInProgress.contains(id) {
+            EmptySection(symbol: "text.bubble", title: "No ready answers yet",
+                         message: (profile.isEmpty ? "Add a resume first. " : "")
+                            + "Short answers for questions that come up in almost every interview, and the ones that catch people off guard. They show instantly when a question matches.") {
+                HStack {
+                    Button("Generate Ready Answers") { state.generateReadyAnswers(for: id) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(profile.isEmpty)
+                    Button("Add One") { profile.readyAnswers.append(ReadyAnswer(phase: .curveballs, prompt: "", answer: "")) }
+                }
+            }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button(state.readyInProgress.contains(id) ? "Generating…" : (profile.readyAnswers.isEmpty ? "Generate ready answers" : "Regenerate")) {

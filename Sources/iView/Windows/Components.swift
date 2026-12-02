@@ -123,3 +123,62 @@ struct SidebarText: ViewModifier {
 extension View {
     func sidebarText(secondary: Bool = false) -> some View { modifier(SidebarText(secondary: secondary)) }
 }
+
+/// A multi-line text field that looks like the system's: framed, padded, with a focus ring and a
+/// placeholder that sits exactly where typing starts (`TextEditor` has neither frame nor prompt).
+struct TextArea: View {
+    @Binding var text: String
+    var placeholder = ""
+    var fontSize: CGFloat = 12
+    var minHeight: CGFloat = 70
+    var maxHeight: CGFloat?
+    @FocusState private var focused: Bool
+
+    /// Space between the frame and the text view.
+    private static let inset = EdgeInsets(top: 6, leading: 3, bottom: 6, trailing: 3)
+    /// AppKit draws text this far in from the text view's leading edge (`lineFragmentPadding`).
+    private static let linePadding: CGFloat = 5
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.system(size: fontSize))
+            .scrollContentBackground(.hidden)
+            .focused($focused)
+            .padding(Self.inset)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty && !placeholder.isEmpty {
+                    Text(placeholder)
+                        .font(.system(size: fontSize))
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, Self.inset.top)
+                        .padding(.leading, Self.inset.leading + Self.linePadding)
+                        .padding(.trailing, Self.inset.trailing + Self.linePadding)
+                        .allowsHitTesting(false)
+                }
+            }
+            .frame(minHeight: minHeight, maxHeight: maxHeight)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(focused ? Color.accentColor.opacity(0.8) : Color.secondary.opacity(0.28), lineWidth: focused ? 2 : 1))
+            .animation(.easeOut(duration: 0.12), value: focused)
+    }
+}
+
+/// What an empty section shows instead of a blank area: what belongs here and how to add it.
+struct EmptySection<Actions: View>: View {
+    let symbol: String
+    let title: String
+    let message: String
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: symbol)
+        } description: {
+            Text(message)
+        } actions: {
+            actions
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
