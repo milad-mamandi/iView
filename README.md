@@ -8,7 +8,7 @@ It detects each question and shows a first-person script in a floating overlay. 
 
 Local only:
 - You use your own API keys: Anthropic, OpenAI, Gemini or Deepgram. Ollama and Apple's on-device speech also work.
-- Keys live in the Keychain.
+- Keys live in `secrets.json` in the data folder, readable only by you.
 - Screenshots are never written to disk. Audio is saved only if you turn on Record interview audio.
 
 ## Documentation

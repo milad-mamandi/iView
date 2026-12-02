@@ -9,12 +9,18 @@ enum Store {
         if let custom = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"], !custom.isEmpty {
             url = URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
         } else {
-            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            url = base.appendingPathComponent("iView", isDirectory: true)
+            url = standardRoot
         }
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()
+
+    /// ~/Library/Application Support/iView, the data folder when nothing overrides it.
+    static let standardRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("iView", isDirectory: true)
+
+    /// True when `root` is the user's real data folder (not `IVIEW_DATA_DIR` or a test's temp folder).
+    static var isStandardRoot: Bool { root.standardizedFileURL.path == standardRoot.standardizedFileURL.path }
 
     static func dir(_ name: String) -> URL {
         let url = root.appendingPathComponent(name, isDirectory: true)
@@ -63,7 +69,7 @@ enum Store {
         OwnWrites.shared.note(url)
     }
 
-    /// Wipes every profile, session and setting (API keys are removed separately).
+    /// Wipes every profile, session, setting and API key (`secrets.json` lives here too).
     static func deleteAll() {
         try? FileManager.default.removeItem(at: root)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

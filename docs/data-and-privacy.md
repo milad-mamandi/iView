@@ -21,6 +21,7 @@ The default is `~/Library/Application Support/iView`. Set `IVIEW_DATA_DIR=<folde
 ```
 iView/
 ├── settings.json                     AppSettings (no keys)
+├── secrets.json                      API keys, readable only by you (mode 0600)
 ├── profiles/<uuid>.json              Profile: resume text, JD, notes, stories, prep pack
 ├── sessions/<uuid>.json              SessionRecord: transcript, answers, ledger, report, flags, ratings, QA
 ├── traces/<uuid>/
@@ -36,19 +37,19 @@ iView/
 
 All JSON is plain and human-readable, and decoding is tolerant: files from older versions still load, with new fields defaulted.
 
-**API keys** live in the macOS Keychain (service `com.local.iview`), never in the data folder.
+**API keys** live in `secrets.json` in the data folder, readable only by your user account (mode 0600), never in `settings.json`, logs or traces. They are not in the Keychain, because a self-signed app that is rebuilt often makes the Keychain ask for your password on every read. Keys saved by earlier versions are moved out of the Keychain (service `com.local.iview`) once, by whichever mode runs first (app, CLI or MCP server), and deleted there. macOS may ask for your password for that one move; choose **Always Allow** so the delete doesn't ask again. If you deny a prompt, that key stays in the Keychain and the move is tried again next launch. Only the real data folder imports: a scratch `IVIEW_DATA_DIR` folder has its own `secrets.json` (copy the file over to share keys). If `secrets.json` can't be read, the next save moves it aside as `secrets.json.unreadable-<time>` instead of overwriting it. Treat the data folder like any file holding passwords: anything running as your user can read it, and Time Machine backs it up.
 
 ## What is never stored
 
 - **Screenshots.** They stay in memory for one analysis.
 - **Audio**, unless you turn on **Record interview audio** (off by default).
-- **Keys** in files or logs.
+- **Keys** in settings, logs or traces (only in `secrets.json`).
 - **Transcript and prompt text in logs.** Logs describe events ("Deepgram failed mid-session"), never content. Content lives only in the session's local trace.
 
 ## Deleting data
 
 - **One session:** Session History → trash icon. This removes the record, its trace, its blobs and any audio.
-- **Everything:** Settings → Privacy & Data → **Delete All Data…** removes profiles, sessions, traces, logs, evals, settings and all API keys from the Keychain.
+- **Everything:** Settings → Privacy & Data → **Delete All Data…** removes profiles, sessions, traces, logs, evals, settings and all API keys.
 - **Test cases:** delete files in `evals/cases/`.
 
 ## Stealth

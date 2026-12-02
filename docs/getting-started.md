@@ -38,7 +38,7 @@ If you denied one, re-enable it in System Settings → Privacy & Security.
 
 Open **Settings → AI Providers** (menu-bar icon → Settings…, or the gear in the overlay):
 
-1. Paste a key for each provider you use and click **Save**. Keys are stored in the macOS Keychain, never in files.
+1. Paste a key for each provider you use and click **Save**. Keys are stored on this Mac in `secrets.json` in the data folder, readable only by your user account.
 2. Click **Test** to check it.
 3. For Ollama, set the base URL (default `http://localhost:11434`).
 

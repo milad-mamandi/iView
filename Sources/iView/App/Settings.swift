@@ -17,7 +17,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// The Keychain entry holding this provider's API key (Ollama needs none).
+    /// The stored secret holding this provider's API key (Ollama needs none).
     var secretKey: SecretKey? {
         switch self {
         case .anthropic: .anthropic

@@ -142,10 +142,10 @@ struct LLMService: LLMClient {
     static func provider(for id: ProviderID, settings: AppSettings) throws -> LLMProvider {
         switch id {
         case .anthropic:
-            guard let key = Keychain.get(.anthropic) else { throw LLMError.missingKey(.anthropic) }
+            guard let key = Secrets.get(.anthropic) else { throw LLMError.missingKey(.anthropic) }
             return AnthropicProvider(apiKey: key)
         case .openai, .xai, .mistral, .deepseek, .openrouter:
-            guard let secret = id.secretKey, let key = Keychain.get(secret) else { throw LLMError.missingKey(id) }
+            guard let secret = id.secretKey, let key = Secrets.get(secret) else { throw LLMError.missingKey(id) }
             let flavor: OpenAIProvider.Flavor = switch id {
             case .xai: .xai
             case .mistral: .mistral
@@ -155,7 +155,7 @@ struct LLMService: LLMClient {
             }
             return OpenAIProvider(apiKey: key, flavor: flavor)
         case .gemini:
-            guard let key = Keychain.get(.gemini) else { throw LLMError.missingKey(.gemini) }
+            guard let key = Secrets.get(.gemini) else { throw LLMError.missingKey(.gemini) }
             return GeminiProvider(apiKey: key)
         case .ollama:
             let url = URL(string: settings.ollamaBaseURL) ?? URL(string: "http://localhost:11434")!
@@ -174,7 +174,7 @@ struct LLMService: LLMClient {
 
     static func hasKey(_ id: ProviderID) -> Bool {
         guard let secret = id.secretKey else { return true } // Ollama needs none
-        return Keychain.get(secret) != nil
+        return Secrets.get(secret) != nil
     }
 
     func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error> {

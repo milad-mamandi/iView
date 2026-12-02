@@ -257,7 +257,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Models | Use another provider when a key is missing | On | The same model through OpenRouter, else another provider you saved a key for; your resume and the conversation then go to that provider. Off: calls to a provider without a key fail. |
 | Models | By question type: on/off and a tier per type | On, speed-first (see above) | |
 | Models | Prices: input and output $ per million tokens for each model in use, and Deepgram $ per minute | Built-in list prices | Blank uses the built-in price. Used only for cost estimates. |
-| AI Providers | API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Deepgram), Ollama URL | — | Stored in the Keychain as you type. Test checks the key. OpenRouter gives one key for models from every vendor. |
+| AI Providers | API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Deepgram), Ollama URL | — | Saved on this Mac (`secrets.json` in the data folder) as you type. Test checks the key. OpenRouter gives one key for models from every vendor. |
 | Speech | Engine: Auto, Deepgram only, or On-device only | Auto | Auto uses Deepgram when a key is set and falls back to on-device |
 | Speech | Interview language | en-US | Same setting as in General |
 | Speech | Echo cancellation | On | Stops the interviewer's voice leaking into your mic when you aren't using headphones |

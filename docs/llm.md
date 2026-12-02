@@ -36,7 +36,7 @@ Code never names a model. It asks for a **role**, and `LLMService` resolves the 
 
 Each provider has a static `parse(_ payload:, usage:)` that turns one SSE `data:` payload into visible text, records usage, and throws on error events. These are unit-tested with recorded payloads (`LLMParsingTests`). `listModels()` backs the model pickers in Settings.
 
-Keys come from the Keychain (`Keychain.get(.anthropic)` and so on). A missing key raises `LLMError.missingKey`, which tells you where to add one.
+Keys come from `secrets.json` in the data folder (`Secrets.get(.anthropic)` and so on). A missing key raises `LLMError.missingKey`, which tells you where to add one.
 
 **Fallback when a role's provider has no key** (Settings → Models → *Use another provider when a key is missing*, `AppSettings.useOtherProviders`, on by default). `LLMService.model(role)` returns the *effective* model (`ModelFallback.effective`): the configured one if its provider has a key; else the same model through OpenRouter if that key exists (`claude-sonnet-5-5` → `anthropic/claude-sonnet-5.5`, `gpt-5` → `openai/gpt-5`…); else the role's default model on the first other provider with a key (`ProviderID.defaultModel(for:)`; none for DeepSeek's vision). Ollama is never substituted. Traces record the model actually called. At session start, `AppState.modelKeyWarning` puts a warning (substitute in use) or an error (no key works) in the "Listening" notice.
 

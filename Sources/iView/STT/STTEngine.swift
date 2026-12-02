@@ -20,7 +20,7 @@ protocol STTEngine: AnyObject {
     func stop() async
 }
 
-/// Makes the speech engines. `live` builds Deepgram or on-device engines with the Keychain's key;
+/// Makes the speech engines. `live` builds Deepgram or on-device engines with the stored key;
 /// tests supply fakes to exercise the fallback rules without a network or a microphone.
 struct STTEngines {
     enum Kind: Equatable {
@@ -32,7 +32,7 @@ struct STTEngines {
     var deepgramKey: () -> String?
     var make: (_ kind: Kind, _ language: String) -> STTEngine
 
-    static let live = STTEngines(deepgramKey: { Keychain.get(.deepgram) }, make: { kind, language in
+    static let live = STTEngines(deepgramKey: { Secrets.get(.deepgram) }, make: { kind, language in
         switch kind {
         case .deepgram(let key): DeepgramEngine(apiKey: key, language: language)
         case .onDevice: AppleSpeechEngine(language: language)
