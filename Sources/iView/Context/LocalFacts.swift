@@ -21,9 +21,11 @@ struct LocalFacts: Codable, Equatable, Sendable {
     /// the geocoder's. This Mac's zone only when the profile has no place at all; empty when the
     /// place is known but its zone isn't (then no local time is stated, rather than a wrong one).
     var timeZone: String = TimeZone.current.identifier
-    /// True when `timeZone` is a multi-zone country's main zone, picked without the city.
+    /// True when `timeZone` is the main zone of a country or state with several, picked without the city.
     var timeZoneIsGuess = false
     var weather: Weather?
+
+    private enum CodingKeys: String, CodingKey { case city, region, country, timeZone, timeZoneIsGuess, weather }
 
     var place: String { [city, region, country].filter { !$0.isEmpty }.joined(separator: ", ") }
     var isEmpty: Bool { city.isEmpty && region.isEmpty && country.isEmpty }
@@ -81,7 +83,6 @@ struct LocalFacts: Codable, Equatable, Sendable {
 }
 
 extension LocalFacts {
-    private enum CodingKeys: String, CodingKey { case city, region, country, timeZone, timeZoneIsGuess, weather }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
