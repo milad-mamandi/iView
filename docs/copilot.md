@@ -26,6 +26,18 @@ Everything else is one call, `QuestionDetector.decide(input, answerNow:)`, which
 
 When the classifier decides an automatic turn needs no answer (or repeats the last question), the action bar shows "No question detected" for a few seconds. A new interviewer turn cancels a detection still in progress. **Answer now** (⇧⌘A) forces detection: the classifier is told the candidate pressed answer-now and must extract the most recent question. A typed question skips the gate but is still classified for its mode, unless the mode is locked.
 
+## Early answers to long questions
+
+Speed matters most, so a long question doesn't wait for the interviewer to finish (Settings → Answers → "Start answering long questions before they're finished", on by default).
+
+1. **While the interviewer is still talking** (`Copilot.interviewerSpoke`, on each new stretch of finished speech): once the turn has run 5 s and has 10 words, and passes the free pre-check, detection runs on what has been said so far. It runs again at most every 3 s while they keep talking (`earlyRecheckSeconds`), and never while another detection is in flight. The first time it finds a question, the answer starts (`trigger: early`). A check that finds nothing does nothing visible.
+2. **When the turn ends**, detection decides the whole turn as if the early answer weren't there, exactly as replay does. Then:
+   - the same question (`QuestionDetector.isRepeat`), or no better decision: the early answer **stays**;
+   - a question that grew, with the early answer finished: the answer is **updated in place** (`AnswerPlan.update`, prompt `copilot.questionUpdate`). The draft stays on screen until the rewrite starts arriving, and the rewrite keeps the opening sentences where they still fit, because you may already be saying them;
+   - a question that grew while the early answer is still streaming: a **new answer replaces** it.
+
+The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`kept`, `updated`, `replaced`). Facts the draft invented stay in the Story Ledger, since you may have said them.
+
 ## Interview modes
 
 `InterviewMode` has 15 cases. Each has a one-line `definition` (for the classifier) and a `playbook` (for the answer). Playbooks are registered as `mode.<name>`.

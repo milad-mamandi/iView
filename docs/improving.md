@@ -52,7 +52,7 @@ Prompts live in the source. `get_prompt` (MCP) or `PromptRegistry.sourceFile` te
 
 | Name | File |
 |---|---|
-| `copilot.preamble`, `copilot.instant`, `copilot.refine`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Sources/iView/Copilot/AnswerPrompt.swift` |
+| `copilot.preamble`, `copilot.instant`, `copilot.refine`, `copilot.questionUpdate`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Sources/iView/Copilot/AnswerPrompt.swift` |
 | `detector.system` | `Sources/iView/Copilot/QuestionDetector.swift` |
 | `mode.<name>` | `Sources/iView/Copilot/InterviewMode.swift` |
 | `creativity.<level>` | `Sources/iView/App/Settings.swift` / `PromptLibrary.swift` |
