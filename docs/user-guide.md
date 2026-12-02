@@ -20,6 +20,8 @@ A **profile** is one target interview: your resume plus one job. The profile you
 - paste the job description, a link to the posting (it's fetched), or drop a file;
 - drop anything else (notes, project write-ups, the recruiter's email) or type a note such as "second round, system design".
 
+Your **name, headline and location** are read from the resume's header straight away, without a model (so they're right even if no AI provider works); the model then fills the rest. The location comes from the contact lines, never from a past job, and sets the **time zone** (Bucharest, Romania → Europe/Bucharest; Austin, TX → America/Chicago). Check them in Basics. PDFs whose fonts drop ligatures ("pla orms") are repaired, and scanned PDFs are read with on-device OCR; for Word files, text in headers, footers, text boxes and tables is included.
+
 **Editing and deleting.** Select a profile and change anything in its sections (Basics, Resume, Job & Company, Stories, Documents, Ready Answers, Prep: one click each in the bar under its name); edits save as you type. To delete one, use **Delete** next to its name or right-click it in the list → Delete…; both ask before deleting. Deleting removes the profile's resume, job description, stories, ready answers and prep, but your saved interview sessions stay.
 
 **Picking the profile for this interview.** Before you start, pick it from the context pill in the overlay toolbar, in Settings → General, or with **Use for interviews** in Profiles & Prep. Once a session is running the choice is locked: the menu shows the profile in use, and switching or deleting it waits until you stop. A profile you create during a session doesn't become active until the next one.
@@ -28,7 +30,7 @@ Click **Create profile**. It becomes active immediately; in the background iView
 
 | Tab | Contents |
 |---|---|
-| Basics | Profile name, your name, target role, company, interview stage, **where you are** (city, state or region, country), screening answers (salary expectation, logistics such as notice period and visa, why you're leaving), and custom instructions for this profile |
+| Basics | Profile name, your name, target role, company, interview stage, **where you are** (city, state or region, country, and time zone: automatic from the place, or pick one), screening answers (salary expectation, logistics such as notice period and visa, why you're leaving), and custom instructions for this profile |
 | Resume | Import a file (PDF, DOCX, DOC, RTF, RTFD, ODT, HTML, TXT, Markdown) or paste text. Only the extracted text is stored. |
 | Job & Company | The job description (paste, import, or fetch from a URL) and company notes |
 | Story Bank | STAR stories (situation, task, action, result, tags). Mark made-up ones as Invented. |
@@ -140,7 +142,7 @@ Some questions come up in almost every interview, and a few catch people off gua
 | Curveballs | Weakness; failure; resume gaps; why hire you; five years; what you know about us; hobbies |
 | Closing | Questions for them; a closing pitch; thanks and next steps |
 
-- **Where you are** comes from the profile's city, state and country. **Local time** uses that city's time zone. **Today's weather** is looked up at session start from Open-Meteo; only the city name is sent, and you can turn it off in Settings → Overlay & Privacy.
+- **Where you are** comes from the profile's city, state and country. **Local time** uses the profile's time zone (picked, or worked out from the place; never this Mac's when the profile has a place iView can't place, in which case no time is stated). **Today's weather** is looked up at session start from Open-Meteo; only the city name is sent, and you can turn it off in Settings → Overlay & Privacy.
 - When the interviewer asks something that matches a ready answer ("so where are you calling from?"), it appears **instantly** as the first line, before any model answers.
 - Every answer also knows where you are and the time there, so small talk is accurate even without a ready answer.
 
