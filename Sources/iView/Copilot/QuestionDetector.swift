@@ -118,6 +118,8 @@ struct QuestionDetector {
     static let transcriptChars = 3_500
     /// The heuristic score above which a turn is answered as said when the model fails.
     static let fallbackScore = 0.6
+    /// The heuristic score of text that holds a question starter or phrase (length alone scores less).
+    static let questionScore = 0.3
 
     /// Builds the input the same way live and in replay. The transcript holds finished lines only (no
     /// "still speaking" text), so a past moment can be rebuilt exactly from its trace. The last question
@@ -132,7 +134,7 @@ struct QuestionDetector {
         if isOneWordQuestion(text) { return nil } // short, but a question: classify it
         if isTrivial(text) { return .trivial }
         // Short non-questions don't earn a model call.
-        if heuristicScore(text) < 0.3 && text.split(separator: " ").count < 8 { return .lowScore }
+        if heuristicScore(text) < questionScore && text.split(separator: " ").count < 8 { return .lowScore }
         return nil
     }
 

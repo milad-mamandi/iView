@@ -243,7 +243,7 @@ enum TranscriptImport {
 
         var line: String {
             "\(Int(minutes.rounded())) min · \(interviewerTurns) interviewer turns (\(skippedFree) skipped free, \(unfinished) end mid-sentence, "
-                + "≤\(earlyChecks) early checks) · labeled \(answer) answer, \(dontAnswer) don't answer, \(unclear) unclear (left out)"
+                + "~\(earlyChecks) early checks) · labeled \(answer) answer, \(dontAnswer) don't answer, \(unclear) unclear (left out)"
         }
     }
 
@@ -258,22 +258,22 @@ enum TranscriptImport {
     /// The suite an imported file's cases belong to.
     static func suite(_ name: String) -> String { EvalCase.importedSuitePrefix + name }
 
-    /// Early checks live would make on a turn, at most (as if none found a question): the first once the turn
-    /// has run `Copilot.earlyAfterSeconds` with `Copilot.earlyAfterWords` said and the speech so far passes the
-    /// pre-check, then one each `Copilot.defaultEarlyRecheckSeconds` while that still holds, until the turn ends.
+    /// About the early checks live would make on a turn if none found a question, by `EarlyCheck`: each as
+    /// soon as the words said by then are due one, at least `EarlyCheck.recheckSeconds` apart. (Live checks
+    /// only when a piece of speech becomes final, so its count can differ a little.)
     static func earlyChecks(_ turn: Turn) -> Int {
-        var checks = 0
-        var t = turn.start + Copilot.earlyAfterSeconds
+        var record = EarlyCheck.Record()
+        var t = turn.start + EarlyCheck.afterSeconds
         while t < turn.end {
-            let said = turn.words.filter { $0.end <= t }
-            if said.count >= Copilot.earlyAfterWords, QuestionDetector.prefilter(Turn(speaker: .interviewer, words: said).text) == nil {
-                checks += 1
-                t += Copilot.defaultEarlyRecheckSeconds
+            let said = Turn(speaker: .interviewer, words: turn.words.filter { $0.end <= t }).text
+            if EarlyCheck.isDue(said, duration: t - turn.start, after: record) {
+                record.checked(said)
+                t += EarlyCheck.recheckSeconds
             } else if let next = turn.words.first(where: { $0.end > t }) {
                 t = next.end // wait for more speech
             } else { break }
         }
-        return checks
+        return record.checks
     }
 
     /// One detection case per labeled interviewer turn. Case IDs come from the file name and the turn's

@@ -117,3 +117,48 @@ struct OneWordQuestionTests {
         for q in ["What?", "Sorry?", "Why", "Okay?"] { #expect(QuestionDetector.prefilter(q) != nil) }
     }
 }
+
+struct EarlyCheckTests {
+    let intro = "So we run a payments platform that handles a lot of traffic at peak times"
+
+    @Test func theFirstCheckWaitsForTimeAndWords() {
+        #expect(!EarlyCheck.isDue(intro, duration: 4, after: .init()))
+        #expect(!EarlyCheck.isDue("So we run payments here", duration: 8, after: .init()))
+        #expect(EarlyCheck.isDue(intro, duration: 6, after: .init()))
+    }
+
+    @Test func laterChecksNeedWhatWasSaidSinceToSoundLikeAQuestion() {
+        var record = EarlyCheck.Record()
+        record.checked(intro)
+        #expect(!EarlyCheck.isDue(intro, duration: 9, after: record)) // nothing new
+        #expect(!EarlyCheck.isDue(intro + " and the team is twelve engineers across two offices", duration: 9, after: record))
+        #expect(EarlyCheck.isDue(intro + " so how would you scale the read path", duration: 9, after: record))
+        #expect(EarlyCheck.isDue(intro + " and it gets slow at peak, any thoughts?", duration: 9, after: record))
+        // Text that doesn't continue the last check's is read from where they part.
+        #expect(EarlyCheck.isDue("Tell me about the read path and how you would scale it", duration: 9, after: record))
+    }
+
+    @Test func aSentenceTheLastCheckCutOffIsReadWhole() {
+        var record = EarlyCheck.Record()
+        let cut = "We had a rough quarter with the ledger. So can you walk me"
+        record.checked(cut)
+        #expect(EarlyCheck.newSpeech(cut + " through how you'd design it.", since: cut) == "So can you walk me through how you'd design it.")
+        #expect(EarlyCheck.isDue(cut + " through how you'd design it.", duration: 9, after: record))
+        let finished = "We had a rough quarter with the ledger and the payouts. It was slow."
+        record.checked(finished)
+        #expect(EarlyCheck.newSpeech(finished + " Mostly batch jobs.", since: finished) == "Mostly batch jobs.")
+        #expect(!EarlyCheck.isDue(finished + " Mostly batch jobs.", duration: 9, after: record))
+        #expect(EarlyCheck.newSpeech(finished, since: finished).isEmpty)
+    }
+
+    @Test func aTurnIsCheckedAtMostMaxPerTurnTimes() {
+        var record = EarlyCheck.Record()
+        var text = intro
+        for _ in 0..<EarlyCheck.maxPerTurn {
+            text += " what would you do?"
+            #expect(EarlyCheck.isDue(text, duration: 9, after: record))
+            record.checked(text)
+        }
+        #expect(!EarlyCheck.isDue(text + " and why?", duration: 9, after: record))
+    }
+}

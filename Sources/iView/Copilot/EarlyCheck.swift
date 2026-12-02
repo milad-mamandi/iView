@@ -1,0 +1,55 @@
+import Foundation
+
+/// When an interviewer turn still in progress is checked for a question, so a long question is answered
+/// before the interviewer stops. Each check is a fast-model call. In 72 recorded interviews, checking every
+/// few seconds while the speech passed the pre-check would have made five times as many calls as deciding
+/// the turns themselves, most of them over long stretches with no question in them (introductions, the
+/// company, the role). So after a turn's first check it's checked again only when what was said since then
+/// sounds like a question: 75% fewer checks, with the first check after a question as likely and sooner
+/// after it (a few turns asked with "walk me through…" and a period lose theirs, and are answered when they
+/// end). `maxPerTurn` bounds a long turn full of questions. Live (`Copilot.interviewerSpoke`) and
+/// imported transcripts (`TranscriptImport.earlyChecks`) use the same rule.
+enum EarlyCheck {
+    /// A turn earns its first check once it has run this long and has this many words…
+    static let afterSeconds: TimeInterval = 5
+    static let afterWords = 10
+    /// …and is checked again at most this often while the interviewer keeps talking…
+    static let recheckSeconds: TimeInterval = 3
+    /// …and no more than this many times in all.
+    static let maxPerTurn = 8
+
+    /// A turn's checks so far.
+    struct Record: Equatable {
+        var checks = 0
+        /// The speech the last check read.
+        var checkedText = ""
+
+        mutating func checked(_ text: String) {
+            checks += 1
+            checkedText = text
+        }
+    }
+
+    /// Whether a turn's speech so far, `duration` after its first words, is due a check (the time between
+    /// checks aside).
+    static func isDue(_ text: String, duration: TimeInterval, after record: Record) -> Bool {
+        guard record.checks < maxPerTurn, duration >= afterSeconds, text.split(separator: " ").count >= afterWords,
+              QuestionDetector.prefilter(text) == nil else { return false }
+        return record.checks == 0 || soundsLikeAQuestion(newSpeech(text, since: record.checkedText))
+    }
+
+    /// What was said since `checked`, from the start of the sentence the last check read unfinished: a check
+    /// can fall mid-sentence ("…so can you walk me" | "through the ledger design."), and the rest of that
+    /// sentence alone may not sound like a question.
+    static func newSpeech(_ text: String, since checked: String) -> String {
+        let common = text.commonPrefix(with: checked)
+        guard common.count < text.count else { return "" }
+        let sentenceStart = common.lastIndex(where: { ".?!".contains($0) }).map { common.index(after: $0) } ?? common.startIndex
+        return String(text[sentenceStart...]).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// A "?", or a question starter or phrase (`QuestionDetector.questionScore`; length alone doesn't count).
+    static func soundsLikeAQuestion(_ speech: String) -> Bool {
+        speech.contains("?") || QuestionDetector.heuristicScore(speech) >= QuestionDetector.questionScore
+    }
+}

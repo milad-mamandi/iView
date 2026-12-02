@@ -91,7 +91,8 @@ final class Copilot {
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
     /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
     @ObservationIgnored private var early: EarlyAnswer?
-    @ObservationIgnored private var lastEarlyCheck: (turn: UUID, at: Date)?
+    /// The early checks of the turn checked last.
+    @ObservationIgnored private var turnChecks: TurnChecks?
     /// Speech arrived while an early check couldn't run (another detection in flight): check once it's done.
     @ObservationIgnored private var earlyCheckWanted = false
     /// A check waiting out the re-check interval, so speech that arrived meanwhile isn't dropped.
@@ -99,12 +100,15 @@ final class Copilot {
     /// Answers rewritten from an early draft: when they finish, the ledger is rebuilt without the draft's facts.
     @ObservationIgnored private var rewrittenFromDraft: Set<UUID> = []
 
-    /// A turn earns an early check once it has run this long and has this many words…
-    nonisolated static let earlyAfterSeconds: TimeInterval = 5
-    nonisolated static let earlyAfterWords = 10
-    /// …and is checked again at most this often while the interviewer keeps talking.
-    @ObservationIgnored var earlyRecheckSeconds = Copilot.defaultEarlyRecheckSeconds
-    nonisolated static let defaultEarlyRecheckSeconds: TimeInterval = 3
+    /// The least time between early checks of a turn: `EarlyCheck.recheckSeconds` (tests shorten it).
+    @ObservationIgnored var earlyRecheckSeconds = EarlyCheck.recheckSeconds
+
+    /// One turn's early checks so far, and when the last ran.
+    private struct TurnChecks {
+        let turn: UUID
+        var lastAt: Date?
+        var record = EarlyCheck.Record()
+    }
 
     init(host: any CopilotHost) { self.host = host }
 
@@ -120,7 +124,7 @@ final class Copilot {
         answers = []
         plans = [:]
         early = nil
-        lastEarlyCheck = nil
+        turnChecks = nil
         earlyCheckWanted = false
         rewrittenFromDraft = []
         currentIndex = nil
@@ -168,22 +172,26 @@ final class Copilot {
 
     /// The interviewer said more of a turn they haven't finished. Speed matters most, so a long question
     /// gets an early answer: once the turn has run a few seconds (from the first words heard), the speech
-    /// so far is checked, then again as more arrives, at most every few seconds. Speech that arrives while
-    /// a check can't run is checked as soon as it can, never dropped. The first question found starts the
-    /// answer; when the turn ends, `settle` keeps it or rewrites it for the whole question.
+    /// so far is checked, then again when what was said since sounds like a question, at most every few
+    /// seconds and a few times a turn (`EarlyCheck`). Speech that arrives while a check can't run is checked
+    /// as soon as it can, never dropped. The first question found starts the answer; when the turn ends,
+    /// `settle` keeps it or rewrites it for the whole question.
     func interviewerSpoke(at now: Date = Date()) {
         let s = host.copilotSettings
-        guard s.autoAnswer, s.earlyAnswers, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id,
-              u.duration(until: now) >= Self.earlyAfterSeconds, u.wordCount >= Self.earlyAfterWords,
-              QuestionDetector.prefilter(u.text) == nil else { return }
+        guard s.autoAnswer, s.earlyAnswers, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id
+        else { return }
+        var checks = turnChecks?.turn == u.id ? turnChecks! : TurnChecks(turn: u.id)
+        guard EarlyCheck.isDue(u.text, duration: u.duration(until: now), after: checks.record) else { return }
         guard !detecting else { earlyCheckWanted = true; return }
-        if let last = lastEarlyCheck, last.turn == u.id {
-            let wait = earlyRecheckSeconds - now.timeIntervalSince(last.at)
+        if let last = checks.lastAt {
+            let wait = earlyRecheckSeconds - now.timeIntervalSince(last)
             if wait > 0 { return scheduleEarlyCheck(after: wait) }
         }
         earlyRecheck?.cancel()
         earlyRecheck = nil
-        lastEarlyCheck = (u.id, now)
+        checks.record.checked(u.text)
+        checks.lastAt = now
+        turnChecks = checks
         detect(.earlyCheck, turn: u)
     }
 
