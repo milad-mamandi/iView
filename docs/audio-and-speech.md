@@ -32,7 +32,7 @@ There is no public API for the **System Audio Recording** permission, and withou
 | Mic silent with echo cancellation on | Voice processing yielding nothing (some Bluetooth headsets, another app holding the mic) | Mic restarted without voice processing, with a notice |
 | Mic still silent | Wrong input device, muted, or no permission | Error notice saying which |
 | Tap delivers no buffers | Capture is stuck | Tap restarted once, then an error notice |
-| Tap delivers only zeros **while another app plays audio** (`kAudioProcessPropertyIsRunningOutput`) | Permission missing | Error notice with where to allow it |
+| Tap delivers only zeros **while another app plays audio** (`kAudioProcessPropertyIsRunningOutput`), for 3 checks in a row, and the permission isn't known to be granted | Permission probably missing (call apps also play silence before anyone talks, so a granted permission never triggers this) | Warning notice with where to allow it |
 | No interviewer audio ever, for `silentChannelSeconds` | Call audio not on this Mac, or muted | Warning notice (once) |
 
 Capture also restarts when the **default output or input device changes** (`DefaultDeviceListener`; AirPods connecting as a call starts), and when `AVAudioEngine` reports a configuration change. Restarts are debounced and capped at five a minute per channel. Each is traced as `stt.engine state=captureRestarted`; each problem as `state=audioProblem`. Problems found while starting are shown together with the "Listening" notice instead of being replaced by it, and error notices stay until dismissed.

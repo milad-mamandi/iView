@@ -55,6 +55,8 @@ final class LiveTranscriber {
     /// Recent capture restarts per channel, to stop a device that keeps changing from looping.
     @ObservationIgnored private var restarts: [Speaker: [Date]] = [:]
     @ObservationIgnored private var micStartedAt = Date.distantPast
+    /// Health checks in a row that saw the tap silent while another app played audio.
+    @ObservationIgnored private var silentWhilePlaying = 0
     /// Problems found while starting, shown with the "Listening" notice (see `takeStartWarnings`).
     @ObservationIgnored private var startWarnings: [(kind: NoticeKind, text: String)] = []
     /// Problems already reported this session (each is said once).
@@ -107,6 +109,7 @@ final class LiveTranscriber {
     private func startCapture() async throws {
         reported = []
         startWarnings = []
+        silentWhilePlaying = 0
         levelLock.withLock { buffersSeen = [:]; soundSeen = [] }
         try startMic(voiceProcessing: settings.echoCancellation)
         await startSystemAudio()
@@ -247,9 +250,16 @@ final class LiveTranscriber {
                 } else {
                     report("tapDead", .error, "System audio capture isn't delivering any audio, so the interviewer can't be heard. Stop and start the session; if it persists, restart the Mac's audio (or the Mac).")
                 }
-            } else if SystemAudioTap.otherProcessIsPlaying() {
-                // Audio is playing but the tap hears exact zeros: the permission is missing.
-                report("systemAudioSilent", .error, "Your call is playing but iView hears only silence: it doesn't have permission to record system audio. \(SystemAudioPermission.howToAllow)")
+            } else if SystemAudioPermission.status != .authorized, SystemAudioTap.otherProcessIsPlaying() {
+                // Exact zeros while another app outputs audio, without a known grant. Call apps keep
+                // their output running through silence (a lobby, nobody talking yet), so only a
+                // silence that lasts several checks counts, and it's said as a likelihood.
+                silentWhilePlaying += 1
+                if silentWhilePlaying >= 3 {
+                    report("systemAudioSilent", .warning, "Another app is playing audio but iView hears only silence. If the interviewer is talking, iView probably lacks permission to record system audio. \(SystemAudioPermission.howToAllow)")
+                }
+            } else {
+                silentWhilePlaying = 0
             }
         }
         return sound.contains(.me) && sound.contains(.interviewer)
