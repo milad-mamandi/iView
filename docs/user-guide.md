@@ -171,7 +171,8 @@ What's counted:
 
 - **Model calls**, including ones cut short (the provider still bills the prompt) and cached prompt tokens at the cache rate. Calls to Ollama are free.
 - **Deepgram** per minute of audio per side: the mic and the call audio are two streams. On-device transcription is free.
-- Not counted: profile prep and other work outside sessions, and anything a provider bills beyond tokens (taxes, fees, minimums).
+- **Work outside sessions:** profile prep, ready answers, autofill, asking about past sessions, replays and evals. These count toward **Total so far** (hover it to see sessions and outside work apart), not toward any one session. They're logged from this version on; earlier ones weren't recorded.
+- Not counted: anything a provider bills beyond tokens (taxes, fees, minimums).
 
 The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and DeepSeek models iView suggests. For any other model, or if your price differs, enter it in Settings → Models → Prices. Calls to a model with no price are left out of the figure: the breakdown counts them, and the overlay shows the estimate in orange with a "+" (it's at least that much). The estimate is a guide; your provider's bill is the final word. `iView --costs` prints the same figures in Terminal ([tuning.md](tuning.md#cli-reference)).
 

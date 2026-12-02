@@ -54,7 +54,7 @@ swift build                    # debug build
 | `History/` | `SessionRecord`/`SessionStore`, `InterviewSession` (running), `RecordedSession` (past: record + trace, one merge rule), flags and ratings, reports, recovery, `DebriefModel`, `CopilotQA` |
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |
 | `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `Insights`, `CLI` |
-| `Cost/` | `PriceBook` (built-in prices + overrides), `SessionCost` (cost of a trace's model calls and Deepgram time), `SessionCosts` (cached per session for History) |
+| `Cost/` | `PriceBook` (built-in prices + overrides), `SessionCost` (cost of a trace's model calls and Deepgram time), `SessionCosts` (cached per session for History), `UsageLog` (`usage.jsonl`: calls made outside any session) |
 | `MCP/` | `MCPServer` (JSON-RPC stdio), `MCPTools` (tools, resources, prompts), `ConnectorInstaller` |
 | `Overlay/`, `Windows/` | SwiftUI views: overlay panel (`OverlayStyle` holds its tokens and button styles), settings (sidebar of `SettingsPane`s), profiles, history, debrief, insights; shared pieces in `Windows/Components` |
 | `Extras/` | Mock interviewer |

@@ -112,7 +112,7 @@ iView --eval [--kind detection|answer] [--from-flags] [--model role=provider:mod
 iView --costs
 ```
 
-`--costs` prints every saved session's estimated cost and the total, from the traces and your prices (Settings → Models → Prices). It makes no model calls. The calculation is `SessionCost` (`Sources/iView/Cost/`); see [user-guide.md](user-guide.md#what-a-session-costs) for what it counts.
+`--costs` prints every saved session's estimated cost, the cost of calls made outside sessions (from `usage.jsonl`), and the total, using your prices (Settings → Models → Prices). It makes no model calls. The calculation is `SessionCost` (`Sources/iView/Cost/`); see [user-guide.md](user-guide.md#what-a-session-costs) for what it counts.
 
 | Option | Meaning |
 |---|---|

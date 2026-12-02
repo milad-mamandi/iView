@@ -1,5 +1,9 @@
 import AppKit
 
+// Model calls made outside a session are logged for cost totals (Cost/UsageLog.swift).
+// Turned on for every mode of the binary: the app, the CLI and the MCP server. Tests leave it off.
+UsageLog.shared = UsageLog()
+
 // `iView --mcp` runs as a Model Context Protocol server over stdio for Claude and other clients.
 if CommandLine.arguments.contains("--mcp") {
     MainActor.assumeIsolated { MCPServer.runStdio() }

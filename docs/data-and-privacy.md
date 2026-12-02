@@ -16,7 +16,7 @@ Nothing is sent anywhere else. iView has no telemetry.
 
 ## The data folder
 
-The default is `~/Library/Application Support/iView`. Set `IVIEW_DATA_DIR=<folder>` to use another one; tests and scratch runs do this. Settings → Overlay & Privacy → **Open data folder** shows it in Finder.
+The default is `~/Library/Application Support/iView`. Set `IVIEW_DATA_DIR=<folder>` to use another one; tests and scratch runs do this. Settings → Privacy & Data → **Show in Finder** opens it.
 
 ```
 iView/
@@ -27,6 +27,7 @@ iView/
 │   ├── trace.jsonl                   one event per line (see tracing.md)
 │   ├── blobs/<hash>.txt              full prompts, responses and the profile snapshot, stored once each
 │   ├── me.m4a, interviewer.m4a       only with Record interview audio on
+├── usage.jsonl                       model calls made outside sessions (prep, autofill, replays…): purpose, model and token counts only, for cost totals
 ├── logs/iview-YYYY-MM-DD.log         warnings and errors, kept 14 days
 └── evals/
     ├── cases/<uuid>.json             regression test cases built from your labels

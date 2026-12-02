@@ -149,3 +149,65 @@ extension DataFolderTests {
         #expect(a.byPurpose[.full] == 2 && a.byModel["m"] == 2)
     }
 }
+
+@Suite struct UsageLogTests {
+    private func tempURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("iview-usage-\(UUID().uuidString).jsonl")
+    }
+
+    @Test func entriesRoundTripAndArePricedLikeASession() {
+        let url = tempURL()
+        let log = UsageLog(url: url)
+        log.record(.init(purpose: "prep", provider: "anthropic", model: "claude-sonnet-5-5", inputTokens: 1_000_000,
+                         outputTokens: 100_000, cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "done"))
+        log.record(.init(purpose: "ask", provider: "openai", model: "unknown-model", inputTokens: 10, outputTokens: 10,
+                         cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "done"))
+        log.flush()
+        #expect(UsageLog.read(url).map(\.purpose) == ["prep", "ask"])
+        let cost = UsageLog.cost(url, prices: PriceBook())
+        #expect(abs(cost.models - 3) < 1e-9) // $2 in + $1 out
+        #expect(cost.calls == 2 && cost.unpricedCalls == 1)
+        #expect(cost.byPurpose[.prep] != nil)
+    }
+
+    @Test func damagedAndOlderLinesAreTolerated() throws {
+        let url = tempURL()
+        let lines = """
+        {"model":"claude-haiku-5-5","inputTokens":100}
+        not json
+        {"t":"2026-12-02T10:00:00Z","purpose":"prep","provider":"anthropic","model":"claude-sonnet-5-5","outcome":"done","future":1}
+        """
+        try lines.write(to: url, atomically: true, encoding: .utf8)
+        let entries = UsageLog.read(url)
+        #expect(entries.count == 2)
+        #expect(entries[0].purpose == "other" && entries[0].outcome == "done")
+    }
+}
+
+extension DataFolderTests {
+/// Sets the shared usage log and the current trace, so it runs with the other global-state suites.
+@MainActor @Suite struct UsageLogRecordingTests {
+    @Test func callsOutsideASessionAreLoggedOnlyThere() async throws {
+        useFreshDataDir()
+        let log = UsageLog(url: Store.root.appendingPathComponent("usage.jsonl"))
+        UsageLog.shared = log
+        defer { UsageLog.shared = nil }
+        let llm = FakeLLM(delay: .zero, responder: { _, _ in "notes" })
+
+        _ = try await llm.complete(.main, LLMRequest(system: "s", messages: [.user("q")]), purpose: .prep)
+        log.flush()
+        let outside = UsageLog.read(log.url).filter { $0.purpose == "prep" }
+        #expect(outside.count == 1)
+        #expect(outside.first?.outputTokens != nil)
+
+        // Inside a session (or work scoped to one), the call goes to that trace instead.
+        let tracer = tempTracer()
+        try await Trace.$scoped.withValue(tracer) {
+            _ = try await llm.complete(.main, LLMRequest(system: "s", messages: [.user("q")]), purpose: .report)
+        }
+        log.flush()
+        #expect(UsageLog.read(log.url).filter { $0.purpose == "report" }.isEmpty)
+        #expect(tracer.costEvents.contains { $0["purpose"]?.string == "report" })
+    }
+}
+}
