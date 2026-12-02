@@ -53,6 +53,8 @@ Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "
 | `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score`, `force` | `Copilot.onInterviewerTurn` |
 | `detect.call` | `force`, `utterance`, `early` (a check while the turn is still going) | `Copilot.detect` |
 | `detect.result` | `action` (`answered`, `noQuestion`, `similarToLast`, `emptyTranscript`, `superseded`), `force`, `utterance`, `ms`, `needsAnswer`, `question`, `mode`, `isFollowUp`, `answer`, `early`; at the end of a turn answered early, `earlyAnswer` and `earlyOutcome` (`kept`, `updated`, `replaced`) | `Copilot.detect` |
+
+What prompted a decision (`force`, `early`) is written and read by `DetectionTrigger` (`turnEnd`, `earlyCheck`, `answerNow`), and `earlyAnswer` / `earlyOutcome` by `EarlyOutcome`, so no reader matches these fields by hand.
 | `detect.error` | `error`, `force`, `utterance`, `ms`, `answer` and `question` (the fallback answer, if any) | `Copilot.detect` |
 
 The three `detect.*` decision events are written and read by one type, `Detection` (`Detection.trace` and `Detection(event:)`). Readers (`Replayer`, `SignalDetector`, `Insights`, `CopilotQA`, the debrief) decode through it, never by matching `action` strings, and `Detection.describe` gives the one human-readable sentence for a recorded decision. A fallback is recognised by its `question` (or, in older traces, its `answer`). `superseded` is not a decision and decodes to nil. A `detect.error` with an `answer` decodes as a fallback answer, including in traces written before the `question` field existed.
@@ -66,7 +68,7 @@ The three `detect.*` decision events are written and read by one type, `Detectio
 | `answer.cancelled` | `supersededBy`, `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming` |
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
-| `answer.update` | `question` (as finished), `previous` (blob: the early draft) | `Copilot.updateAnswer`, when a question answered early grew; `TraceTimeline.update(of:)` reads it so replay sends the same draft and rewrite |
+| `answer.update` | `question` (as finished), `previous` (blob: the early draft), `partial` (the draft was still streaming) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft and rewrite |
 | `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, or a hotkey action name), `source` | Copilot entry points, `AppState.handle` |
 | `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
 | `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |

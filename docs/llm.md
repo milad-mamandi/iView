@@ -60,7 +60,7 @@ The protocol extension provides `stream(_:_:purpose:answerID:)`, `complete` and 
 
 `LLMPurpose` labels why a call was made, so latency and cost can be broken down:
 
-- `instant`, `full`, `refine`, `verify`, `detect`;
+- `instant`, `full`, `refine`, `update` (an early answer rewritten for the finished question), `verify`, `detect`;
 - `report`, `qa`, `prep`, `mock`, `ask`, `judge`;
 - `other`.
 
