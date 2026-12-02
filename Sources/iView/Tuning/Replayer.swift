@@ -35,7 +35,7 @@ struct Replayer {
 
     /// What live decided for an automatic turn (Answer now presses are left out).
     static func originalDecision(_ s: RecordedSession, utterance: UUID) -> Detection {
-        s.detection(forUtterance: utterance, automaticOnly: true).flatMap(Detection.init(event:)) ?? .unknown
+        s.detection(forUtterance: utterance, turnEndOnly: true).flatMap(Detection.init(event:)) ?? .unknown
     }
 
     /// One case per interviewer turn, with the conversation as it was when the turn ended. Turns that
@@ -64,8 +64,10 @@ struct Replayer {
         return interviewerTurns.compactMap { u, at in
             let original = originalDecision(s, utterance: u.id)
             if original == .skipped(.autoAnswerOff) { return nil }
+            // Like live: a turn answered early is decided as if that answer weren't there yet.
+            let early = tl.earlyAnswer(forUtterance: u.id)
             let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: at),
-                                               answers: answers.filter { $0.createdAt < at })
+                                               answers: answers.filter { $0.createdAt < at && $0.id != early })
             return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
                                  expected: expected[u.id]?.0, labelReason: expected[u.id]?.1)
         }
@@ -110,6 +112,10 @@ struct Replayer {
         var previousTier: AnswerTier?
         /// Tier, model role and requests, planned exactly as the live copilot plans them.
         var plan: AnswerPlan
+        /// Set when live started this answer early and rewrote it once the question was finished.
+        var update: TraceTimeline.AnswerUpdate?
+        /// The request that produced the answer as it stands.
+        var request: LLMRequest { update.map { plan.update(previous: $0.draft, question: $0.question) } ?? plan.full }
         var tier: AnswerTier { plan.tier }
         var system: String { plan.system }
         var user: String { plan.user }
@@ -155,20 +161,26 @@ struct Replayer {
             let flags = s.flags.filter { $0.answerID == a.id }
             let rating = s.rating(for: a.id)
             if flaggedOnly && flags.isEmpty && rating?.good != false { return nil }
-            let profile = s.profile(at: a.createdAt)
-            let upTo = s.utterances(asOf: a.createdAt)
+            let moment = a.createdAt
+            // An early answer rewritten when the question was finished replays both steps live took: the
+            // prompt for the question as first heard, then the rewrite of the same draft.
+            let update = s.timeline.update(of: a.id)
+            let profile = s.profile(at: moment)
+            let upTo = s.utterances(asOf: moment)
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
             let detection = s.detection(for: a.id)
             let isFollowUp = detection?["isFollowUp"]?.bool ?? false
             let previousTier = answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
             let builder = AnswerPrompt(profile: profile, settings: settings,
-                                       ledger: LedgerBuilder.ledger(before: a.createdAt, answers: answers, profile: profile),
+                                       ledger: LedgerBuilder.ledger(before: moment, answers: answers, profile: profile),
                                        conversation: Transcript.format(upTo, maxChars: AnswerPrompt.conversationChars),
                                        lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever(for: profile),
-                                       rightNow: s.localFacts(at: a.createdAt)?.promptBlock(a.createdAt) ?? "")
+                                       rightNow: s.localFacts(at: moment)?.promptBlock(moment) ?? "")
             return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,
-                              plan: builder.plan(question: a.question, mode: a.mode, isFollowUp: isFollowUp, previousTier: previousTier),
+                              plan: builder.plan(question: update?.askedFirst ?? a.question, mode: a.mode, isFollowUp: isFollowUp,
+                                                 previousTier: previousTier),
+                              update: update,
                               profileBrief: profile?.brief(maxResumeChars: 6_000, maxJDChars: 3_000) ?? "", wanted: rating?.wanted,
                               flags: flags, rating: rating, isFollowUp: isFollowUp, prompt: builder)
         }
@@ -179,7 +191,7 @@ struct Replayer {
         var out: [AnswerResult] = []
         for c in cases {
             do {
-                let new = try await llm.complete(c.plan.role, c.plan.full, purpose: .full)
+                let new = try await llm.complete(c.plan.role, c.request, purpose: c.update == nil ? .full : .refine)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
                                                             first: c.answer.full, second: new)

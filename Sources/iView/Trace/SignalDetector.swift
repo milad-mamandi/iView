@@ -109,7 +109,10 @@ enum SignalDetector {
             for e in events where e.type == TraceType.sttTurnEnd && e["speaker"]?.string == "interviewer" && e["manual"]?.bool != true {
                 let text = e["text"]?.string ?? ""
                 guard QuestionDetector.heuristicScore(text) >= th.unansweredScore else { continue }
-                let answered = answerStarts.contains { $0.t >= e.t.addingTimeInterval(-2) && $0.t.timeIntervalSince(e.t) <= th.unansweredWindow }
+                // An answer started early, while the question was still being asked, counts too.
+                let asked = e["start"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+                let from = min(asked, e.t.addingTimeInterval(-2))
+                let answered = answerStarts.contains { $0.t >= from && $0.t.timeIntervalSince(e.t) <= th.unansweredWindow }
                 if !answered {
                     add("unansweredQuestion", .missedQuestion, at: e.t, utterance: e["utterance"]?.uuid,
                         note: "No answer followed: “\(text.prefix(120))”")

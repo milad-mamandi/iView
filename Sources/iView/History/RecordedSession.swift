@@ -98,8 +98,9 @@ struct RecordedSession {
     /// The detection that led to an answer.
     func detection(for answerID: UUID) -> TraceEvent? { timeline.detection(for: answerID) }
 
-    /// The last decision recorded for an interviewer turn; `automaticOnly` leaves out Answer now presses.
-    func detection(forUtterance id: UUID, automaticOnly: Bool = false) -> TraceEvent? {
-        timeline.detection(forUtterance: id, automaticOnly: automaticOnly)
+    /// The last decision recorded for an interviewer turn; `turnEndOnly` leaves out Answer now presses
+    /// and early checks.
+    func detection(forUtterance id: UUID, turnEndOnly: Bool = false) -> TraceEvent? {
+        timeline.detection(forUtterance: id, turnEndOnly: turnEndOnly)
     }
 }
