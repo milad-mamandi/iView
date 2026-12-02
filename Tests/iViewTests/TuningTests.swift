@@ -42,6 +42,18 @@ struct PromptRegistryTests {
         #expect(terms.brief().contains("Salary expectation: no figure set (terms: EUR, net)"))
     }
 
+    @Test func aiToolsMode() {
+        // "How do you use AI tools?" is its own mode, known to the classifier and registered.
+        #expect(InterviewMode.from("aiTools") == .aiTools && InterviewMode.from("ai_tools") == .aiTools)
+        #expect(QuestionDetector.systemPrompt.contains("- aiTools: ") && PromptRegistry.text("mode.aiTools") != nil)
+        let p = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", retriever: Retriever(profile: nil))
+        #expect(p.plan(question: "What does ACID stand for?", mode: .assessment, isFollowUp: false, previousTier: nil).instant == nil)
+        // An AI-tools answer is balanced, gets an instant line while it streams, and is double-checked.
+        #expect(p.plan(question: "How do you use AI tools?", mode: .aiTools, isFollowUp: false, previousTier: nil).instant != nil)
+        #expect(InterviewMode.aiTools.defaultTier == .balanced && InterviewMode.aiTools.isDoubleChecked)
+        #expect(!InterviewMode.assessment.isDoubleChecked && !InterviewMode.assessment.getsInstantLine)
+    }
+
     @Test func noCreativityLevelMayInventPersonalFacts() {
         for c in Creativity.allCases {
             #expect(PromptRegistry.text("creativity.\(c.rawValue)")?.contains(PromptLibrary.factRules) == true, "\(c)")

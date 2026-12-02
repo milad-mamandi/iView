@@ -76,7 +76,7 @@ struct AnswerPrompt {
         let usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra, hasImages: !images.isEmpty)
         // A fast-tier answer arrives about as quickly as the instant line would, so it gets none,
         // and a matching ready answer already is the first line.
-        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode != .assessment && !hasReadyAnswer
+        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
         return AnswerPlan(tier: tier, role: Self.role(for: tier, hasImages: !images.isEmpty), system: sys, user: usr, images: images,
                           instant: wantsInstant ? Self.instantRequest(system: sys, user: usr) : nil,
                           full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images))

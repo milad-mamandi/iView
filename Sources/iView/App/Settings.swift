@@ -440,12 +440,8 @@ struct ModelRouting: Codable, Hashable {
     /// Per-type overrides of `defaults`.
     var tiers: [InterviewMode: AnswerTier] = [:]
 
-    static let defaults: [InterviewMode: AnswerTier] = [
-        .smallTalk: .fast, .screening: .fast, .culture: .fast, .salary: .fast, .reverseQuestions: .fast, .general: .fast,
-        .motivation: .balanced, .behavioral: .balanced, .resumeDeepDive: .balanced, .technical: .balanced,
-        .assessment: .balanced, .sqlData: .balanced, .productCase: .balanced,
-        .coding: .deep, .systemDesign: .deep,
-    ]
+    /// Each type's own tier (`InterviewMode.defaultTier`).
+    static let defaults: [InterviewMode: AnswerTier] = Dictionary(uniqueKeysWithValues: InterviewMode.allCases.map { ($0, $0.defaultTier) })
 
     func tier(for mode: InterviewMode) -> AnswerTier {
         guard auto else { return mode == .smallTalk ? .fast : ([.coding, .systemDesign].contains(mode) ? .deep : .balanced) }

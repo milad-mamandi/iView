@@ -3,7 +3,7 @@ import Foundation
 /// What kind of question is being asked; each mode has its own answer playbook.
 enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
     case smallTalk, screening, motivation, behavioral, resumeDeepDive, technical, coding, systemDesign
-    case sqlData, productCase, assessment, salary, culture, reverseQuestions, general
+    case sqlData, productCase, assessment, salary, culture, aiTools, reverseQuestions, general
 
     var id: String { rawValue }
 
@@ -22,10 +22,29 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .assessment: "Quiz / assessment"
         case .salary: "Compensation"
         case .culture: "Culture fit"
+        case .aiTools: "AI tools"
         case .reverseQuestions: "Your questions"
         case .general: "General"
         }
     }
+
+    /// The answer tier when routing is automatic (`ModelRouting.defaults`): fast for short replies, deep for
+    /// coding and system design, balanced for the rest.
+    var defaultTier: AnswerTier {
+        switch self {
+        case .smallTalk, .screening, .culture, .salary, .reverseQuestions, .general: .fast
+        case .coding, .systemDesign: .deep
+        case .motivation, .behavioral, .resumeDeepDive, .technical, .sqlData, .productCase, .assessment, .aiTools: .balanced
+        }
+    }
+
+    /// Whether a slower answer gets an instant first line, or a matching ready answer, while it streams. Not a
+    /// quiz: its answer is its first line.
+    var getsInstantLine: Bool { self != .assessment }
+
+    /// Whether a finished answer is double-checked against the profile (Double-check answers). Not answers that
+    /// make no claims about me: small talk, code, quiz answers, queries and my questions for them.
+    var isDoubleChecked: Bool { ![.smallTalk, .coding, .assessment, .sqlData, .reverseQuestions].contains(self) }
 
     /// One-line definitions for the classifier.
     var definition: String {
@@ -43,6 +62,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .assessment: "multiple-choice or short-answer quiz questions"
         case .salary: "compensation expectations, current salary, negotiation"
         case .culture: "values, teamwork, how you work, culture add"
+        case .aiTools: "the candidate's own use of AI tools (Copilot, ChatGPT, Claude, Cursor…) in their work, and their stance on working with them; how an AI technology works is technical"
         case .reverseQuestions: "the interviewer asks whether the candidate has questions for them"
         case .general: "anything else needing an answer"
         }
@@ -125,6 +145,14 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             Compensation. Express enthusiasm, then deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
             in its currency, period and gross or net as the profile gives them, framed as total compensation and flexible on structure. \
             With no stated range, name no number: ask what range the role has. Never reveal current salary unless the profile says it's fine. Keep it short.
+            """
+        case .aiTools:
+            return """
+            AI-tools question. Answer as a practitioner, in this order: which tools I use and for which concrete tasks of my role (for an engineer: \
+            boilerplate, tests, refactors, docs, finding my way around unfamiliar code; for other roles, their equivalents); how I check what they \
+            produce before relying on it, and that confidential data stays out of tools the company hasn't approved; where they don't help (judgement \
+            calls, subtle problems, anything I can't verify); and one specific example from my work. Productive, not dependent: the judgement stays mine. \
+            Prefer tools named in my resume, the JD or the STORY LEDGER, and mark any other tool or example as invented.
             """
         case .culture:
             return "Culture / values question. Connect to the company's stated values (from the company notes or JD) with one specific example of how I work."

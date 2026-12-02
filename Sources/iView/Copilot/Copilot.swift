@@ -461,8 +461,7 @@ final class Copilot {
         ])
         recordLedger(from: a)
         retrack()
-        if host.copilotSettings.verifyAnswers, a.kind == .answer,
-           ![.smallTalk, .coding, .assessment, .sqlData, .reverseQuestions].contains(a.mode) {
+        if host.copilotSettings.verifyAnswers, a.kind == .answer, a.mode.isDoubleChecked {
             verify(a)
         }
     }
