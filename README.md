@@ -177,3 +177,5 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p17-profile-at-start` | The profile is picked before a session starts and locked while it runs |
 | `p29-ui-redesign` | Settings as a searchable System Settings–style sidebar (one click per section); a calmer overlay with one context pill, consistent controls and a Spotlight-style input; one-click section bars in Profiles and History; `IVIEW_SNAPSHOT_DIR` window snapshots |
 | `p32-session-cost` | Estimated cost per session: live in the overlay, in the end notice and in Session History with a running total; prices overridable in Settings; reports traced into their session; `iView --costs` |
+| `p33-review-fixes` | Fixes from the two-axis review: test isolation, purpose labels, full CLI totals, unpriced calls marked in the live cost |
+| `p34-usage-log` | Calls outside sessions (prep, autofill, replays) logged to `usage.jsonl` and counted in the total so far |
