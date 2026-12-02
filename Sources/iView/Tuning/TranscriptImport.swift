@@ -152,8 +152,7 @@ enum TranscriptImport {
         var open: [Speaker: Int] = [:]
         for w in words {
             let side: Speaker = w.speaker == candidate ? .me : .interviewer
-            if let i = open[side], w.start - turns[i].end < gap
-                || (side == .interviewer && TurnJoin.continues(turns[i].text, after: w.start - turns[i].end, turnGap: gap)) {
+            if let i = open[side], TurnJoin.continues(turns[i].text, from: side, after: w.start - turns[i].end, turnGap: gap) {
                 turns[i].words.append(w)
             } else {
                 turns.append(Turn(speaker: side, words: [w]))
@@ -166,7 +165,7 @@ enum TranscriptImport {
     /// When live detection decides a turn: at the turn's end, `turnGap` after its last word, and `TurnJoin.extraWait`
     /// later for a turn that ended mid-sentence.
     static func decidedAt(_ turn: Turn) -> TimeInterval {
-        turn.end + turnGap + (TurnJoin.looksUnfinished(turn.text) ? TurnJoin.extraWait : 0)
+        turn.end + turnGap + TurnJoin.wait(after: turn.text, from: turn.speaker)
     }
 
     /// The conversation as the live transcript held it at `t`: turns begun by then, cut to the words whose

@@ -109,8 +109,8 @@ import Foundation
     }
 }
 
-struct BareFollowUpTests {
-    @Test func bareFollowUpsAreQuestions() {
+struct OneWordQuestionTests {
+    @Test func oneWordQuestionsAreClassified() {
         for q in ["Why?", "How?", " when? "] {
             #expect(!QuestionDetector.isTrivial(q) && QuestionDetector.prefilter(q) == nil)
         }

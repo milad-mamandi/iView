@@ -90,6 +90,7 @@ extension AppState {
     /// interviewer stop, then the session finishes (saved, or deleted after a failed start).
     func endSession(_ ending: InterviewSession.Ending) {
         guard let s = session else { return }
+        transcript.endHeldTurns() // a turn held for the rest of a sentence ends with the session, not after it
         copilot.logTeleprompter()
         copilot.cancelAll()
         mock.sessionEnded()

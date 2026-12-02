@@ -41,8 +41,8 @@ final class Transcript {
     /// When each speaker's first words of a new utterance were heard (interim text comes before finals).
     private var heardSince: [Speaker: Date] = [:]
 
-    /// How much longer an interviewer turn that ends mid-sentence waits for more speech before it ends
-    /// (`TurnJoin`); 0 never waits.
+    /// How much longer an interviewer turn that ends mid-sentence waits for more speech before it ends:
+    /// `TurnJoin.extraWait` (tests shorten it).
     @ObservationIgnored var joinWait: TimeInterval = TurnJoin.extraWait
     /// Interviewer turns the engine ended mid-sentence, waiting out `joinWait` for the rest of it.
     @ObservationIgnored private var holds: [Speaker: Task<Void, Never>] = [:]
@@ -56,7 +56,9 @@ final class Transcript {
     func apply(_ event: TranscriptEvent, from speaker: Speaker, at now: Date = Date()) {
         switch event {
         case .interim(let text):
-            if !text.isEmpty { resume(speaker) } // the interviewer went on: the held turn continues
+            // The interviewer went on: the held turn waits again from now, so speech that never becomes final
+            // (an engine that only ends turns after a final) can't keep it open for good.
+            if !text.isEmpty, holds[speaker] != nil { hold(speaker) }
             if open[speaker] == nil, heardSince[speaker] == nil { heardSince[speaker] = now }
             interim[speaker] = text
             onText?(speaker, text, true)
@@ -82,17 +84,20 @@ final class Transcript {
             guard holds[speaker] == nil, let i = open[speaker], utterances.indices.contains(i) else { return }
             let pending = interim[speaker] ?? ""
             let text = pending.isEmpty ? utterances[i].text : utterances[i].text + " " + pending
-            if speaker == .interviewer, joinWait > 0, TurnJoin.looksUnfinished(text) {
-                hold(speaker, utterances[i].id)
+            if TurnJoin.wait(after: text, from: speaker) > 0 {
+                Trace.log(TraceType.sttTurnHeld, ["utterance": .id(utterances[i].id), "speaker": .string(speaker.traceName),
+                                                  "waitMs": .n(Int(joinWait * 1000))])
+                hold(speaker)
             } else {
                 endTurn(speaker)
             }
         }
     }
 
-    /// Keeps a turn that ended mid-sentence open for `joinWait`: speech in that time joins it, otherwise it ends.
-    private func hold(_ speaker: Speaker, _ id: UUID) {
-        Trace.log(TraceType.sttTurnHeld, ["utterance": .id(id), "speaker": .string(speaker.traceName), "waitMs": .n(Int(joinWait * 1000))])
+    /// Keeps a turn that ended mid-sentence open for `joinWait` (again, if it was already held): speech in
+    /// that time joins it, otherwise it ends.
+    private func hold(_ speaker: Speaker) {
+        holds[speaker]?.cancel()
         let wait = joinWait
         holds[speaker] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
@@ -105,6 +110,15 @@ final class Transcript {
     /// The speaker went on during a hold: the turn stays open until the engine ends it again.
     private func resume(_ speaker: Speaker) {
         holds.removeValue(forKey: speaker)?.cancel()
+    }
+
+    /// Ends every held turn now (the session is ending), so it's decided and saved with the session
+    /// instead of firing after it.
+    func endHeldTurns() {
+        for speaker in Array(holds.keys) {
+            resume(speaker)
+            endTurn(speaker)
+        }
     }
 
     private func endTurn(_ speaker: Speaker) {

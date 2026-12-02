@@ -64,6 +64,25 @@ extension DataFolderTests {
         #expect(SessionRecovery.run(sessions: app.sessions) == 0)
     }
 
+    @Test func aTurnHeldForTheRestOfASentenceEndsWithTheSession() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.transcriber.audioEnabled = false
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        let id = try #require(app.currentSessionID)
+        app.transcript.apply(.final("So if you had to add a fourth processor to the"), from: .interviewer)
+        app.transcript.apply(.utteranceEnd, from: .interviewer) // held: it ends mid-sentence
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+        let r = try #require(app.sessions.session(id))
+        #expect(r.utterances.map(\.text) == ["So if you had to add a fourth processor to the"])
+        let tl = TraceTimeline.load(id)
+        #expect(tl.events.contains { $0.type == TraceType.sttTurnHeld })
+        #expect(tl.events.contains { $0.type == TraceType.sttTurnEnd && $0["text"]?.string == r.utterances.first?.text })
+    }
+
     @Test func aFullScreenshotQueueIsSentWithoutAnEleventh() async throws {
         useFreshDataDir()
         let app = AppState()
