@@ -21,7 +21,7 @@
 | `scripts/run.sh` | Quits the running app, bundles, opens it |
 | `scripts/install.sh` | Quits the running app, bundles, replaces `/Applications/iView.app` with the new build, opens it |
 | `scripts/test.sh` | `swift test` with the TestingMacros retry; passes arguments through (e.g. `--filter TraceTests`) |
-| `scripts/replay.sh`, `scripts/eval.sh` | Bundle, then `iView --replay` / `--eval` ([tuning.md](tuning.md)). `SKIP_BUILD=1` skips the build. |
+| `scripts/replay.sh`, `scripts/eval.sh`, `scripts/import-transcripts.sh` | Bundle, then `iView --replay` / `--eval` / `--import-transcript` ([tuning.md](tuning.md)). `SKIP_BUILD=1` skips the build. |
 
 Two diagnostic modes of the binary (`Tuning/Diagnostics.swift`) help with field reports:
 
@@ -70,6 +70,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
 | `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints, model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
 | `MCPTests` | MCP protocol, profile tools, connector installer, data watcher |
+| `TranscriptImportTests` | Transcript formats, candidate choice, live turn splitting and timing, labels, early-check counts, stable case IDs, suites, the import CLI, comparing with earlier eval runs |
 | `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
 | `AppFlowTests` | A whole session through the real `AppState` with `FakeLLM` and no audio |
 | `DetectionTests` | Every `Detection` outcome of `QuestionDetector.decide`, its input rules, trace round-trips (old traces too), and live/replay parity |

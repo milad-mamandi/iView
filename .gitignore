@@ -8,3 +8,6 @@ DerivedData/
 *.p12
 *.cer
 .claude/settings.local.json
+
+# Interview recordings and their transcripts (personal data)
+transcripts/

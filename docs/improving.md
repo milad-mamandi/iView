@@ -68,7 +68,11 @@ scripts/replay.sh all --flagged                   # only the turns you labeled, 
 scripts/replay.sh <id> --flagged --stage answer   # regenerate flagged / 👎 answers, judge old vs new (2 calls each)
 scripts/replay.sh last --stage answer --model main=anthropic:claude-opus-5-5 --flagged   # try another model
 scripts/eval.sh --from-flags                      # turn labels into test cases, run the regression suite
+scripts/import-transcripts.sh transcripts/        # interviews transcribed elsewhere → detection cases (no model calls)
+scripts/eval.sh --suite transcript --kind detection --yes   # run them (one fast-model call per case not skipped free)
 ```
+
+Interviews recorded before iView, or with another tool, still help: a word-timed transcript with speakers imports as labeled detection cases, split into turns exactly as live splits them ([tuning.md](tuning.md#imported-transcripts)). Re-import after changing how turns are split.
 
 What the results mean:
 

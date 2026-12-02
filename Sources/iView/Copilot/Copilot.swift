@@ -100,10 +100,11 @@ final class Copilot {
     @ObservationIgnored private var rewrittenFromDraft: Set<UUID> = []
 
     /// A turn earns an early check once it has run this long and has this many words…
-    static let earlyAfterSeconds: TimeInterval = 5
-    static let earlyAfterWords = 10
+    nonisolated static let earlyAfterSeconds: TimeInterval = 5
+    nonisolated static let earlyAfterWords = 10
     /// …and is checked again at most this often while the interviewer keeps talking.
-    @ObservationIgnored var earlyRecheckSeconds: TimeInterval = 3
+    @ObservationIgnored var earlyRecheckSeconds = Copilot.defaultEarlyRecheckSeconds
+    nonisolated static let defaultEarlyRecheckSeconds: TimeInterval = 3
 
     init(host: any CopilotHost) { self.host = host }
 
