@@ -13,7 +13,7 @@ final class OverlayTips {
     static let shared = OverlayTips()
     /// The coordinate space anchors are measured in: the overlay's root view.
     nonisolated static let space = "overlayTips"
-    static let delay: Duration = .milliseconds(350)
+    static let delay: Duration = .milliseconds(700)
 
     private(set) var text: String?
     private(set) var anchor: CGRect = .zero
