@@ -74,11 +74,11 @@ The same loop watches for dead channels:
 
 ## Changing language mid-call
 
-Picking another language in the overlay toolbar during a session calls `LiveTranscriber.changeLanguage(to:)`. It stops both engines and starts them again in the new language, keeping Deepgram if it was in use. The change is traced as `stt.engine state=languageChanged`. Answers switch language straight away, because the language rule is part of every prompt.
+Picking another language in the overlay's context pill during a session calls `LiveTranscriber.changeLanguage(to:)`. It stops both engines and starts them again in the new language, keeping Deepgram if it was in use. The change is traced as `stt.engine state=languageChanged`. Answers switch language straight away, because the language rule is part of every prompt.
 
 ## Recording (optional)
 
-With Settings → Overlay & Privacy → **Record interview audio** on, `SessionAudioRecorder` saves `traces/<session>/me.m4a` and `interviewer.m4a`: AAC, 16 kHz mono, 32 kbps, about 0.25 MB per minute per side.
+With Settings → Privacy & Data → **Record interview audio** on, `SessionAudioRecorder` saves `traces/<session>/me.m4a` and `interviewer.m4a`: AAC, 16 kHz mono, 32 kbps, about 0.25 MB per minute per side.
 
 - Buffers are resampled on the audio thread and written on a serial queue.
 - Each file's first-buffer time is traced as `audio.start`, so the Debrief can play from any moment.

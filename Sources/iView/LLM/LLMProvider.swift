@@ -61,7 +61,7 @@ enum LLMError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingKey(let p): "No API key set for \(p.label). Add it in Settings → Providers."
+        case .missingKey(let p): "No API key set for \(p.label). Add it in Settings → AI Providers."
         case .http(let code, let body): "HTTP \(code): \(body.prefix(400))"
         case .refused(let cat): "The model declined this request\(cat.map { " (\($0))" } ?? "")."
         case .badResponse(let s): "Unexpected response: \(s.prefix(300))"

@@ -23,9 +23,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeOverlayState()
         state.didLaunch()
 
+        if Snapshot.directory != nil {
+            Snapshot.run(state: state, windows: windows, overlay: overlay)
+            return
+        }
         if !UserDefaults.standard.bool(forKey: "didOnboard") {
             UserDefaults.standard.set(true, forKey: "didOnboard")
-            windows.showSettings()
+            windows.showSettings(.providers) // keys come first
         }
     }
 
@@ -89,16 +93,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class WindowManager {
     let state: AppState
     weak var overlay: OverlayPanel?
-    private var settingsWindow: AppWindow?
-    private var profilesWindow: AppWindow?
-    private var historyWindow: AppWindow?
-    private var mockWindow: AppWindow?
+    private(set) var settingsWindow: AppWindow?
+    private(set) var profilesWindow: AppWindow?
+    private(set) var historyWindow: AppWindow?
+    private(set) var mockWindow: AppWindow?
 
     init(state: AppState) { self.state = state }
 
-    func showSettings() {
+    /// Opens Settings, optionally at a given section.
+    func showSettings(_ pane: SettingsPane? = nil) {
+        if let pane { state.settingsPane = pane }
         if settingsWindow == nil {
-            settingsWindow = AppWindow(title: "iView Settings", size: NSSize(width: 720, height: 560),
+            settingsWindow = AppWindow(title: "iView Settings", size: NSSize(width: 820, height: 600),
                                        rootView: SettingsView().environment(state))
         }
         present(settingsWindow!)

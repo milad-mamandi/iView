@@ -27,7 +27,7 @@ swift build                    # debug build
 - All tests must pass before a merge. There are about 100, and they take under a second once built.
 - For key-free runs, use `IVIEW_FAKE_LLM=1` (scripted model), `IVIEW_NO_AUDIO=1` (typed input only) and `IVIEW_DATA_DIR=<tmp>` (scratch data). Launch the binary directly (`build/iView.app/Contents/MacOS/iView`), because `open` drops environment variables.
 - The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …` and `--eval …` ([docs/tuning.md](docs/tuning.md)).
-- You can't see the UI unless the user grants screen recording. Verify behavior through tests, the CLI, `--mcp` over stdio, and the data folder.
+- You can't see the screen unless the user grants screen recording. To check UI changes, run with `IVIEW_SNAPSHOT_DIR=<tmp>` (plus the variables above) and read the PNGs it writes ([docs/development.md](docs/development.md#looking-at-the-ui-without-screen-recording)). Verify behavior through tests, the CLI, `--mcp` over stdio, and the data folder.
 
 ## Toolchain gotchas (Command Line Tools, no Xcode)
 
@@ -46,7 +46,7 @@ swift build                    # debug build
 
 | Path | What |
 |---|---|
-| `Sources/iView/App/` | `main.swift` (mode switch), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers), `AppSettings`, hotkeys, `Log`, `Local` |
+| `Sources/iView/App/` | `main.swift` (mode switch), `Snapshot` (window PNGs for UI checks), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers), `AppSettings`, hotkeys, `Log`, `Local` |
 | `Audio/`, `STT/` | Mic and system-audio capture, Deepgram and Apple engines, `LiveTranscriber`, `Transcript` |
 | `LLM/` | Providers (raw HTTP + SSE), `LLMClient` (traced `stream` / `complete` / `completeJSON`), `LLMService`, `FakeLLM` |
 | `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `InterviewMode` (15 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), teleprompter |
@@ -55,7 +55,7 @@ swift build                    # debug build
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |
 | `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `Insights`, `CLI` |
 | `MCP/` | `MCPServer` (JSON-RPC stdio), `MCPTools` (tools, resources, prompts), `ConnectorInstaller` |
-| `Overlay/`, `Windows/` | SwiftUI views: overlay panel, settings, profiles, history, debrief, insights |
+| `Overlay/`, `Windows/` | SwiftUI views: overlay panel (`OverlayStyle` holds its tokens and button styles), settings (sidebar of `SettingsPane`s), profiles, history, debrief, insights; shared pieces in `Windows/Components` |
 | `Extras/` | Mock interviewer |
 | `Storage/` | `Store` (JSON files, `IVIEW_DATA_DIR`), `Keychain`, `DataWatcher` |
 | `Tests/iViewTests/` | swift-testing tests |

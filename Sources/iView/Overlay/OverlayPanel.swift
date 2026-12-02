@@ -26,11 +26,12 @@ final class OverlayPanel: NSPanel {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         [.closeButton, .miniaturizeButton, .zoomButton].forEach { standardWindowButton($0)?.isHidden = true }
-        minSize = NSSize(width: 380, height: 220)
+        minSize = NSSize(width: 400, height: 320)
 
         let host = NSHostingView(rootView: rootView)
         host.wantsLayer = true
-        host.layer?.cornerRadius = 14
+        host.layer?.cornerRadius = OV.panelRadius
+        host.layer?.cornerCurve = .continuous
         host.layer?.masksToBounds = true
         contentView = host
 
@@ -54,7 +55,7 @@ final class OverlayPanel: NSPanel {
 final class AppWindow: NSWindow {
     convenience init<Content: View>(title: String, size: NSSize, rootView: Content) {
         self.init(contentRect: NSRect(origin: .zero, size: size),
-                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                   backing: .buffered, defer: false)
         self.title = title
         sharingType = debugVisibleToCapture ? .readOnly : .none

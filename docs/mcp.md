@@ -10,7 +10,7 @@ The server reads and writes the same data folder as the app. The running app not
 
 ## Setup
 
-Move `iView.app` to `/Applications` first. Clients launch the path you register, and `build/` is replaced on every rebuild. The Connectors tab warns you when the app is running from a temporary location.
+Move `iView.app` to `/Applications` first. Clients launch the path you register, and `build/` is replaced on every rebuild. The Connectors section warns you when the app is running from a temporary location.
 
 **Settings → Connectors** has:
 

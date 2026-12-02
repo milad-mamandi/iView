@@ -89,6 +89,8 @@ final class AppState {
     var localFacts: LocalFacts?
     /// The ready-answers panel is open in the overlay.
     var showReady = false
+    /// The section shown in the Settings window.
+    var settingsPane: SettingsPane = .general
     /// Profiles whose ready answers are being generated.
     var readyInProgress: Set<UUID> = []
     /// Profiles being set up from a quick profile (job page fetch, autofill).
