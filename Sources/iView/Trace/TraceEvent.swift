@@ -86,7 +86,7 @@ struct TraceEvent: Codable, Hashable, Sendable {
 /// Event type names, shared by writers, the signal detector, the debrief and replay.
 enum TraceType {
     static let sessionStart = "session.start", sessionStop = "session.stop"
-    static let sttFinal = "stt.final", sttTurnEnd = "stt.turnEnd", sttEngine = "stt.engine", audioSilent = "audio.silent"
+    static let sttFinal = "stt.final", sttTurnEnd = "stt.turnEnd", sttTurnHeld = "stt.turnHeld", sttEngine = "stt.engine", audioSilent = "audio.silent"
     static let audioStart = "audio.start"
     static let detectSkip = "detect.skip", detectCall = "detect.call", detectResult = "detect.result", detectError = "detect.error"
     static let llmCall = "llm.call", llmFirst = "llm.first", llmDone = "llm.done", llmError = "llm.error", llmCancelled = "llm.cancelled"
