@@ -9,7 +9,7 @@ The trigger is `Transcript.onTurnEnd` for an interviewer utterance, which happen
 Everything else is one call, `QuestionDetector.decide(input, answerNow:)`, which returns a `Detection`. Live, replay and evals all use it, so a replay makes exactly the decision live made. Its input (`QuestionDetector.input(turn:conversation:answers:)`) is the turn's text, the conversation up to the turn (the last 3,500 characters of finished lines, **without** "(still speaking)" interim text, so a past moment can be rebuilt exactly), and the question of the most recent answer (recaps and other responses in between don't count).
 
 1. **Free pre-check, no model call** (`QuestionDetector.prefilter`, using `heuristicScore` and `isTrivial`). The turn is skipped when:
-   - the turn is trivial ("okay", "great", "mm-hmm", or a single word, except a one-word follow-up question: "Why?", "How?", "When?", "Where?", "Which?", "Who?"; "What?" and "Sorry?" ask to hear it again and stay trivial); or
+   - the turn is trivial ("okay", "great", "mm-hmm", or a single word, except a one-word question: "Why?", "How?", "When?", "Where?", "Which?", "Who?"; "What?" and "Sorry?" ask to hear it again and stay trivial); or
    - its heuristic score is under 0.3 **and** it has fewer than 8 words.
 
    The score adds:
