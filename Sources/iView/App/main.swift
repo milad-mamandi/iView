@@ -15,6 +15,19 @@ if ["--replay", "--eval", "--costs"].contains(where: CommandLine.arguments.conta
     exit(CLI.run(Array(CommandLine.arguments.dropFirst())))
 }
 
+// `iView --extract <file>…`: what importing a resume gives (Sources/iView/Tuning/Diagnostics.swift).
+if let i = CommandLine.arguments.firstIndex(of: "--extract") {
+    let rest = CommandLine.arguments.dropFirst(i + 1)
+    exit(Diagnostics.extract(rest.filter { $0 != "--full" }, full: rest.contains("--full")))
+}
+
+// `iView --audio-check [--play] [seconds]`: what the microphone and system audio tap deliver.
+if let i = CommandLine.arguments.firstIndex(of: "--audio-check") {
+    let rest = CommandLine.arguments.dropFirst(i + 1)
+    let seconds = rest.compactMap(Double.init).first ?? 4
+    exit(Diagnostics.audioCheck(seconds: seconds, play: rest.contains("--play")))
+}
+
 // A menu-bar-only (LSUIElement) app: no Dock icon, no Cmd-Tab entry.
 MainActor.assumeIsolated {
     let app = NSApplication.shared

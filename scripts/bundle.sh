@@ -31,8 +31,13 @@ if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\"
   codesign --force --options runtime --entitlements "$ROOT/Resources/iView.entitlements" \
     --sign "$IDENTITY" "$APP"
 else
-  echo "Signing ad-hoc (permissions will be re-requested after each rebuild;"
-  echo "run scripts/make-signing-cert.sh once to avoid that)"
+  cat >&2 <<'MSG'
+WARNING: signing ad-hoc. macOS ties Microphone and System Audio Recording permission to
+this exact build: after every rebuild iView must be allowed again, and until it is the
+system audio tap records SILENCE (the interviewer is never heard). Run once:
+    scripts/make-signing-cert.sh
+then rebuild, so permissions survive rebuilds.
+MSG
   codesign --force --entitlements "$ROOT/Resources/iView.entitlements" --sign - "$APP"
 fi
 
