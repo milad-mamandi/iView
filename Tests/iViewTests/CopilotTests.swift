@@ -108,3 +108,12 @@ import Foundation
         #expect(Copilot.sentence(containing: "40%", in: text) == "We cut latency by 40% in a quarter.")
     }
 }
+
+struct OneWordQuestionTests {
+    @Test func oneWordQuestionsAreClassified() {
+        for q in ["Why?", "How?", " when? "] {
+            #expect(!QuestionDetector.isTrivial(q) && QuestionDetector.prefilter(q) == nil)
+        }
+        for q in ["What?", "Sorry?", "Why", "Okay?"] { #expect(QuestionDetector.prefilter(q) != nil) }
+    }
+}

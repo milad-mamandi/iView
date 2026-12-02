@@ -51,6 +51,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `session.stop` | `reason` (`completed`, `startFailed`, `interrupted`), `utterances`, `answers`, `flags`, `error`, `recovered` | Stop, start failure, recovery |
 | `stt.final` | `utterance`, `speaker` (`me` or `interviewer`), `text` (the new chunk) | `Transcript.apply` |
 | `stt.turnEnd` | `utterance`, `speaker`, `text` (full), `start`, `end`, `manual` | `Transcript.apply`, `addManual` |
+| `stt.turnHeld` | `utterance`, `speaker`, `waitMs` | `Transcript.apply`: the engine ended an interviewer turn mid-sentence, so it waits `waitMs` for more speech. More `stt.final` events on the same utterance mean the interviewer went on. |
 | `stt.engine` | `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`, `languageChanged`, `captureRestarted`, `audioProblem`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `language`, `error`, `speaker` and `reason` (restarts), `problem` (`systemAudioDenied`, `systemAudioSilent`, `tapRestarted`, `tapDead`, `micVoiceProcessing`, `micSilent`, `micRestart`, `interviewerQuiet`, `restartLoop.*`) | `LiveTranscriber` |
 | `audio.silent` | `speaker`, `state` (`silent` with `since` and `neverHeard`, `resumed` with `seconds`) | Silence watch (after the silent-channel setting, default 45 s) |
 | `audio.start` | `speaker`, `file`, `start` | `SessionAudioRecorder` |

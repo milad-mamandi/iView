@@ -66,10 +66,11 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `TranscriptTests` | Deepgram message parsing and model choice, utterance assembly, prompt formatting |
 | `ContextTests` | HTML and JSON-LD job-page import, plain text and RTF import, tolerant profile and prep decoding, fact markers |
 | `ResumeImportTests` | DOCX headers, text boxes and tables (an in-memory ZIP, and one made by `textutil`), PDF ligature repair, resume header facts, time zones from places, model fallback when a key is missing |
-| `CopilotTests` | Trivial-turn filter, classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
+| `CopilotTests` | Trivial-turn filter and one-word questions, classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
 | `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
 | `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints, model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
 | `MCPTests` | MCP protocol, profile tools, connector installer, data watcher |
+| `TurnJoinTests` | Unfinished-sentence rule (with the period rule), held interviewer turns (joined, re-armed by interim text, ended, ended with the session, reset) |
 | `TranscriptImportTests` | Transcript formats, candidate choice, live turn splitting and timing, labels, early-check counts, stable case IDs, suites, the import CLI, comparing with earlier eval runs |
 | `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
 | `AppFlowTests` | A whole session through the real `AppState` with `FakeLLM` and no audio |

@@ -145,13 +145,14 @@ enum TranscriptImport {
     // MARK: Turns
 
     /// Splits each side into turns at `gap` of that side's silence; every speaker but the candidate is the
-    /// interviewer (one call-audio channel live). Sorted by start.
+    /// interviewer (one call-audio channel live). An interviewer turn that ends mid-sentence waits longer, as
+    /// live does (`TurnJoin`). Sorted by start.
     static func turns(_ words: [Word], candidate: String, gap: TimeInterval = turnGap) -> [Turn] {
         var turns: [Turn] = []
         var open: [Speaker: Int] = [:]
         for w in words {
             let side: Speaker = w.speaker == candidate ? .me : .interviewer
-            if let i = open[side], w.start - turns[i].end < gap {
+            if let i = open[side], TurnJoin.continues(turns[i].text, from: side, after: w.start - turns[i].end, turnGap: gap) {
                 turns[i].words.append(w)
             } else {
                 turns.append(Turn(speaker: side, words: [w]))
@@ -161,8 +162,11 @@ enum TranscriptImport {
         return turns.sorted { $0.start < $1.start }
     }
 
-    /// When live detection decides a turn: at the turn's end, `turnGap` after its last word.
-    static func decidedAt(_ turn: Turn) -> TimeInterval { turn.end + turnGap }
+    /// When live detection decides a turn: at the turn's end, `turnGap` after its last word, and `TurnJoin.extraWait`
+    /// later for a turn that ended mid-sentence.
+    static func decidedAt(_ turn: Turn) -> TimeInterval {
+        turn.end + turnGap + TurnJoin.wait(after: turn.text, from: turn.speaker)
+    }
 
     /// The conversation as the live transcript held it at `t`: turns begun by then, cut to the words whose
     /// final text had arrived by then (`finalDelay` after they were said).

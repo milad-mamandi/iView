@@ -28,7 +28,7 @@ struct QuestionDetector {
     static func heuristicScore(_ raw: String) -> Double {
         let text = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let words = text.split(whereSeparator: { $0.isWhitespace })
-        guard words.count >= 2 else { return 0 }
+        guard words.count >= 2 || isOneWordQuestion(text) else { return 0 }
         var score = 0.0
         if text.contains("?") { score += 0.6 }
         // Starters at the beginning of any sentence, e.g. "Great. So, tell me about…".
@@ -43,7 +43,19 @@ struct QuestionDetector {
         return min(score, 1)
     }
 
+    /// One-word questions that ask for more about what the candidate just said ("Why?", "How?"): short, but
+    /// to be answered. ("What?" and "Sorry?" ask to hear it again, so they stay trivial.)
+    static let oneWordQuestions: Set<String> = ["why", "how", "when", "where", "which", "who"]
+
+    static func isOneWordQuestion(_ text: String) -> Bool {
+        let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasSuffix("?") else { return false }
+        let words = t.split(whereSeparator: { $0.isWhitespace }).map { $0.trimmingCharacters(in: .punctuationCharacters) }
+        return words.count == 1 && oneWordQuestions.contains(words[0])
+    }
+
     static func isTrivial(_ text: String) -> Bool {
+        if isOneWordQuestion(text) { return false }
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let trivial: Set<String> = ["okay", "ok", "yeah", "yes", "right", "sure", "great", "cool", "nice", "mm-hmm", "uh-huh",
                                     "got it", "perfect", "awesome", "thank you", "thanks", "i see", "interesting", "hmm", "mhm"]
@@ -117,6 +129,7 @@ struct QuestionDetector {
 
     /// The free check before any model call: why the turn is skipped, or nil when it's worth classifying.
     static func prefilter(_ text: String) -> Detection.SkipReason? {
+        if isOneWordQuestion(text) { return nil } // short, but a question: classify it
         if isTrivial(text) { return .trivial }
         // Short non-questions don't earn a model call.
         if heuristicScore(text) < 0.3 && text.split(separator: " ").count < 8 { return .lowScore }
