@@ -21,13 +21,23 @@ struct ProviderFlavorTests {
         let router = OpenAIProvider(apiKey: "k", flavor: .openrouter)
         // Claude Haiku would think through a detection's whole budget: off, as the Anthropic provider sends it.
         #expect(router.body(for: request, model: "anthropic/claude-haiku-5.5")["reasoning"] as? [String: Bool] == ["enabled": false])
-        #expect(router.body(for: request, model: "openai/gpt-5-mini")["reasoning"] as? [String: String] == ["effort": "minimal"])
-        #expect(router.body(for: request, model: "google/gemini-3-flash")["reasoning"] == nil)
+        #expect(router.body(for: request, model: "Anthropic/Claude-Haiku-5.5")["reasoning"] as? [String: Bool] == ["enabled": false])
+        // Other models keep their default until a setting is verified for them.
+        for model in ["google/gemini-3-flash", "openai/o3", "openai/gpt-5-mini", "anthropic/claude-sonnet-5.5"] {
+            #expect(router.body(for: request, model: model)["reasoning"] == nil, "\(model)")
+        }
         // A full answer keeps the model's own reasoning, and other vendors never get the object.
         var full = request
         full.minimalLatency = false
         #expect(router.body(for: full, model: "anthropic/claude-haiku-5.5")["reasoning"] == nil)
         #expect(OpenAIProvider(apiKey: "k", flavor: .mistral).body(for: request, model: "claude-haiku")["reasoning"] == nil)
+    }
+
+    @Test func anEmptyReplySaysSo() {
+        struct Out: Decodable { var ok: Bool }
+        #expect(throws: LLMError.self) { try JSONExtract.decode(Out.self, from: "") }
+        do { _ = try JSONExtract.decode(Out.self, from: "") } catch { #expect(error.localizedDescription.contains("empty reply")) }
+        #expect((try? JSONExtract.decode(Out.self, from: #"Sure: {"ok": true}"#))?.ok == true)
     }
 
     @Test func endpointsAndKeys() {

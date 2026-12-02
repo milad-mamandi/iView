@@ -119,7 +119,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 ## How to…
 
 **Add an LLM provider.**
-- If it speaks the OpenAI chat API, add an `OpenAIProvider.Flavor` (base URL, max-tokens key, whether it accepts `stream_options` and `reasoning_effort`) plus a `ProviderID` and `SecretKey` case, and map it in `LLMService.provider(for:)`.
+- If it speaks the OpenAI chat API, add an `OpenAIProvider.Flavor` (base URL, max-tokens key, whether it accepts `stream_options` and `reasoning_effort`, and whether it takes OpenRouter's `reasoning` object) plus a `ProviderID` and `SecretKey` case, and map it in `LLMService.provider(for:)`.
 - Otherwise:
 1. Implement `LLMProvider` (`stream`, `listModels`) with a static `parse(_:usage:)` for its SSE payloads.
 2. Add a `ProviderID` case and a `SecretKey` if it needs a key.

@@ -186,4 +186,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p41-multi-part-questions` | A question that asks several things keeps every part and is answered part by part, in order; "What else?" is never skipped as a repeat and gets only new points |
 | `p42-screening-facts` | The profile holds screening facts (salary currency, gross or net and period; B2B rate; contract types; notice; start; working hours; time off; other processes), and no creativity level may invent personal, legal or logistics facts |
 | `p43-modern-questions` | An AI-tools mode ("how do you use AI in your work?") with its own playbook, and quiz or rapid-fire questions answered first, alone on one line |
-| `p44-openrouter-reasoning` | Fast requests through OpenRouter turn the model's reasoning off as the direct providers do: Haiku detections drop from ~270 to ~60 output tokens, with no more empty replies |
+| `p44-openrouter-reasoning` | Fast requests through OpenRouter turn the model's reasoning off as the direct providers do: Haiku detections drop from a median of 271 to 58 output tokens, with no more empty replies |
