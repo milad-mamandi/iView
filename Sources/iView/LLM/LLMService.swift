@@ -164,7 +164,8 @@ struct LLMService: LLMClient {
     }
 
     func model(_ role: ModelRole) -> ModelRef {
-        ModelFallback.effective(configured(role), role: role, hasKey: Self.hasKey)
+        guard settings.useOtherProviders else { return configured(role) }
+        return ModelFallback.effective(configured(role), role: role, hasKey: Self.hasKey)
     }
 
     func configured(_ role: ModelRole) -> ModelRef {
@@ -196,13 +197,13 @@ struct LLMService: LLMClient {
 /// model through OpenRouter if that key exists, else another provider's model for the role.
 /// So a model choice that doesn't match the saved keys degrades instead of failing every call.
 enum ModelFallback {
-    /// Where substitutes come from, in order of preference (OpenRouter keeps the same model).
-    static let order: [ProviderID] = [.openrouter, .anthropic, .openai, .gemini, .xai, .mistral, .deepseek]
+    /// Where substitutes come from after OpenRouter (which keeps the same model), in order.
+    static let order: [ProviderID] = [.anthropic, .openai, .gemini, .xai, .mistral, .deepseek]
 
     static func effective(_ ref: ModelRef, role: ModelRole, hasKey: (ProviderID) -> Bool) -> ModelRef {
         guard ref.provider != .ollama, !hasKey(ref.provider) else { return ref }
         if hasKey(.openrouter), let id = openRouterID(ref) { return ModelRef(provider: .openrouter, model: id) }
-        for p in order where p != ref.provider && p != .openrouter && hasKey(p) {
+        for p in order where p != ref.provider && hasKey(p) {
             if let m = p.defaultModel(for: role) { return ModelRef(provider: p, model: m) }
         }
         return ref // nothing usable: the call fails with "No API key set for …"
@@ -229,11 +230,11 @@ enum ModelFallback {
 
     /// The roles a session needs that will run on a substitute, for a notice when it starts.
     static func substitutions(_ settings: AppSettings, hasKey: (ProviderID) -> Bool) -> [(role: ModelRole, from: ModelRef, to: ModelRef)] {
-        let service = LLMService(settings: settings)
-        return ModelRole.allCases.compactMap { role in
-            let from = service.configured(role)
-            let to = effective(from, role: role, hasKey: hasKey)
-            return to == from ? nil : (role, from, to)
+        ModelRole.allCases.compactMap { role in
+            let from = settings.models[role] ?? AppSettings().models[role]!
+            let to = settings.useOtherProviders ? effective(from, role: role, hasKey: hasKey) : from
+            let usable = hasKey(to.provider)
+            return to == from && usable ? nil : (role, from, to) // moved, or can't run at all
         }
     }
 }

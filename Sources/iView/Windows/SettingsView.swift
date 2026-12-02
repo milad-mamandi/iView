@@ -84,7 +84,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "profile language auto answer instant line early verify coding"
         case .answers: "format length tone star creativity invented custom instructions"
-        case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars"
+        case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
         case .overlay: "opacity stealth screen share hidden capture display screenshot"
@@ -281,6 +281,12 @@ struct ModelsSettings: View {
     var body: some View {
         ForEach(ModelRole.allCases) { role in
             roleSection(role)
+        }
+        Section {
+            @Bindable var state = state
+            DetailToggle(title: "Use another provider when a key is missing",
+                         detail: "Calls the same model through OpenRouter, or another provider you've saved a key for. Off: those calls fail.",
+                         isOn: $state.settings.useOtherProviders)
         }
         routingSection
         pricesSection

@@ -6,7 +6,7 @@ iView has no backend and no accounts. All data stays on your Mac in one folder, 
 
 | Destination | What is sent | When |
 |---|---|---|
-| Your LLM provider (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek or OpenRouter) | Prompts: the profile brief (resume, job description, notes, stories), recent transcript, retrieved excerpts, screenshots for screen analysis | Each detection, answer, verification, prep, report, QA, replay and eval call |
+| Your LLM provider (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek or OpenRouter) | Prompts: the profile brief (resume, job description, notes, stories), recent transcript, retrieved excerpts, screenshots for screen analysis | Each detection, answer, verification, prep, report, QA, replay and eval call. If a role's provider has no key, the call goes to OpenRouter or another provider **you've saved a key for**, never one you haven't (Settings → Models → *Use another provider when a key is missing*; turn it off to keep each role on its own provider). |
 | Deepgram (only if selected) | Both audio streams, 16 kHz mono | While a session runs |
 | Ollama / on-device speech | Nothing leaves the Mac | — |
 | Open-Meteo (weather, can be turned off) | The profile's city name (to find it), then its coordinates (for the forecast) | At session start, if the profile has a city |

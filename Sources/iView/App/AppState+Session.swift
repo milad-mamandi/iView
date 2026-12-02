@@ -68,20 +68,22 @@ extension AppState {
         return warnings
     }
 
-    /// When the chosen models can't run as set: a substitute provider stands in, or no key works at all.
+    /// When the chosen models can't run as set: a substitute provider stands in, or a role has no key at all.
     func modelKeyWarning() -> (kind: Notice.Kind, text: String)? {
         guard llmOverride == nil, llm is LLMService else { return nil } // tests and the scripted model
         let subs = ModelFallback.substitutions(effectiveSettings, hasKey: LLMService.hasKey)
-        guard !subs.isEmpty else { return nil }
-        var missing: [String] = []
-        for s in subs where !missing.contains(s.from.provider.label) { missing.append(s.from.provider.label) }
-        let usable = subs.filter { LLMService.hasKey($0.to.provider) }
-        guard let to = usable.first?.to else {
-            return (.error, "No API key for \(missing.joined(separator: ", ")): questions won't be answered. Add a key in Settings → AI Providers.")
+        func names(_ items: [String]) -> String {
+            var seen: [String] = []
+            for i in items where !seen.contains(i) { seen.append(i) }
+            return seen.joined(separator: ", ")
         }
-        var models: [String] = []
-        for s in usable where !models.contains(s.to.model) { models.append(s.to.model) }
-        return (.warning, "No API key for \(missing.joined(separator: ", ")): using \(to.provider.label) (\(models.joined(separator: ", "))) instead.")
+        let failing = subs.filter { !LLMService.hasKey($0.to.provider) }
+        if !failing.isEmpty {
+            let roles = names(failing.map(\.role.rawValue))
+            return (.error, "No API key for \(names(failing.map(\.from.provider.label))): the \(roles) model\(failing.count == 1 ? "" : "s") can't run, so \(failing.contains { $0.role != .vision } ? "questions won't be answered" : "screen analysis won't work"). Add a key in Settings → AI Providers.")
+        }
+        guard let to = subs.first?.to else { return nil }
+        return (.warning, "No API key for \(names(subs.map(\.from.provider.label))): using \(to.provider.label) (\(names(subs.map(\.to.model)))) instead.")
     }
 
     /// The one way a session ends, whether it stopped or never started: the copilot and the mock
