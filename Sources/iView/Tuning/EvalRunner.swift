@@ -14,6 +14,26 @@ struct EvalRunner {
         var output: String
     }
 
+    /// Runs every case and returns the results in the cases' order. Detection cases (one small call each)
+    /// run `jobs` at a time; answer cases (an answer and a judge each) run one at a time.
+    func run(_ cases: [EvalCase], jobs: Int) async -> [Result] {
+        var results = [Result?](repeating: nil, count: cases.count)
+        let detection = cases.indices.filter { cases[$0].kind == .detection }
+        var next = detection.makeIterator()
+        await withTaskGroup(of: (Int, Result).self) { group in
+            for _ in 0..<max(1, jobs) {
+                guard let i = next.next() else { break }
+                group.addTask { (i, await run(cases[i])) }
+            }
+            for await (i, r) in group {
+                results[i] = r
+                if let j = next.next() { group.addTask { (j, await run(cases[j])) } }
+            }
+        }
+        for i in cases.indices where cases[i].kind == .answer { results[i] = await run(cases[i]) }
+        return results.compactMap { $0 }
+    }
+
     func run(_ c: EvalCase) async -> Result {
         switch c.kind {
         case .detection:

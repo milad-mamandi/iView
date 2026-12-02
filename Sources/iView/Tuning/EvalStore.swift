@@ -16,6 +16,15 @@ enum EvalStore {
         Store.save(c, to: casesDir.appendingPathComponent("\(c.id.uuidString).json"))
     }
 
+    /// Replaces every case of a suite with these (a re-import), returning how many were removed.
+    @discardableResult
+    static func replace(suite: String, with cases: [EvalCase]) -> Int {
+        let old = all().filter { $0.suite == suite }
+        for c in old { delete(c.id) }
+        for c in cases { save(c) }
+        return old.count
+    }
+
     static func delete(_ id: UUID) { Store.delete(casesDir.appendingPathComponent("\(id.uuidString).json")) }
 
     static func contains(source: UUID) -> Bool { all().contains { $0.sourceID == source } }

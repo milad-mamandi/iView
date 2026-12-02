@@ -15,6 +15,9 @@ struct EvalCase: Codable, Identifiable, Equatable {
     /// The utterance (detection) or answer (answer) this case came from.
     var sourceID: UUID?
     var sourcePromptVersion: String = ""
+    /// The set an imported case belongs to (`transcript:<file>`), nil for cases from your own sessions.
+    /// Cases in a suite run only when asked for (`--eval --suite`).
+    var suite: String?
 
     // Detection
     var transcript: String = ""
@@ -42,7 +45,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var baseline: String = ""
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, transcript, utteranceText, lastQuestion
+        case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, suite, transcript, utteranceText, lastQuestion
         case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, interviewer, conversation, profile, settings
         case ledger, wanted, mustInclude, mustAvoid, baseline
     }
@@ -59,6 +62,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
         sessionID = try? c.decode(UUID.self, forKey: .sessionID)
         sourceID = try? c.decode(UUID.self, forKey: .sourceID)
         sourcePromptVersion = (try? c.decode(String.self, forKey: .sourcePromptVersion)) ?? ""
+        suite = try? c.decode(String.self, forKey: .suite)
         transcript = (try? c.decode(String.self, forKey: .transcript)) ?? ""
         utteranceText = (try? c.decode(String.self, forKey: .utteranceText)) ?? ""
         lastQuestion = try? c.decode(String.self, forKey: .lastQuestion)
@@ -78,6 +82,14 @@ struct EvalCase: Codable, Identifiable, Equatable {
         mustInclude = (try? c.decode([String].self, forKey: .mustInclude)) ?? []
         mustAvoid = (try? c.decode([String].self, forKey: .mustAvoid)) ?? []
         baseline = (try? c.decode(String.self, forKey: .baseline)) ?? ""
+    }
+
+    /// Whether the case belongs to the suite asked for: nil means your own cases (no suite), "all" means
+    /// every case, anything else matches suites containing it ("transcript" for every import, a file name for one).
+    func inSuite(_ wanted: String?) -> Bool {
+        guard let wanted else { return suite == nil }
+        if wanted.lowercased() == "all" { return true }
+        return suite?.localizedCaseInsensitiveContains(wanted) ?? false
     }
 
     // MARK: From recorded moments
