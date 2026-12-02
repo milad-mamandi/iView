@@ -66,7 +66,7 @@ The **mode lock** (overlay toolbar) overrides the classifier. Screen analysis de
 
 1. **Story Ledger:** the last 80 facts already claimed.
 2. **Retrieved excerpts:** the top 6 BM25 chunks (see below) for the question plus the interviewer's last words.
-3. **Conversation so far:** the last 5,000 characters, including "(still speaking)" interim text.
+3. **Conversation so far:** the last 5,000 characters (`AnswerPrompt.conversationChars`) of finished lines, without "(still speaking)" interim text, so `Replayer` rebuilds exactly this conversation from the trace (`RecordedSession.utterances(asOf:)`).
 4. **Mode playbook**, a screenshots note when images are attached, and the **question**, with a follow-up hint when relevant.
 
 ## Two-stage answers

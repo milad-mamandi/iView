@@ -29,6 +29,14 @@ final class TestHost: CopilotHost {
     }
 }
 
+/// Collects prompts a fake model receives (its responder runs off the main actor).
+final class PromptBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var prompts: [String] = []
+    var all: [String] { lock.withLock { prompts } }
+    func add(_ p: String) { lock.withLock { prompts.append(p) } }
+}
+
 extension DataFolderTests {
 /// Copilot behaviour through its host port. (These stay in the serialized suite only because the
 /// copilot traces to the process-wide `Trace.current`.)
@@ -64,6 +72,22 @@ extension DataFolderTests {
         try await waitUntil { copilot.answers.first?.status == .done }
         #expect(copilot.answers[0].question == "How would you design a rate limiter?")
         #expect(host.notices.contains { $0.hasPrefix("Question detection failed") })
+    }
+
+    @Test func answerPromptsLeaveOutUnfinishedSpeech() async throws {
+        let host = TestHost()
+        let prompts = PromptBox()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if role != .fast { prompts.add(req.messages.last?.text ?? "") }
+            return FakeLLM.defaultResponse(role, req)
+        })
+        let copilot = host.copilot()
+        host.transcript.apply(.final("Why do you want this job?"), from: .interviewer)
+        host.transcript.apply(.interim("and also what about the"), from: .interviewer)
+        copilot.startAnswer(question: "Why do you want this job?", mode: .motivation, isFollowUp: false)
+        try await waitUntil { copilot.answers.first?.status == .done }
+        let user = try #require(prompts.all.first)
+        #expect(user.contains("INTERVIEWER: Why do you want this job?") && !user.contains("still speaking") && !user.contains("what about the"))
     }
 
     @Test func answersFollowTheContextTheHostGives() async throws {

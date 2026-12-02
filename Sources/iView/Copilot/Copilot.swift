@@ -367,10 +367,11 @@ final class Copilot {
     /// The profile's ready answers plus the live location, time and weather ones.
     var readyAnswers: [ReadyAnswer] { host.sessionContext.readyAnswers }
 
-    /// The live context for answer prompts (see `AnswerPrompt`, shared with replay).
+    /// The live context for answer prompts (see `AnswerPrompt`, shared with replay). The conversation
+    /// holds finished lines only, like detection's, so replay can rebuild it exactly from the trace.
     func answerPrompt(_ s: AppSettings) -> AnswerPrompt {
         let context = host.sessionContext
-        return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: host.transcript.formatted(maxChars: AnswerPrompt.conversationChars),
+        return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: host.transcript.formatted(maxChars: AnswerPrompt.conversationChars, includeInterim: false),
                      lastInterviewerLine: host.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever,
                      rightNow: context.localFacts?.promptBlock() ?? "")
     }
