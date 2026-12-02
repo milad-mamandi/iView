@@ -23,6 +23,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeOverlayState()
         state.didLaunch()
 
+        if Snapshot.directory != nil {
+            Snapshot.run(state: state, windows: windows, overlay: overlay)
+            return
+        }
         if !UserDefaults.standard.bool(forKey: "didOnboard") {
             UserDefaults.standard.set(true, forKey: "didOnboard")
             windows.showSettings(.providers) // keys come first
@@ -89,10 +93,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class WindowManager {
     let state: AppState
     weak var overlay: OverlayPanel?
-    private var settingsWindow: AppWindow?
-    private var profilesWindow: AppWindow?
-    private var historyWindow: AppWindow?
-    private var mockWindow: AppWindow?
+    private(set) var settingsWindow: AppWindow?
+    private(set) var profilesWindow: AppWindow?
+    private(set) var historyWindow: AppWindow?
+    private(set) var mockWindow: AppWindow?
 
     init(state: AppState) { self.state = state }
 

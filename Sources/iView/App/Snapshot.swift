@@ -1,0 +1,90 @@
+import AppKit
+
+/// Dev tool: `IVIEW_SNAPSHOT_DIR=<dir>` renders iView's own windows to PNGs and quits.
+/// Rendering the views directly needs no Screen Recording permission, so agents and
+/// scripts can check UI changes without seeing the screen. Window blur (the overlay's HUD
+/// material) isn't drawn by this path, so the overlay is captured over a dark backdrop.
+/// Use it with `IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 IVIEW_DATA_DIR=<tmp>`; see docs/development.md.
+@MainActor
+enum Snapshot {
+    static let directory: URL? = ProcessInfo.processInfo.environment["IVIEW_SNAPSHOT_DIR"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
+
+    static func run(state: AppState, windows: WindowManager, overlay: NSWindow) {
+        guard let directory else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Task { @MainActor in
+            await settle()
+            capture(overlay, "overlay-empty", backdrop: true)
+
+            // Sample data, only into a scratch data folder.
+            let scratch = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"] != nil
+            if scratch {
+                var p = state.profiles.add()
+                p.name = "Jane Doe"
+                p.targetRole = "Senior iOS Engineer"
+                p.company = "Globex"
+                state.profiles.update(p)
+                state.settings.activeProfileID = p.id
+                state.startSession()
+                await settle()
+            }
+            state.copilot.ask("Tell me about a time you disagreed with a teammate.")
+            try? await Task.sleep(for: .seconds(3))
+            state.copilot.ask("How would you design a rate limiter?")
+            try? await Task.sleep(for: .seconds(3))
+            capture(overlay, "overlay-answer", backdrop: true)
+            let frame = overlay.frame
+            overlay.setFrame(NSRect(origin: frame.origin, size: overlay.minSize), display: true)
+            await settle()
+            capture(overlay, "overlay-narrow", backdrop: true)
+            overlay.setFrame(frame, display: true)
+            if scratch {
+                state.stopSession()
+                try? await Task.sleep(for: .seconds(2))
+            }
+
+            for pane in SettingsPane.allCases {
+                windows.showSettings(pane)
+                await settle()
+                if let w = windows.settingsWindow { capture(w, "settings-\(pane.rawValue)") }
+            }
+            windows.showProfiles()
+            await settle()
+            if let w = windows.profilesWindow { capture(w, "profiles") }
+            windows.showHistory()
+            await settle()
+            if let w = windows.historyWindow { capture(w, "history") }
+            NSApp.terminate(nil)
+        }
+    }
+
+    private static func settle() async { try? await Task.sleep(for: .milliseconds(700)) }
+
+    /// Draws the whole window (title bar and toolbar included) into a PNG.
+    static func capture(_ window: NSWindow, _ name: String, backdrop: Bool = false) {
+        guard let directory, let view = window.contentView?.superview ?? window.contentView else { return }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        var image = rep
+        if backdrop, let composed = composeOnBackdrop(rep) { image = composed }
+        let url = directory.appendingPathComponent("\(name).png")
+        try? image.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    private static func composeOnBackdrop(_ rep: NSBitmapImageRep) -> NSBitmapImageRep? {
+        guard let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide, pixelsHigh: rep.pixelsHigh,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        out.size = rep.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: out)
+        NSColor(white: 0.13, alpha: 1).setFill()
+        NSRect(origin: .zero, size: rep.size).fill()
+        rep.draw(in: NSRect(origin: .zero, size: rep.size), from: .zero, operation: .sourceOver, fraction: 1,
+                 respectFlipped: true, hints: nil)
+        NSGraphicsContext.restoreGraphicsState()
+        return out
+    }
+}
