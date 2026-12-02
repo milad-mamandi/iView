@@ -227,6 +227,7 @@ When the session stops, iView also adds automatic flags for patterns it can dete
 | Speech | Echo cancellation on my microphone | On | Stops the interviewer's voice leaking into your mic when you aren't using headphones |
 | Answers | Auto-answer | On | Answers when the interviewer asks something |
 | Answers | Instant line first, then the full script | On | A first line in about a second from the fast model |
+| Answers | Start answering long questions before they're finished | On | When the interviewer talks for a while, the answer starts before they finish; if the question then grows, the answer is rewritten in place, keeping its opening |
 | Answers | Double-check answers | Off | The fast model checks each script against your resume and earlier claims |
 | Answers | Format: key points, bullets or full script | Bullets | |
 | Answers | Length: short, medium or long | Medium | About 20–40 s, 45–75 s or 90–120 s spoken |

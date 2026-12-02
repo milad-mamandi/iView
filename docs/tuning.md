@@ -8,7 +8,7 @@ This page is the developer reference for the tools that improve the copilot from
 
 | Name | Defined in |
 |---|---|
-| `copilot.preamble`, `copilot.instant`, `copilot.refine`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
+| `copilot.preamble`, `copilot.instant`, `copilot.refine`, `copilot.questionUpdate`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
 | `copilot.markers` | `Copilot/PromptLibrary.swift` (`markerRules`) |
 | `detector.system`, `detector.answerNow` | `Copilot/QuestionDetector.swift` (`systemPrompt`, `answerNowInstruction`) |
 | `prep.system`, `prep.output` | `Context/PrepGenerator.swift` (`coachIntro`, `outputSpec`) |
@@ -61,7 +61,7 @@ When you add a prompt that affects live answers, register it here. That way its 
 
 **Detection**
 
-- `Replayer.detectionCases(timeline, record:)` makes one case per non-manual interviewer turn. Each case holds the detection `input` rebuilt exactly as live built it (`QuestionDetector.input` over `RecordedSession.utterances(asOf:)`: the lines finished by the turn's end, and only the words said so far of a line still being spoken), and the original decision (`Detection(event:)`). Turns that arrived with auto-answer off are left out. Its label (`expected`) comes from flags:
+- `Replayer.detectionCases(timeline, record:)` makes one case per non-manual interviewer turn. A turn answered early is decided as if that answer weren't there yet, as live does at the turn's end. An answer rewritten for its finished question is replayed as both steps: the prompt for the question as first heard, then `AnswerPlan.update` with the same draft (`AnswerCase.update`, `request`). Each case holds the detection `input` rebuilt exactly as live built it (`QuestionDetector.input` over `RecordedSession.utterances(asOf:)`: the lines finished by the turn's end, and only the words said so far of a line still being spoken), and the original decision (`Detection(event:)`). Turns that arrived with auto-answer off are left out. Its label (`expected`) comes from flags:
   - a `missedQuestion` flag, matched by utterance or by being the nearest interviewer turn within 45 s before the flag, means *should answer*;
   - a `supersededQuickly` flag means *should not answer*.
 - `decide(_:)` calls `QuestionDetector.decide`, the same call the live copilot makes. `DetectionParityTests` checks that a replay on the same model reproduces every live decision.

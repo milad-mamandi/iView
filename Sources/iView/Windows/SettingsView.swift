@@ -216,6 +216,8 @@ struct AnswerSettingsView: View {
             Section("Behavior") {
                 Toggle("Auto-answer when the interviewer asks a question", isOn: $state.settings.autoAnswer)
                 Toggle("Instant line first, then the full script", isOn: $state.settings.twoStageAnswers)
+                Toggle("Start answering long questions before they're finished", isOn: $state.settings.earlyAnswers)
+                    .help("While the interviewer is still asking a long question, the answer starts; when they finish, it's updated if the question changed.")
                 Toggle("Double-check answers against my resume and earlier claims", isOn: $state.settings.verifyAnswers)
             }
             Section("Style") {

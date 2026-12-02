@@ -120,6 +120,9 @@ struct TraceTimeline {
             case TraceType.answerVerify:
                 let ok = e["ok"]?.bool ?? false
                 byID[id]?.verification = ok ? CopilotAnswer.consistent : e["text"]?.string
+            case TraceType.answerUpdate:
+                // An early answer rewritten for the question as the interviewer finished it.
+                if let q = e["question"]?.string { byID[id]?.question = q }
             case TraceType.answerRefine:
                 if let i = e["instruction"]?.string { byID[id]?.refinements.append(i) }
             case TraceType.llmDone where e["purpose"]?.string == "instant":
@@ -217,8 +220,33 @@ struct TraceTimeline {
         events.first { $0["answer"]?.uuid == answerID && Detection(event: $0) != nil }
     }
 
-    /// The last decision recorded for an interviewer turn; `automaticOnly` leaves out Answer now presses.
-    func detection(forUtterance id: UUID, automaticOnly: Bool = false) -> TraceEvent? {
-        events.last { $0["utterance"]?.uuid == id && !(automaticOnly && $0["force"]?.bool == true) && Detection(event: $0) != nil }
+    /// The last decision recorded for an interviewer turn. `turnEndOnly` leaves out Answer now presses
+    /// and the early checks made while the turn was still going.
+    func detection(forUtterance id: UUID, turnEndOnly: Bool = false) -> TraceEvent? {
+        events.last { e in
+            e["utterance"]?.uuid == id && Detection(event: e) != nil
+                && !(turnEndOnly && (e["force"]?.bool == true || e["early"]?.bool == true))
+        }
+    }
+
+    /// The answer started early for an interviewer turn, before the turn ended.
+    func earlyAnswer(forUtterance id: UUID) -> UUID? {
+        events.first { $0.type == TraceType.detectResult && $0["early"]?.bool == true && $0["utterance"]?.uuid == id }
+            .flatMap { $0["answer"]?.uuid }
+    }
+
+    /// An early answer's rewrite for the question as the interviewer finished it (`answer.update`):
+    /// the question it was first written for, the draft it replaced, and the finished question.
+    struct AnswerUpdate: Equatable {
+        var askedFirst: String
+        var draft: String
+        var question: String
+    }
+
+    func update(of answerID: UUID) -> AnswerUpdate? {
+        guard let e = events.last(where: { $0.type == TraceType.answerUpdate && $0.answerID == answerID }),
+              let start = events.first(where: { $0.type == TraceType.answerStart && $0.answerID == answerID }) else { return nil }
+        return AnswerUpdate(askedFirst: start["question"]?.string ?? "", draft: text(e["previous"]) ?? "",
+                            question: e["question"]?.string ?? "")
     }
 }

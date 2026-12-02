@@ -67,6 +67,13 @@ struct RecordedSessionTests {
         #expect(c?.input.transcript.contains("Sure, so") == true && c?.input.transcript.contains("five people") == false)
     }
 
+    @Test func anEarlyAnswerCountsAsAnswered() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "We have a lot going on with payments and traffic, so how would you scale the read path?", from: 1, to: 20)
+        _ = b.answer(at: 7, question: "How would you scale the read path?", trigger: "early") // 13 s before the turn ended
+        #expect(!SignalDetector.flags(in: b.timeline).contains { $0.signal == "unansweredQuestion" })
+    }
+
     @Test func answersOnlyTheRecordHasAreKept() {
         var b = TraceBuilder()
         b.utterance(.interviewer, "Hi", from: 1, to: 2)

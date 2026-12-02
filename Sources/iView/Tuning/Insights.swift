@@ -57,7 +57,7 @@ enum Insights {
             g.bad += s.ratings.filter { !$0.good }.count
             for e in tl.events {
                 switch e.type {
-                case TraceType.answerStart where e["trigger"]?.string == "auto": g.autoAnswers += 1
+                case TraceType.answerStart where ["auto", "early"].contains(e["trigger"]?.string ?? ""): g.autoAnswers += 1
                 case TraceType.uiAction where e["action"]?.string == "answerNow": g.answerNow += 1
                 case TraceType.answerRefine: g.refines += 1
                 case TraceType.answerFailed: g.failures += 1

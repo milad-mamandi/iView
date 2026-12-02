@@ -112,6 +112,12 @@ struct AnswerPrompt {
 
     static let refineSuffix = "Return the complete revised answer only, same format and markers."
 
+    static let questionUpdateInstruction = """
+    The interviewer has now finished asking. The candidate may already be saying the start of your answer, so keep its \
+    opening sentences word for word where they still fit. Then answer everything the full question asks, and drop anything \
+    it rules out. Return the complete revised answer only, same format and markers.
+    """
+
     static let recapTask = """
     Instead of answering a question, give the candidate a quick recap of the interview so far:
     **Covered**: topics and questions so far (one line each).
@@ -169,6 +175,20 @@ struct AnswerPlan {
     }
 }
 
+extension AnswerPlan {
+    /// Rewrites an answer started before the interviewer finished, for the question as they finished it.
+    func update(previous: String, question: String) -> LLMRequest {
+        var r = full
+        r.usage = nil
+        r.messages = [
+            .user(user, images: images),
+            .assistant(previous),
+            .user("THE FULL QUESTION: \(question)\n\n\(AnswerPrompt.questionUpdateInstruction)"),
+        ]
+        return r
+    }
+}
+
 /// Facts the copilot invented in an answer, which later answers must stay consistent with.
 enum LedgerBuilder {
     static func facts(from a: CopilotAnswer, existing: [LedgerFact]) -> [LedgerFact] {
@@ -212,6 +232,7 @@ enum PromptRegistry {
             Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
             Entry(name: "copilot.refine", text: AnswerPrompt.refineSuffix, file: answer),
+            Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateInstruction, file: answer),
             Entry(name: "copilot.recap", text: AnswerPrompt.recapTask, file: answer),
             Entry(name: "copilot.followUps", text: AnswerPrompt.followUpsTask, file: answer),
             Entry(name: "copilot.verify", text: AnswerPrompt.verifyInstruction, file: answer),

@@ -109,5 +109,39 @@ extension DataFolderTests {
         let results = await Replayer(llm: llm).replayDetection(cases)
         for r in results { #expect(r.new == r.c.original, "\(r.c.utterance.text): live \(r.c.original.text), replay \(r.new.text)") }
     }
+
+    /// A long question answered early and updated when finished: replay still decides like live, and
+    /// replays the answer as the draft plus its rewrite.
+    @Test func earlyAnswersReplayLikeLive() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        let llm = FakeLLM(delay: .milliseconds(1))
+        app.llmOverride = llm
+        app.transcriber.audioEnabled = false
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        let id = try #require(app.currentSessionID)
+
+        app.transcript.apply(.final("So we run a payments platform that handles a lot of traffic at peak, how would you scale the read path?"),
+                             from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await waitUntil { app.copilot.answers.first?.status == .done }
+        app.transcript.apply(.final("And what would you change for writes across three regions with strict consistency?"), from: .interviewer)
+        app.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { !app.copilot.detecting && app.copilot.answers.first?.question.contains("three regions") == true
+            && app.copilot.answers.first?.status == .done }
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+
+        let recorded = RecordedSession.load(try #require(app.sessions.session(id)))
+        let cases = Replayer.detectionCases(recorded)
+        #expect(cases.count == 1 && cases[0].original.answers)
+        let results = await Replayer(llm: llm).replayDetection(cases)
+        #expect(results[0].new == results[0].c.original)
+        #expect(recorded.timeline.events.contains { $0["earlyOutcome"]?.string == "updated" })
+        let answer = try #require(Replayer.answerCases(recorded, flaggedOnly: false).first)
+        #expect(answer.update?.askedFirst.contains("read path") == true && answer.update?.draft.isEmpty == false)
+        #expect(answer.request.messages.last?.text.hasPrefix("THE FULL QUESTION") == true)
+        #expect(!recorded.flags.contains { $0.signal == "unansweredQuestion" })
+    }
 }
 }

@@ -106,6 +106,11 @@ final class Transcript {
 
     func lastUtterance(of speaker: Speaker) -> Utterance? { utterances.last { $0.speaker == speaker } }
 
+    /// The utterance a speaker is still in the middle of (its finished words so far), if any.
+    func openUtterance(of speaker: Speaker) -> Utterance? {
+        open[speaker].flatMap { utterances.indices.contains($0) ? utterances[$0] : nil }
+    }
+
     static func traceData(_ u: Utterance) -> [String: TraceValue] {
         ["utterance": .id(u.id), "speaker": .string(u.speaker.traceName), "text": .string(u.text),
          "start": .string(Tracer.timestamp.string(from: u.start)), "end": .string(Tracer.timestamp.string(from: u.end))]

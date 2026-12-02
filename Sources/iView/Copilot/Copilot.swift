@@ -81,6 +81,15 @@ final class Copilot {
     @ObservationIgnored private var retriever = Retriever(profile: nil)
     @ObservationIgnored private var retrieverProfile: Profile.Version?
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
+    /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
+    @ObservationIgnored private var early: (utterance: UUID, answer: UUID, question: String)?
+    @ObservationIgnored private var lastEarlyCheck: (utterance: UUID, at: Date)?
+
+    /// A turn earns an early check once it has run this long and has this many words…
+    static let earlyAfterSeconds: TimeInterval = 5
+    static let earlyAfterWords = 10
+    /// …and is checked again at most this often while the interviewer keeps talking.
+    static let earlyRecheckSeconds: TimeInterval = 3
 
     init(host: any CopilotHost) { self.host = host }
 
@@ -95,6 +104,8 @@ final class Copilot {
         cancelAll()
         answers = []
         plans = [:]
+        early = nil
+        lastEarlyCheck = nil
         currentIndex = nil
         ledger = context.profile?.prep?.ledger ?? []
         adopt(context.profile, force: true, trace: false) // the session start already records the profile
@@ -136,40 +147,104 @@ final class Copilot {
         detect(answerNow: true, turn: host.transcript.lastUtterance(of: .interviewer))
     }
 
-    private func detect(answerNow: Bool, turn: Utterance?) {
+    /// The interviewer said more of a turn they haven't finished. Speed matters most, so a long question
+    /// gets an early answer: once the turn has run a few seconds, each new stretch of speech is checked
+    /// (at most every few seconds), and the first time detection finds a question, the answer starts.
+    /// When the turn ends, `onInterviewerTurn` keeps that answer or updates it for the whole question.
+    func interviewerSpoke(at now: Date = Date()) {
+        let s = host.copilotSettings
+        guard s.autoAnswer, s.earlyAnswers, !detecting,
+              let u = host.transcript.openUtterance(of: .interviewer), early?.utterance != u.id,
+              now.timeIntervalSince(u.start) >= Self.earlyAfterSeconds,
+              u.text.split(separator: " ").count >= Self.earlyAfterWords,
+              QuestionDetector.prefilter(u.text) == nil else { return }
+        if let last = lastEarlyCheck, last.utterance == u.id, now.timeIntervalSince(last.at) < Self.earlyRecheckSeconds { return }
+        lastEarlyCheck = (u.id, now)
+        detect(answerNow: false, turn: u, earlyCheck: true)
+    }
+
+    /// The early answer for `turn`, if one is still on screen (not cut off or failed).
+    private func earlyAnswer(for turn: Utterance?) -> (answer: UUID, question: String)? {
+        guard let e = early, e.utterance == turn?.id,
+              let a = answers.first(where: { $0.id == e.answer }), a.status != .cancelled, a.status != .failed else { return nil }
+        return (e.answer, e.question)
+    }
+
+    private func detect(answerNow: Bool, turn: Utterance?, earlyCheck: Bool = false) {
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
-        let input = QuestionDetector.input(turn: turn, conversation: host.transcript.utterances, answers: answers)
+        // At the end of a turn answered early, detection decides the whole turn as if the early answer
+        // weren't there (replay does the same), then the result keeps or updates that answer.
+        let mine = answerNow || earlyCheck ? nil : earlyAnswer(for: turn)
+        let input = QuestionDetector.input(turn: turn, conversation: host.transcript.utterances,
+                                           answers: answers.filter { $0.id != mine?.answer })
         let detector = QuestionDetector(llm: host.llm)
         let started = Date()
-        Trace.log(TraceType.detectCall, ["force": .bool(answerNow), "utterance": .id(turn?.id)])
+        var call: [String: TraceValue] = ["force": .bool(answerNow), "utterance": .id(turn?.id)]
+        if earlyCheck { call["early"] = true }
+        Trace.log(TraceType.detectCall, call)
         classifyTask = Task {
             defer { if !Task.isCancelled { detecting = false } }
             let detection = await detector.decide(input, answerNow: answerNow)
             guard !Task.isCancelled else { return }
-            var answer: UUID?
-            switch detection {
-            case .answered(let question, let mode, let isFollowUp):
-                answer = startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp,
-                                     trigger: answerNow ? "answerNow" : "auto")
-            case .fallback(let question, let error):
-                answer = startAnswer(question: question, mode: modeLock ?? .general, isFollowUp: false, trigger: "detectFallback")
-                host.show(.warning, "Question detection failed: \(error)")
-            case .failed(let error):
-                host.show(.warning, "Question detection failed: \(error)")
-            case .noQuestion:
-                if answerNow { host.show(.info, "No question detected. Type one below.") } else { note("No question detected") }
-            case .repeatQuestion:
-                note("Same question as before")
-            case .skipped(.emptyTranscript):
-                if answerNow { host.show(.info, "No question detected yet. Type one below.") }
-            case .skipped, .unknown:
-                break
+            var extra: [String: TraceValue] = ["ms": .n(Int(Date().timeIntervalSince(started) * 1000))]
+            if earlyCheck {
+                extra["early"] = true
+                // Mid-turn, only a question starts something; anything else waits for more speech, silently.
+                if case .answered(let question, let mode, let isFollowUp) = detection, let turn {
+                    let id = startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: "early")
+                    early = (turn.id, id, question)
+                    extra["answer"] = .id(id)
+                }
+            } else if let mine {
+                extra["earlyAnswer"] = .id(mine.answer)
+                let (answer, outcome) = settleEarly(mine, with: detection)
+                extra["answer"] = .id(answer)
+                extra["earlyOutcome"] = .string(outcome)
+                early = nil
+            } else {
+                extra["answer"] = .id(act(on: detection, answerNow: answerNow))
             }
-            logDetection(detection, turn: turn, answerNow: answerNow,
-                         ["ms": .n(Int(Date().timeIntervalSince(started) * 1000)), "answer": .id(answer)])
+            logDetection(detection, turn: turn, answerNow: answerNow, extra)
         }
+    }
+
+    /// Acts on a turn's decision: answers, or says why not. Returns the answer started, if any.
+    private func act(on detection: Detection, answerNow: Bool) -> UUID? {
+        switch detection {
+        case .answered(let question, let mode, let isFollowUp):
+            return startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp,
+                               trigger: answerNow ? "answerNow" : "auto")
+        case .fallback(let question, let error):
+            host.show(.warning, "Question detection failed: \(error)")
+            return startAnswer(question: question, mode: modeLock ?? .general, isFollowUp: false, trigger: "detectFallback")
+        case .failed(let error):
+            host.show(.warning, "Question detection failed: \(error)")
+        case .noQuestion:
+            if answerNow { host.show(.info, "No question detected. Type one below.") } else { note("No question detected") }
+        case .repeatQuestion:
+            note("Same question as before")
+        case .skipped(.emptyTranscript):
+            if answerNow { host.show(.info, "No question detected yet. Type one below.") }
+        case .skipped, .unknown:
+            break
+        }
+        return nil
+    }
+
+    /// The turn answered early has ended. The early answer stays when the whole question is the one it
+    /// answered (or detection found nothing better); when the question grew, a finished early answer
+    /// is updated in place and one still streaming is replaced. Returns the answer now shown and how.
+    private func settleEarly(_ mine: (answer: UUID, question: String), with detection: Detection) -> (UUID, String) {
+        guard case .answered(let question, let mode, let isFollowUp) = detection,
+              !QuestionDetector.isRepeat(question, of: mine.question) else { return (mine.answer, "kept") }
+        if answers.first(where: { $0.id == mine.answer })?.status == .done {
+            updateAnswer(mine.answer, to: question)
+            return (mine.answer, "updated")
+        }
+        let id = startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: "auto")
+        return (id, "replaced")
     }
 
     private func logDetection(_ d: Detection, turn: Utterance?, answerNow: Bool, _ extra: [String: TraceValue] = [:]) {
@@ -257,6 +332,21 @@ final class Copilot {
                             purpose: .refine, finishesAnswer: true)]
     }
 
+    /// Rewrites an early answer for the question as the interviewer finished it. The answer stays on
+    /// screen until the rewrite starts arriving, and the rewrite keeps its opening where it still fits,
+    /// because the candidate may already be saying it.
+    private func updateAnswer(_ id: UUID, to question: String) {
+        guard let i = answers.firstIndex(where: { $0.id == id }), let plan = plans[id], !answers[i].full.isEmpty else { return }
+        let previous = answers[i].full
+        cancel(id)
+        Trace.log(TraceType.answerUpdate, answerID: id, ["question": .string(question), "previous": Trace.blob(previous)])
+        answers[i].question = question
+        answers[i].status = .streaming
+        answers[i].verification = nil
+        tasks[id] = [stream(id: id, role: plan.role, into: \.full, request: plan.update(previous: previous, question: question),
+                            purpose: .refine, finishesAnswer: true, replacing: true)]
+    }
+
     func recap() {
         Trace.log(TraceType.uiAction, ["action": "recap"])
         startAnswer(question: "Recap so far", mode: .general, isFollowUp: false, kind: .recap, extra: AnswerPrompt.recapTask)
@@ -276,17 +366,22 @@ final class Copilot {
 
     // MARK: Streaming
 
+    /// Streams a request into one of an answer's texts. `replacing` keeps the old text on screen until
+    /// the first new words arrive.
     private func stream(id: UUID, role: ModelRole, into key: WritableKeyPath<CopilotAnswer, String>,
-                        request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool) -> Task<Void, Never> {
+                        request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool, replacing: Bool = false) -> Task<Void, Never> {
         let llm = host.llm
         return Task {
+            var replace = replacing
             do {
                 for try await chunk in llm.stream(role, request, purpose: purpose, answerID: id) {
                     guard !Task.isCancelled else { return }
                     mutate(id) { a in
+                        if replace { a[keyPath: key] = "" }
                         a[keyPath: key] += chunk
                         if finishesAnswer { a.status = .streaming }
                     }
+                    replace = false
                     if finishesAnswer, id == current?.id { retrack() }
                 }
                 guard !Task.isCancelled, finishesAnswer else { return }

@@ -247,6 +247,9 @@ struct AppSettings: Codable, Equatable {
     var answer = AnswerSettings()
     var autoAnswer: Bool = true
     var twoStageAnswers: Bool = true
+    /// Start answering a long question while the interviewer is still asking it, then update the
+    /// answer once they finish (see `Copilot.interviewerSpoke`).
+    var earlyAnswers: Bool = true
     var verifyAnswers: Bool = false
     /// Keep each session's audio (me.m4a / interviewer.m4a) next to its trace. Off by default.
     var recordAudio: Bool = false
@@ -295,6 +298,7 @@ struct AppSettings: Codable, Equatable {
         answer = (try? c.decode(AnswerSettings.self, forKey: .answer)) ?? d.answer
         autoAnswer = (try? c.decode(Bool.self, forKey: .autoAnswer)) ?? d.autoAnswer
         twoStageAnswers = (try? c.decode(Bool.self, forKey: .twoStageAnswers)) ?? d.twoStageAnswers
+        earlyAnswers = (try? c.decode(Bool.self, forKey: .earlyAnswers)) ?? d.earlyAnswers
         verifyAnswers = (try? c.decode(Bool.self, forKey: .verifyAnswers)) ?? d.verifyAnswers
         recordAudio = (try? c.decode(Bool.self, forKey: .recordAudio)) ?? d.recordAudio
         echoCancellation = (try? c.decode(Bool.self, forKey: .echoCancellation)) ?? d.echoCancellation

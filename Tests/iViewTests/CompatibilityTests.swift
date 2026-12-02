@@ -21,6 +21,11 @@ struct CompatibilityTests {
         #expect(try decode(AppSettings.self, "{}").autoFlags == AutoFlagSettings())
     }
 
+    @Test func earlyAnswersDefaultOnForOlderSettings() throws {
+        #expect(try decode(AppSettings.self, "{}").earlyAnswers)
+        #expect(!(try decode(AppSettings.self, #"{"earlyAnswers":false}"#).earlyAnswers))
+    }
+
     @Test func evalCasesWithoutAPreviousTierStillLoad() throws {
         let c = try decode(EvalCase.self, #"{"kind":"answer","question":"Why us?","mode":"motivation"}"#)
         #expect(c.previousTier == nil && c.answerPlan.tier == .balanced)
