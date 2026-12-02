@@ -31,12 +31,24 @@
 | `IVIEW_NO_AUDIO=1` | No mic or system audio; sessions run on typed input |
 | `IVIEW_DEBUG_VISIBLE=1` | Windows become visible to screen capture (screenshots and demos) |
 | `IVIEW_LOG_FILE=0` | Don't mirror warnings and errors to `logs/` |
+| `IVIEW_SNAPSHOT_DIR=<folder>` | Render every window to PNGs in that folder, then quit (see below) |
 
 Run the binary directly to pass them, because `open` doesn't forward environment variables:
 
 ```bash
 IVIEW_DATA_DIR=/tmp/iview-demo IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 build/iView.app/Contents/MacOS/iView
 ```
+
+### Looking at the UI without screen recording
+
+`IVIEW_SNAPSHOT_DIR` renders iView's own windows straight from their views, so it needs no Screen Recording permission. It writes the overlay (empty, with answers, at minimum size), every Settings section, Profiles & Prep and Session History, then quits. With a scratch `IVIEW_DATA_DIR` it first adds a sample profile and records a short typed session. Use it to check UI changes:
+
+```bash
+IVIEW_SNAPSHOT_DIR=/tmp/iview-shots IVIEW_DATA_DIR=/tmp/iview-snap IVIEW_FAKE_LLM=1 IVIEW_NO_AUDIO=1 \
+  "$(swift build --show-bin-path)/iView"
+```
+
+Materials that the window server draws (the overlay's blur, sidebar vibrancy and Liquid Glass) don't appear: the overlay is drawn on a dark backdrop, and sidebar labels and translucent sidebars can come out blank. Judge those in the running app.
 
 ## Tests
 
@@ -91,7 +103,8 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 - **Tracing.** New behavior that affects what the copilot does should be traced with a `TraceType` constant. Large text goes through `Trace.blob(...)`.
 - **Logging.** Use `Log`, never `print` (except CLI output) or `NSLog`. Never log transcript, prompt or response text, or keys.
 - **Prompts** live in source and are registered in `PromptRegistry` (see below).
-- **Settings.** New `AppSettings` fields need a default, a line in the tolerant decoder, UI in `SettingsView`, and a row in [user-guide.md](user-guide.md#settings-reference).
+- **Settings.** New `AppSettings` fields need a default, a line in the tolerant decoder, UI in the matching `SettingsPane` section of `SettingsView` (add search keywords for it), and a row in [user-guide.md](user-guide.md#settings-reference).
+- **UI.** Regular windows use grouped `Form`s and native controls; switch sections with a sidebar (`NavigationSplitView`) or `SectionTabs`, never a `TabView` whose tabs can overflow into a menu. The overlay uses the tokens and button styles in `OverlayStyle.swift` (`OV`, `.chip`, `.iconButton`, `.chipMenu`), so its controls share one height, shape and hover state.
 - **Docs.** Update the matching page in `docs/` in the same branch as the change.
 
 ## How to…

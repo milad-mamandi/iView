@@ -47,7 +47,7 @@ All JSON is plain and human-readable, and decoding is tolerant: files from older
 ## Deleting data
 
 - **One session:** Session History → trash icon. This removes the record, its trace, its blobs and any audio.
-- **Everything:** Settings → Overlay & Privacy → **Delete all data…** removes profiles, sessions, traces, logs, evals, settings and all API keys from the Keychain.
+- **Everything:** Settings → Privacy & Data → **Delete All Data…** removes profiles, sessions, traces, logs, evals, settings and all API keys from the Keychain.
 - **Test cases:** delete files in `evals/cases/`.
 
 ## Stealth

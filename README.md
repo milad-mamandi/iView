@@ -24,7 +24,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 ./scripts/run.sh                 # builds build/iView.app and launches it
 ```
 
-1. **Settings → Providers**: add an Anthropic key (or OpenAI or Gemini) and, optionally, a Deepgram key.
+1. **Settings → AI Providers**: add an Anthropic key (or OpenAI or Gemini) and, optionally, a Deepgram key.
 2. **Profiles & Prep** (menu bar icon): create a profile, then import your resume and the job description (file or URL).
 3. **Prep → Generate prep pack**: builds your pitch, gap analysis, STAR stories, question bank and Story Ledger.
 4. **Start the session**: press ⇧⌘↩ when the interview starts. On first use macOS asks for three permissions:
@@ -110,7 +110,7 @@ Every session is saved while it runs, so a crash loses at most a few seconds. On
 
   You can also rate the answer (and say what you needed instead), edit flags, and play the audio if it was recorded.
 - **Improving the copilot:** Copilot QA (in the Debrief), Insights by build and prompt version, `scripts/replay.sh` and `scripts/eval.sh`, and the `improve_copilot` MCP prompt for Claude Code. See [docs/improving.md](docs/improving.md).
-- **Audio:** off by default. With Settings → Overlay & Privacy → Record interview audio on, each side is saved as `me.m4a` / `interviewer.m4a` next to the trace.
+- **Audio:** off by default. With Settings → Privacy & Data → Record interview audio on, each side is saved as `me.m4a` / `interviewer.m4a` next to the trace.
 - **Logs:**
   - The unified log, subsystem `app.iview`: `log stream --predicate 'subsystem == "app.iview"' --level info`.
   - Warnings and errors are also written to `logs/iview-YYYY-MM-DD.log` in the data folder and kept for 14 days.
@@ -175,3 +175,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p15-interview-readiness` | Phone Mode removed; xAI, Mistral, DeepSeek and OpenRouter; model tier by question type; ready answers by phase with place, time and weather; quick profiles from a resume |
 | `p16-profile-controls` | Delete button with confirmation (right-click too); overlay profile picker (locked during sessions since p17) |
 | `p17-profile-at-start` | The profile is picked before a session starts and locked while it runs |
+| `p29-ui-redesign` | Settings as a searchable System Settings–style sidebar (one click per section); a calmer overlay with one context pill, consistent controls and a Spotlight-style input; one-click section bars in Profiles and History; `IVIEW_SNAPSHOT_DIR` window snapshots |

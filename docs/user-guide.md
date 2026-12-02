@@ -20,9 +20,9 @@ A **profile** is one target interview: your resume plus one job. The profile you
 - paste the job description, a link to the posting (it's fetched), or drop a file;
 - drop anything else (notes, project write-ups, the recruiter's email) or type a note such as "second round, system design".
 
-**Editing and deleting.** Select a profile and change anything on its tabs; edits save as you type. To delete one, use **Delete** next to its name or right-click it in the list → Delete…; both ask before deleting. Deleting removes the profile's resume, job description, stories, ready answers and prep, but your saved interview sessions stay.
+**Editing and deleting.** Select a profile and change anything in its sections (Basics, Resume, Job & Company, Stories, Documents, Ready Answers, Prep: one click each in the bar under its name); edits save as you type. To delete one, use **Delete** next to its name or right-click it in the list → Delete…; both ask before deleting. Deleting removes the profile's resume, job description, stories, ready answers and prep, but your saved interview sessions stay.
 
-**Picking the profile for this interview.** Before you start, use the profile menu in the overlay toolbar (or **Use for interviews** in Profiles & Prep). Once a session is running the choice is locked: the menu shows the profile in use, and switching or deleting it waits until you stop. A profile you create during a session doesn't become active until the next one.
+**Picking the profile for this interview.** Before you start, pick it from the context pill in the overlay toolbar, in Settings → General, or with **Use for interviews** in Profiles & Prep. Once a session is running the choice is locked: the menu shows the profile in use, and switching or deleting it waits until you stop. A profile you create during a session doesn't become active until the next one.
 
 Click **Create profile**. It becomes active immediately; in the background iView fills in the profile name, your name, the role, the company, your location and (if your note says) the interview stage, then writes your ready answers. A spinner next to the profile shows it's still working. Anything you type yourself is never overwritten. "Start blank instead" gives an empty profile.
 
@@ -54,20 +54,18 @@ The overlay floats above every window and every Space, including full-screen app
 From top to bottom:
 
 - **Toolbar:**
-  - Start/Stop with a timer;
-  - the **profile** for this interview (pick it before you start; locked while a session runs);
-  - 📖 **Ready answers** (⇧⌘G);
-  - the interview language. Changing it mid-call restarts transcription in the new language;
-  - the **mode lock** (Auto mode, or force one interview type);
-  - the **model**: "Auto" while it's picked by question type (see below), with a quick switch for the main model;
-  - the stealth badge (click it to re-test);
-  - ⚑ flag (while a session is running);
-  - Settings, Hide.
+  - **Start** (green); while a session runs it shows a red recording dot and the timer, and clicking it stops;
+  - the **context pill**: the profile for this interview, the interview type and language. Click it to switch:
+    - the **profile** (pick it before you start; locked while a session runs);
+    - the **language**. Changing it mid-call restarts transcription in the new language;
+    - the **interview type** (Auto-detect, or force one type: the mode lock);
+    - the **model**: pick by question type on or off (see below), a quick switch for the main model, and Model Settings…;
+  - on the right: the stealth shield (click it to re-test), 📖 **Ready answers** (⇧⌘G), ⚑ flag (while a session is running), Settings, and Hide (—).
 - **Notices:** short messages, plus the flag toast after ⇧⌘B.
-- **Transcript strip:** the last two lines of the conversation (You in green, Them), one line each with the newest words visible, plus live level meters for both channels.
+- **Transcript:** the last two lines of the conversation (YOU in green, THEM in yellow), one line each with the newest words visible, under live level bars for both channels.
 - **Ready panel:** before the first question, and whenever you press ⇧⌘G, the overlay shows your ready answers for the current phase of the interview (it follows the conversation; click a phase to pin another). Opening small talk includes where you are, your local time and today's weather.
 - **Answer card:**
-  - the question and its mode, and the model that answered;
+  - the question, its type, the model that answered, and ‹ 1 of 3 › to step through earlier answers;
   - the **instant line** (what to say right now) and three key points;
   - the **full script**.
 
@@ -78,17 +76,19 @@ From top to bottom:
   - if you pause mid-answer without covering anything new, a **SAY NEXT** line shows the next point above the script.
 
   System design answers come in stages you step through with ⇧⌘← / ⇧⌘→. The teleprompter follows the visible stage.
-- **Refine chips:** Shorter, More detail, Add an example, Simpler, More technical, Add metrics, Copy. Coding answers also get Solve, Explain, Debug, Optimize and Hint.
+- **Refine chips:** Shorter, More detail, Add an example, and ⋯ for Simpler, More technical, Add metrics; Copy on the right. Coding answers also get Explain, Debug, Optimize and Hint.
 - **Action bar:**
-  - Answer now, Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer);
-  - Analyze screen;
+  - **Answer** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
+  - **Screen**: click to analyze the screen, or open its menu for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.
-- **Input bar:** type a question to answer, or an instruction to refine the current answer.
+- **Input bar:** type a question and press Return. Click **Ask** to switch it to **Refine**, and the text becomes an instruction for the current answer.
+
+Before the first answer, the card shows what to do next (including a shortcut to add your resume if no profile is picked) and the main hotkeys.
 
 ## Hotkeys
 
-They work everywhere, even while your call app is focused. You can rebind them in Settings → Hotkeys.
+They work everywhere, even while your call app is focused. You can rebind them in Settings → Shortcuts.
 
 | Keys | Action |
 |---|---|
@@ -125,7 +125,7 @@ Each question is classified into one of 15 modes. Each mode has its own answer p
 - your questions for them;
 - general.
 
-To force one mode, use the mode lock in the toolbar, for example during a whole coding round.
+To force one mode, pick it under Interview type in the toolbar's context pill, for example during a whole coding round.
 
 ## Ready answers and small talk
 
@@ -157,16 +157,16 @@ You don't need to know the interview type in advance. Each question's type is de
 - The instant first line (fast model) covers the wait on Balanced and Deep answers; Fast answers skip it because they arrive about as quickly.
 - A follow-up never gets a lower tier than the answer it follows, so the thread stays consistent.
 - Screenshots always go to the vision model.
-- Change any tier, or turn routing off, in Settings → Models → By question type, or from the toolbar's model menu.
+- Change any tier, or turn routing off, in Settings → Models → By question type, or from Model in the toolbar's context pill.
 
 ## Screen analysis (coding, quizzes, diagrams)
 
-Press ⇧⌘S. iView hides itself from the capture, takes a screenshot of the chosen display (Settings → Overlay & Privacy), and sends it to the vision model together with the transcript.
+Press ⇧⌘S. iView hides itself from the capture, takes a screenshot of the chosen display (Settings → Overlay), and sends it to the vision model together with the transcript.
 
 - For a problem that doesn't fit one screen, press ⇧⌘D on each part first, then ⇧⌘S.
 - The arrow next to Analyze offers Solve, Explain, Debug my code, Optimize and Next hint (one nudge toward the solution without solving it).
 - Coding answers follow a fixed layout: Clarify, Approach, Code, Complexity, Edge cases & tests, and a Talk track to say while typing.
-- The language is set in Settings → Answers → Coding (default: auto-detect).
+- The language is set in Settings → General → Coding language (default: auto-detect).
 
 Screenshots stay in memory and are never saved.
 
@@ -217,31 +217,36 @@ When the session stops, iView also adds automatic flags for patterns it can dete
 
 ## Settings reference
 
-| Tab | Setting | Default | Notes |
+Settings has a sidebar like System Settings: click a section to open it, or type in the search field to find a setting by name (Return opens the first match).
+
+| Section | Setting | Default | Notes |
 |---|---|---|---|
-| Providers | API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Deepgram), Ollama URL | — | Stored in the Keychain. Test checks the key. OpenRouter gives one key for models from every vendor. |
-| Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; Choose lists suggested models, Refresh fetches the provider's list |
+| General | Profile | — | The profile for the next interview; locked while a session runs |
+| General | Interview language | en-US | 29 languages; answers are written in this language too |
+| General | Coding language | Auto | |
+| General | Answer automatically | On | Answers when the interviewer asks something |
+| General | Instant line first | On | A first line in about a second from the fast model |
+| General | Start on long questions early | On | When the interviewer talks for a while, the answer starts before they finish; if the question then grows, the answer is rewritten in place, keeping its opening |
+| General | Double-check answers | Off | The fast model checks each script against your resume and earlier claims |
+| Answer Style | Format: key points, bullets or full script | Bullets | |
+| Answer Style | Length: short, medium or long | Medium | About 20–40 s, 45–75 s or 90–120 s spoken |
+| Answer Style | Tone | Confident | Confident, friendly, formal, casual, humble |
+| Answer Style | Use STAR for behavioral questions | On | |
+| Answer Style | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
+| Answer Style | Custom instructions | — | Applied to every answer |
+| Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; the list button shows the provider's models and can refresh them |
 | Models | By question type: on/off and a tier per type | On, speed-first (see above) | |
+| AI Providers | API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Deepgram), Ollama URL | — | Stored in the Keychain as you type. Test checks the key. OpenRouter gives one key for models from every vendor. |
 | Speech | Engine: Auto, Deepgram only, or On-device only | Auto | Auto uses Deepgram when a key is set and falls back to on-device |
-| Speech | Interview language | en-US | 29 languages; answers are written in this language too |
-| Speech | Echo cancellation on my microphone | On | Stops the interviewer's voice leaking into your mic when you aren't using headphones |
-| Answers | Auto-answer | On | Answers when the interviewer asks something |
-| Answers | Instant line first, then the full script | On | A first line in about a second from the fast model |
-| Answers | Start answering long questions before they're finished | On | When the interviewer talks for a while, the answer starts before they finish; if the question then grows, the answer is rewritten in place, keeping its opening |
-| Answers | Double-check answers | Off | The fast model checks each script against your resume and earlier claims |
-| Answers | Format: key points, bullets or full script | Bullets | |
-| Answers | Length: short, medium or long | Medium | About 20–40 s, 45–75 s or 90–120 s spoken |
-| Answers | Tone | Confident | Confident, friendly, formal, casual, humble |
-| Answers | Use STAR for behavioral questions | On | |
-| Answers | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
-| Answers | Custom instructions | — | Applied to every answer |
-| Answers | Coding language | Auto | |
-| Answers | Automatic flags: slow first line, slow answer, slow coding / system design answer | 2 s, 4 s, 4 s | When a slow response is flagged after the session. Raise the coding / system design one if those answers are flagged too often; they think longer by design. |
-| Answers | Automatic flags: silent channel, other side's turns | 45 s, 2 turns | Flags a channel that went quiet while the other side kept talking; 0 turns flags any silence that long. A channel that never picks up sound is always flagged. |
-| Hotkeys | Every action | See the table above | Reset to defaults |
-| Overlay & Privacy | Overlay opacity | 0.92 | 0.35–1.0. Click-through is ⇧⌘X. |
-| Overlay & Privacy | Display to capture | The overlay's display | For screen analysis |
-| Overlay & Privacy | Look up today's weather for my city | On | Sends only the profile's city name to Open-Meteo at session start |
-| Overlay & Privacy | Record interview audio | Off | Saves both sides as audio files next to each session |
-| Overlay & Privacy | Open data folder, Delete all data… | | Delete removes profiles, sessions, traces, settings and API keys |
+| Speech | Interview language | en-US | Same setting as in General |
+| Speech | Echo cancellation | On | Stops the interviewer's voice leaking into your mic when you aren't using headphones |
+| Overlay | Opacity | 92 % | 35–100 %. Click-through is ⇧⌘X. |
+| Overlay | Hidden from screen sharing: Verify Now | | Runs the stealth self-test and shows the result |
+| Overlay | Display to capture | The overlay's display | For screen analysis |
+| Shortcuts | Every action, grouped by Session, Answers, Navigation and Screen | See the table above | Click a shortcut, press the new keys; Restore Defaults |
+| Privacy & Data | Record interview audio | Off | Saves both sides as audio files next to each session |
+| Privacy & Data | Look up today's weather | On | Sends only the profile's city name to Open-Meteo at session start |
+| Privacy & Data | Data folder (Show in Finder), Delete All Data… | | Delete removes profiles, sessions, traces, settings and API keys |
+| Automatic Flags | Slow first line, slow answer, slow coding or design answer | 2 s, 4 s, 4 s | When a slow response is flagged after the session. Raise the coding / design one if those answers are flagged too often; they think longer by design. |
+| Automatic Flags | Silent channel, only while the other side talks | 45 s, 2 turns | Flags a channel that went quiet while the other side kept talking; 0 turns flags any silence that long. A channel that never picks up sound is always flagged. |
 | Connectors | Claude Desktop install, Claude Code command, JSON config | | See [mcp.md](mcp.md) |

@@ -35,7 +35,7 @@ If you denied one, re-enable it in System Settings → Privacy & Security.
 
 ## API keys
 
-Open **Settings → Providers** (menu-bar icon → Settings…, or the gear in the overlay):
+Open **Settings → AI Providers** (menu-bar icon → Settings…, or the gear in the overlay):
 
 1. Paste a key for each provider you use and click **Save**. Keys are stored in the macOS Keychain, never in files.
 2. Click **Test** to check it.

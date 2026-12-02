@@ -28,7 +28,7 @@ When the classifier decides an automatic turn needs no answer (or repeats the la
 
 ## Early answers to long questions
 
-Speed matters most, so a long question doesn't wait for the interviewer to finish (Settings → Answers → "Start answering long questions before they're finished", on by default).
+Speed matters most, so a long question doesn't wait for the interviewer to finish (Settings → General → "Start on long questions early", on by default).
 
 1. **While the interviewer is still talking** (`Copilot.interviewerSpoke`, on each new stretch of finished speech): once the turn has run 5 s, counted from the first words heard (interim text, not the first finished words), and has 10 words, and passes the free pre-check, detection runs on what has been said so far. It runs again as more speech arrives, at most every 3 s (`earlyRecheckSeconds`). Speech is never dropped: if it arrives during another detection, it's checked when that finishes, and if it arrives inside the 3 s, it's checked when they're up, even if nothing more is said. The first time a check finds a question, the answer starts (`trigger: early`). A check that finds nothing does nothing visible.
 2. **When the turn ends**, detection decides the whole turn as if the early answer weren't there, exactly as replay does. Then (`Copilot.settle`):
@@ -64,7 +64,7 @@ The third column shows which interview type in the original request each mode se
 | `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation | Reverse questions |
 | `general` | Direct and concise | The fallback when classification fails or a question fits no other mode |
 
-The **mode lock** (overlay toolbar) overrides the classifier. Screen analysis defaults to `coding`.
+The **mode lock** (Interview type in the overlay's context pill) overrides the classifier. Screen analysis defaults to `coding`.
 
 ## Building the prompts
 

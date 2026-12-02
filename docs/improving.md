@@ -28,7 +28,7 @@ After the interview, in **Session History → Debrief**:
 - For each answer, rate it 👍/👎. On a 👎, write **what you needed instead**. That text is what future versions are judged against, so it is the most valuable label you can give.
 - Fix a flag's category, add a note, or flag a moment you missed.
 
-Automatic flags come from `SignalDetector`. Each has a stable `signal` name. If one fires too often for how you interview, relax it in Settings → Answers → Automatic flags:
+Automatic flags come from `SignalDetector`. Each has a stable `signal` name. If one fires too often for how you interview, relax it in Settings → Automatic Flags:
 
 | Signal | Meaning |
 |---|---|
