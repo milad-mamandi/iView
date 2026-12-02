@@ -2,7 +2,11 @@
 
 ## The menu bar
 
-iView has no Dock icon. Its menu-bar menu has:
+iView lives in the menu bar. While Settings, Profiles & Prep, Session History or Mock Interview is open, it also shows in the Dock and in ⌘-Tab, so a window left behind another app (say, while you copy a job description from the browser) is one ⌘-Tab away; it leaves the Dock when you close them. During an interview it stays out of the Dock and ⌘-Tab, so a shared screen never shows it.
+
+The usual editing shortcuts (⌘C, ⌘V, ⌘X, ⌘A, ⌘Z) work in every text field, and ⌘W closes a window.
+
+Its menu-bar menu has:
 
 - Show / Hide Overlay
 - Start / Stop Session
