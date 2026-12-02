@@ -57,7 +57,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .screening:
             return """
             Recruiter screen: crisp, positive, concise. For "tell me about yourself", give a 45–60s present→past→future pitch aimed at this JD. \
-            Answer logistics (notice period, location, visa, start date) directly from the profile. For "why are you looking", stay positive and forward-looking; never criticize an employer.
+            Answer logistics (notice period, location, visa, start date, contract, working hours) directly from the profile, with its exact figures and terms. For "why are you looking", stay positive and forward-looking; never criticize an employer.
             """
         case .motivation:
             return """
@@ -122,8 +122,9 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             return "Quiz question. Put the correct answer first in bold, then one or two sentences of justification. If several are correct, list them all."
         case .salary:
             return """
-            Compensation. Express enthusiasm, then deflect until the full scope is known, then anchor at the top of the candidate's stated range \
-            based on market data and the role's level, framed as total compensation and flexible on structure. Never reveal current salary unless the profile says it's fine. Keep it short.
+            Compensation. Express enthusiasm, then deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
+            in its currency, period and gross or net as the profile gives them, framed as total compensation and flexible on structure. \
+            With no stated range, name no number: ask what range the role has. Never reveal current salary unless the profile says it's fine. Keep it short.
             """
         case .culture:
             return "Culture / values question. Connect to the company's stated values (from the company notes or JD) with one specific example of how I work."

@@ -268,7 +268,7 @@ enum PromptRegistry {
         ]
         out += Creativity.allCases.map {
             Entry(name: "creativity.\($0.rawValue)", text: PromptLibrary.creativityRules($0),
-                  file: "Sources/iView/App/Settings.swift (Creativity.guidance) and PromptLibrary.creativityRules")
+                  file: "Sources/iView/App/Settings.swift (Creativity.guidance) and PromptLibrary.creativityRules (with factRules)")
         }
         out += InterviewMode.allCases.map {
             Entry(name: "mode.\($0.rawValue)", text: $0.playbook(AnswerSettings(), codingLanguage: "auto"),

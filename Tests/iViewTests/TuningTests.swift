@@ -22,6 +22,34 @@ struct PromptRegistryTests {
         #expect(user.contains("Led 5 people") && user.contains("INTERVIEWER: Why us?") && user.contains("follows up"))
     }
 
+    @Test func screeningFactsGoInTheBriefExactly() {
+        var p = Profile()
+        p.screening.salary = "70–80k"
+        p.screening.salaryCurrency = "EUR"
+        p.screening.salaryBasis = .gross
+        p.screening.salaryPeriod = .year
+        p.screening.noticePeriod = "One month"
+        p.screening.contractRate = "€55/hour"
+        let brief = p.brief()
+        #expect(brief.contains("Salary expectation: 70–80k (EUR, gross, per year)"))
+        #expect(brief.contains("Notice period: One month") && brief.contains("B2B / contractor rate: €55/hour"))
+        #expect(!brief.contains("Earliest start") && !brief.contains("Planned time off"))
+        #expect(Profile().brief().contains("Salary expectation") == false)
+        // Terms without a figure still reach the prompt, saying there is no figure.
+        var terms = Profile()
+        terms.screening.salaryCurrency = "EUR"
+        terms.screening.salaryBasis = .net
+        #expect(terms.brief().contains("Salary expectation: no figure set (terms: EUR, net)"))
+    }
+
+    @Test func noCreativityLevelMayInventPersonalFacts() {
+        for c in Creativity.allCases {
+            #expect(PromptRegistry.text("creativity.\(c.rawValue)")?.contains(PromptLibrary.factRules) == true, "\(c)")
+        }
+        let p = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", retriever: Retriever(profile: nil))
+        #expect(p.system().contains(PromptLibrary.factRules) && ReadyAnswers.system.contains(PromptLibrary.factRules))
+    }
+
     @Test func ledgerAtAPointInTime() {
         var a = CopilotAnswer(kind: .answer, question: "Q1", mode: .behavioral)
         a.full = "I ⟦managed a team of six⟧ there."

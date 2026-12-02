@@ -12,11 +12,20 @@ enum PromptLibrary {
     - Leave general statements and opinions unmarked. Never put markers inside code blocks.
     """
 
+    /// Facts no creativity level may invent: the candidate's own terms and circumstances.
+    static let factRules = """
+    NEVER INVENT MY PERSONAL, LEGAL OR LOGISTICS FACTS, at any creativity level: salary or rate figures and their currency, period or gross/net; \
+    notice period, start date, working hours, time off; where I live or can work, work authorization; contract terms; other interview processes. \
+    State them only as the CANDIDATE PROFILE gives them. When it doesn't, give a short answer that names no figure, date or term and offers to \
+    confirm and follow up (e.g. "I'd like to understand the full scope first, and I'm happy to come back with a number", or "Let me check the exact date and confirm it with you").
+    """
+
     static func creativityRules(_ c: Creativity) -> String {
         """
         GOING BEYOND THE RESUME (\(c.label)):
         \(c.guidance)
         Invented details must fit the candidate's real employers, dates, seniority and tech stack, must never contradict the STORY LEDGER, and should sound like lived experience: concrete, modest, specific.
+        \(factRules)
         """
     }
 
