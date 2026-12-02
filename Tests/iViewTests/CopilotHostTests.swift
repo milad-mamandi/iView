@@ -20,6 +20,7 @@ final class TestHost: CopilotHost {
         let c = Copilot(host: self)
         c.reset(context: sessionContext)
         transcript.onTurnEnd = { [weak c] u in if u.speaker == .interviewer { c?.onInterviewerTurn(u) } }
+        transcript.onText = { [weak c] speaker, _, interim in if speaker == .interviewer, !interim { c?.interviewerSpoke() } }
         return c
     }
 
@@ -98,6 +99,68 @@ extension DataFolderTests {
         copilot.startAnswer(question: "Why Acme?", mode: .motivation, isFollowUp: false)
         try await waitUntil { copilot.answers.first?.status == .done }
         #expect(copilot.answers[0].instant == "Because of the mission.") // the ready answer is the first line
+    }
+
+    // MARK: Early answers to long questions
+
+    static let opening = "So we run a payments platform that handles a lot of traffic at peak,"
+    static let ask = "how would you scale the read path?"
+
+    /// The interviewer has been talking for eight seconds and is still mid-question. (One stretch of
+    /// speech: a second one right after would wait out the re-check interval.)
+    func longQuestionSoFar(_ host: TestHost) {
+        host.transcript.apply(.final(Self.opening + " " + Self.ask), from: .interviewer, at: Date().addingTimeInterval(-8))
+    }
+
+    @Test func aLongQuestionIsAnsweredBeforeItEnds() async throws {
+        let host = TestHost()
+        let copilot = host.copilot()
+        longQuestionSoFar(host)
+        try await waitUntil { copilot.answers.first?.status == .done } // before the turn ended
+        let early = copilot.answers[0]
+        #expect(early.question.contains("scale the read path"))
+        host.transcript.apply(.utteranceEnd, from: .interviewer) // the same question, finished
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(copilot.answers.count == 1 && copilot.answers[0].question == early.question && copilot.answers[0].full == early.full)
+    }
+
+    @Test func aQuestionThatGrowsUpdatesTheEarlyAnswer() async throws {
+        let host = TestHost()
+        let prompts = PromptBox()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            prompts.add(req.messages.last?.text ?? "")
+            return FakeLLM.defaultResponse(role, req)
+        })
+        let copilot = host.copilot()
+        longQuestionSoFar(host)
+        try await waitUntil { copilot.answers.first?.status == .done }
+        let id = copilot.answers[0].id
+        host.transcript.apply(.final("And what would you change for writes across three regions with strict consistency and a tight latency budget?"),
+                              from: .interviewer)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { prompts.all.contains { $0.hasPrefix("THE FULL QUESTION") } }
+        try await waitUntil { copilot.answers.first?.status == .done }
+        // Still one answer, rewritten in place for the whole question.
+        #expect(copilot.answers.count == 1 && copilot.answers[0].id == id && copilot.answers[0].question.contains("three regions"))
+    }
+
+    @Test func withEarlyAnswersOffTheAnswerWaitsForTheTurnEnd() async throws {
+        let host = TestHost()
+        host.copilotSettings.earlyAnswers = false
+        let copilot = host.copilot()
+        longQuestionSoFar(host)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(copilot.answers.isEmpty)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { copilot.answers.first?.status == .done }
+    }
+
+    @Test func aShortTurnIsNotCheckedEarly() async throws {
+        let host = TestHost()
+        let copilot = host.copilot()
+        host.transcript.apply(.final("How would you scale the read path of a payments platform?"), from: .interviewer)
+        try await Task.sleep(for: .milliseconds(80))
+        #expect(copilot.answers.isEmpty && !copilot.detecting) // under five seconds: wait for the turn to end
     }
 }
 }

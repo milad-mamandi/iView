@@ -26,6 +26,10 @@ _Avoid_: force, manual trigger
 A detected question that is close to the question of the most recent **Answer**, which is therefore not answered again. **Recaps** and other kinds of response in between don't count as the most recent Answer.
 _Avoid_: duplicate, similar-to-last
 
+**Early answer**:
+An **Answer** started while the interviewer is still asking a long question. When the **Interviewer turn** ends it stays, or is updated in place if the question grew.
+_Avoid_: speculative answer, pre-answer
+
 **Fallback answer**:
 An **Answer** to the triggering **Interviewer turn**'s own text, given when the classifier fails but the turn plainly looks like a question (or the candidate pressed **Answer now**).
 

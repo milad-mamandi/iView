@@ -110,7 +110,11 @@ final class AppState {
             if u.speaker == .me, self.mock.active { self.mock.candidateFinishedTurn() }
         }
         transcript.onText = { [weak self] speaker, text, interim in
-            guard let self, speaker == .me else { return }
+            guard let self else { return }
+            if speaker == .interviewer {
+                if !interim { self.copilot.interviewerSpoke() }
+                return
+            }
             self.copilot.heard(text, interim: interim)
             if self.mock.active { self.mock.candidateIsSpeaking() }
         }
