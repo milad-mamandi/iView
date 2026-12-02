@@ -4,13 +4,15 @@ import Foundation
 ///   iView --replay …   re-run recorded moments with the current code and compare
 ///   iView --eval …     run the saved test cases (regression suite)
 ///   iView --costs      estimated cost of every saved session (no model calls)
+///   iView --import-transcript …   interviews transcribed elsewhere, as detection test cases (no model calls)
 /// Both read the same data folder as the app (`IVIEW_DATA_DIR` to point elsewhere).
 enum CLI {
     static let usage = """
     Usage:
       iView --replay <session-id|last|all> [--stage detect|answer|all] [--flagged] [--limit N]
                      [--model role=provider:model]... [--out DIR] [--yes]
-      iView --eval [--kind detection|answer] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes]
+      iView --eval [--kind detection|answer] [--suite NAME] [--limit N] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes]
+      iView --import-transcript <file.json|folder>... [--candidate SPEAKER] [--dry-run]
       iView --costs  estimated cost of every saved session, from its trace and your prices (no model calls)
 
       --stage    detect (default): re-run question detection on every interviewer turn (cheap: small fast-model calls)
@@ -18,7 +20,11 @@ enum CLI {
       --flagged  only moments you labeled (flags, 👎 ratings)
       --model    e.g. --model main=anthropic:claude-opus-5-5 (roles: fast, main, vision; providers: anthropic, openai, gemini, ollama)
       --from-flags  (eval) first turn every labeled flag and 👎 rating into a test case
-      --yes      allow more than 10 answer replays (each costs two model calls)
+      --yes      allow more than 10 answer replays or answer cases, or more than 200 detection cases
+      --suite    (eval) run imported cases instead of your own: a file name, "transcript" for every import, or "all"
+      --limit    (eval) at most N cases; (replay) at most N answers
+      --candidate  (import) the candidate's speaker label in the file (e.g. speaker_1); picked automatically otherwise
+      --dry-run  (import) print what each file gives without saving cases
 
     Environment: IVIEW_DATA_DIR=<folder> (default ~/Library/Application Support/iView), IVIEW_FAKE_LLM=1 (scripted model, no API calls)
     Reports are written to <data folder>/evals/runs/<timestamp>-replay|eval/ (report.md, results.json).
@@ -34,7 +40,16 @@ enum CLI {
         var models: [ModelRole: ModelRef] = [:]
         var out: URL?
         var yes = false
+        var importPaths: [String] = []
+        var candidate: String?
+        var dryRun = false
+        var suite: String?
     }
+
+    /// Detection cases an eval runs without `--yes` (each is a fast-model call).
+    static let detectionCasesWithoutConfirm = 200
+    /// Detection cases checked at once.
+    static let detectionJobs = 6
 
     struct UsageError: LocalizedError, CustomStringConvertible {
         var description: String
@@ -55,6 +70,12 @@ enum CLI {
             case "--replay":
                 if i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.target = try value(a) } else { o.target = "last" }
             case "--eval", "--costs": break
+            case "--import-transcript":
+                while i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.importPaths.append(try value(a)) }
+                guard !o.importPaths.isEmpty else { throw UsageError(description: "--import-transcript needs a file or folder") }
+            case "--candidate": o.candidate = try value(a)
+            case "--dry-run": o.dryRun = true
+            case "--suite": o.suite = try value(a)
             case "--stage":
                 o.stage = try value(a)
                 guard ["detect", "answer", "all"].contains(o.stage) else { throw UsageError(description: "--stage must be detect, answer or all") }
@@ -95,6 +116,7 @@ enum CLI {
             FileHandle.standardError.write(Data(((msg.isEmpty ? "" : "error: \(msg)\n\n") + usage + "\n").utf8))
             return msg.isEmpty ? 0 : 64
         }
+        if !o.importPaths.isEmpty { return importTranscripts(o) }
         var settings = AppSettings.load()
         if args.contains("--costs") { return costs(prices: settings.priceBook) }
         for (role, ref) in o.models { settings.models[role] = ref }
@@ -132,6 +154,40 @@ enum CLI {
               + "\(SessionCost.count(sessions.count, "session")), outside sessions \(SessionCost.format(outside.total)))")
         print(total.breakdown.split(separator: "\n").dropFirst().map { "  \($0)" }.joined(separator: "\n"))
         return 0
+    }
+
+    /// Imports transcribed interviews as detection cases (replacing each file's earlier import) and prints
+    /// what each gives. Makes no model calls.
+    static func importTranscripts(_ o: Options) -> Int32 {
+        let files = TranscriptImport.files(o.importPaths)
+        guard !files.isEmpty else {
+            FileHandle.standardError.write(Data("error: no transcripts found in \(o.importPaths.joined(separator: ", "))\n".utf8))
+            return 1
+        }
+        print("Data: \(Store.root.path)\(o.dryRun ? " (dry run: nothing saved)" : "")")
+        var total = TranscriptImport.Stats()
+        var imported = 0
+        var failed = 0
+        for url in files {
+            let name = url.deletingPathExtension().lastPathComponent
+            do {
+                let (cases, stats) = try TranscriptImport.load(url, candidate: o.candidate)
+                if !o.dryRun { EvalStore.replace(suite: TranscriptImport.suite(name), with: cases) }
+                print("\(name) [candidate \(stats.candidate)]: \(stats.line)")
+                total.add(stats)
+                imported += 1
+            } catch {
+                print("\(name): skipped, \(error.localizedDescription)")
+                failed += 1
+            }
+        }
+        print("\nTotal for \(imported) interview\(imported == 1 ? "" : "s")\(failed > 0 ? " (\(failed) skipped)" : ""): \(total.line)")
+        if !o.dryRun, imported > 0 {
+            let n = total.answer + total.dontAnswer
+            print("Saved \(n) detection cases. Run them with: scripts/eval.sh --suite transcript --kind detection --yes "
+                  + "(about \(n - total.skippedFree) fast-model calls; turns skipped free cost nothing). Add --limit N to sample.")
+        }
+        return failed > 0 && imported == 0 ? 1 : 0
     }
 
     static func loadSessions() -> [SessionRecord] {
@@ -200,13 +256,18 @@ enum CLI {
         if o.fromFlags {
             print("Added \(EvalStore.promoteLabels(sessions: loadSessions())) test case(s) from your labels.")
         }
-        var cases = EvalStore.all()
+        var cases = EvalStore.all().filter { $0.inSuite(o.suite) }
         if let k = o.kind {
             guard let kind = EvalCase.Kind(rawValue: k) else { throw UsageError(description: "--kind must be detection or answer") }
             cases = cases.filter { $0.kind == kind }
         }
+        if let limit = o.limit { cases = Array(cases.prefix(limit)) }
         guard !cases.isEmpty else {
-            print("No test cases yet. Flag moments and rate answers in the debrief, then run with --from-flags (or use Save as test case).")
+            if let suite = o.suite {
+                print("No test cases in suite “\(suite)”. Import transcripts with --import-transcript, or drop --suite to run your own cases.")
+            } else {
+                print("No test cases yet. Flag moments and rate answers in the debrief, then run with --from-flags (or use Save as test case).")
+            }
             return 0
         }
         let answerCount = cases.filter { $0.kind == .answer }.count
@@ -215,9 +276,13 @@ enum CLI {
             print("That's \(answerCount * 2) calls for answer cases. Re-run with --yes, or use --kind detection.")
             return 2
         }
+        let detectionCount = cases.count - answerCount
+        if detectionCount > detectionCasesWithoutConfirm && !o.yes && !(llm is FakeLLM) {
+            print("That's up to \(detectionCount) fast-model calls for detection cases. Re-run with --yes, or sample with --limit N.")
+            return 2
+        }
         let previous = EvalStore.lastRun()
-        var results: [EvalRunner.Result] = []
-        for c in cases { results.append(await runner.run(c)) }
+        let results = await runner.run(cases, jobs: detectionJobs)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         let dir = try RunReport.write(markdown: EvalRunner.markdown(results, previous: previous), json: enc.encode(results),

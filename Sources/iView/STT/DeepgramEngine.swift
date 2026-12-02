@@ -33,6 +33,9 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
         return nova3.contains(String(language.prefix(2))) ? "nova-3" : "nova-2"
     }
 
+    /// Silence that ends a turn (`utterance_end_ms`). Imported transcripts are split the same way (`TranscriptImport`).
+    static let turnEndSeconds: TimeInterval = 1.2
+
     static func url(language: String) -> URL {
         var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
         c.queryItems = [
@@ -45,7 +48,7 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
             .init(name: "smart_format", value: "true"),
             .init(name: "punctuate", value: "true"),
             .init(name: "endpointing", value: "400"),
-            .init(name: "utterance_end_ms", value: "1200"),
+            .init(name: "utterance_end_ms", value: String(Int(turnEndSeconds * 1000))),
             .init(name: "vad_events", value: "true"),
         ]
         return c.url!

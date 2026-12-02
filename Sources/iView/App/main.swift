@@ -13,8 +13,8 @@ if CommandLine.arguments.contains("--mcp") {
     exit(0)
 }
 
-// `iView --replay …` / `iView --eval …` / `iView --costs`: tuning and cost tools (see Sources/iView/Tuning/CLI.swift).
-if ["--replay", "--eval", "--costs"].contains(where: CommandLine.arguments.contains) {
+// `iView --replay …` / `--eval …` / `--costs` / `--import-transcript …`: tuning and cost tools (see Sources/iView/Tuning/CLI.swift).
+if ["--replay", "--eval", "--costs", "--import-transcript"].contains(where: CommandLine.arguments.contains) {
     exit(CLI.run(Array(CommandLine.arguments.dropFirst())))
 }
 
