@@ -66,7 +66,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `TranscriptTests` | Deepgram message parsing and model choice, utterance assembly, prompt formatting |
 | `ContextTests` | HTML and JSON-LD job-page import, plain text and RTF import, tolerant profile and prep decoding, fact markers |
 | `ResumeImportTests` | DOCX headers, text boxes and tables (an in-memory ZIP, and one made by `textutil`), PDF ligature repair, resume header facts, time zones from places, model fallback when a key is missing |
-| `CopilotTests` | Trivial-turn filter and one-word questions, classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
+| `CopilotTests` | Trivial-turn filter and one-word questions, when early checks are due (`EarlyCheck`), classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
 | `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
 | `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints, model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
 | `MCPTests` | MCP protocol, profile tools, connector installer, data watcher |
@@ -77,7 +77,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `DetectionTests` | Every `Detection` outcome of `QuestionDetector.decide`, its input rules, trace round-trips (old traces too), and live/replay parity |
 | `ProvidersRoutingTests` (`AnswerPlanTests`) | `AnswerPrompt.plan`: tiers, the instant-line rule, refine on the answer's own model, replayed follow-up tiers |
 | `InterviewSessionTests` | A session's single ending: saved once with its flags, or deleted after a failed start |
-| `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState`: early answers kept, rewritten from a finished or still-streaming draft, Answer now mid-turn, delayed re-checks |
+| `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState`: early answers kept, rewritten from a finished or still-streaming draft, Answer now mid-turn, delayed re-checks, no re-check without a question in the new speech |
 | `RecordedSessionTests` | The record + trace merge rule, and the conversation as live saw it at a moment |
 | `TranscriberTests`, `SilenceWatchTests` | Engine fallback at start and mid-session, a missing Deepgram key, silence tracing, and a mock whose start fails |
 | `TuningTests` | Prompt registry, QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
