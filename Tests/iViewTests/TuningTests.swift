@@ -42,10 +42,15 @@ struct PromptRegistryTests {
         #expect(terms.brief().contains("Salary expectation: no figure set (terms: EUR, net)"))
     }
 
-    @Test func aiToolsMode() {
+    @Test func aiToolsModeAndOneLineQuizAnswers() {
         // "How do you use AI tools?" is its own mode, known to the classifier and registered.
         #expect(InterviewMode.from("aiTools") == .aiTools && InterviewMode.from("ai_tools") == .aiTools)
         #expect(QuestionDetector.systemPrompt.contains("- aiTools: ") && PromptRegistry.text("mode.aiTools") != nil)
+        // Quiz answers come first, alone on one line, whatever the answer style.
+        let quiz = InterviewMode.assessment.playbook(AnswerSettings(), codingLanguage: "auto")
+        #expect(quiz.contains("Line 1: the answer alone"))
+        // The style rules give way to the mode's, so a one-line quiz answer isn't turned into bullets.
+        #expect(PromptLibrary.styleRules(AnswerSettings()).hasPrefix("STYLE (unless the MODE says otherwise)"))
         let p = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", retriever: Retriever(profile: nil))
         #expect(p.plan(question: "What does ACID stand for?", mode: .assessment, isFollowUp: false, previousTier: nil).instant == nil)
         // An AI-tools answer is balanced, gets an instant line while it streams, and is double-checked.

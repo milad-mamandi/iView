@@ -30,7 +30,7 @@ enum PromptLibrary {
     }
 
     static func styleRules(_ a: AnswerSettings) -> String {
-        var s = "STYLE: tone \(a.tone.label.lowercased()); spoken length \(a.length.guidance). "
+        var s = "STYLE (unless the MODE says otherwise): tone \(a.tone.label.lowercased()); spoken length \(a.length.guidance). "
         switch a.format {
         case .keyPoints: s += "Format as 3–5 terse key points the candidate can glance at and expand on aloud."
         case .bullets: s += "Format as short first-person bullets, each a sentence the candidate can say as-is."

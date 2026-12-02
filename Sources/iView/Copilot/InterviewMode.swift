@@ -59,7 +59,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .systemDesign: "design a system/service/architecture end to end"
         case .sqlData: "write a SQL query, data modeling, analytics, statistics or ML questions"
         case .productCase: "product sense, case interviews, market sizing, metrics, estimation"
-        case .assessment: "multiple-choice or short-answer quiz questions"
+        case .assessment: "multiple-choice or short-answer quiz questions, and rapid-fire questions with one short right answer that needs no explanation ('what does ACID stand for?', 'which status code means…?'); 'explain', 'how does' and 'why' questions are technical"
         case .salary: "compensation expectations, current salary, negotiation"
         case .culture: "values, teamwork, how you work, culture add"
         case .aiTools: "the candidate's own use of AI tools (Copilot, ChatGPT, Claude, Cursor…) in their work, and their stance on working with them; how an AI technology works is technical"
@@ -139,7 +139,11 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             → success metrics (north star plus guardrails) → risks. For estimation, state assumptions and show the math step by step.
             """
         case .assessment:
-            return "Quiz question. Put the correct answer first in bold, then one or two sentences of justification. If several are correct, list them all."
+            return """
+            Quiz or rapid-fire question with one right answer. Line 1: the answer alone, in bold, short enough to say in one breath \
+            (for multiple choice, the letter and the option; if several are correct, all of them). Then at most two short sentences on why, \
+            as I'd say them. No headers, bullets or fact markers (⟪ ⟫ ⟦ ⟧). This overrides the STYLE format and length.
+            """
         case .salary:
             return """
             Compensation. Express enthusiasm, then deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
