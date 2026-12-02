@@ -68,6 +68,8 @@ final class AppState {
     let transcriber: LiveTranscriber
     let profiles = ProfileStore()
     let sessions = SessionStore()
+    /// Estimated costs of saved sessions (Session History).
+    let costs = SessionCosts()
     var reportsInProgress: Set<UUID> = []
     var qaInProgress: Set<UUID> = []
     private(set) var mock: MockInterviewer!

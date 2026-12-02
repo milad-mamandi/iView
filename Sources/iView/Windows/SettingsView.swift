@@ -84,7 +84,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "profile language auto answer instant line early verify coding"
         case .answers: "format length tone star creativity invented custom instructions"
-        case .models: "fast main vision routing tier balanced deep claude gpt"
+        case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
         case .overlay: "opacity stealth screen share hidden capture display screenshot"
@@ -283,6 +283,63 @@ struct ModelsSettings: View {
             roleSection(role)
         }
         routingSection
+        pricesSection
+    }
+
+    /// Prices for the models in use and for Deepgram; blank fields use the built-in price.
+    @ViewBuilder private var pricesSection: some View {
+        @Bindable var state = state
+        let used = ModelRole.allCases.compactMap { state.settings.models[$0] }
+        let unique = used.reduce(into: [ModelRef]()) { if !$0.contains($1) { $0.append($1) } }
+        Section {
+            ForEach(unique, id: \.self) { ref in
+                let builtIn = PriceBook().price(provider: ref.provider.rawValue, model: ref.model)
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        priceField(ref.model, \.input, placeholder: builtIn?.input)
+                        Text("in").foregroundStyle(.secondary)
+                        priceField(ref.model, \.output, placeholder: builtIn?.output)
+                        Text("out").foregroundStyle(.secondary)
+                    }
+                } label: {
+                    Text(ref.model)
+                    Text(builtIn == nil && state.settings.priceOverrides[ref.model] == nil
+                         ? "No built-in price: enter one to include it in costs"
+                         : "$ per million tokens")
+                }
+            }
+            LabeledContent {
+                TextField("", value: $state.settings.speechPricePerMinute, format: .number,
+                          prompt: Text(String(PriceBook().speechRate(language: state.settings.language))))
+                    .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 80)
+            } label: {
+                Text("Deepgram")
+                Text("$ per minute of audio, per side")
+            }
+        } header: {
+            Text("Prices")
+        } footer: {
+            Text("Used to estimate what each session costs (Session History, and live in the overlay). Leave a field blank to use the built-in price, last checked \(PriceBook.checked). Your provider's bill is the final word.")
+        }
+    }
+
+    private func priceField(_ model: String, _ key: WritableKeyPath<ModelPrice, Double>, placeholder: Double?) -> some View {
+        let binding = Binding<Double?>(
+            get: { state.settings.priceOverrides[model]?[keyPath: key] },
+            set: { value in
+                let base = PriceBook().price(provider: "", model: model) ?? ModelPrice(0, 0)
+                var price = state.settings.priceOverrides[model] ?? base
+                if let value {
+                    price[keyPath: key] = value
+                    state.settings.priceOverrides[model] = price
+                } else if state.settings.priceOverrides[model] != nil {
+                    // Clearing a field drops the override only if the other one is back to built-in too.
+                    price[keyPath: key] = base[keyPath: key]
+                    state.settings.priceOverrides[model] = price == base ? nil : price
+                }
+            })
+        return TextField("", value: binding, format: .number, prompt: Text(placeholder.map { String($0) } ?? "—"))
+            .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 70)
     }
 
     private func roleTitle(_ role: ModelRole) -> String {

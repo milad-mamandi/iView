@@ -17,6 +17,7 @@ struct TranscriptStrip: View {
                 Spacer()
                 if state.isRunning {
                     Text(state.transcriber.engineName).font(.system(size: 10)).foregroundStyle(OV.dim)
+                    LiveCost()
                 }
             }
             if lines.isEmpty {
@@ -79,5 +80,25 @@ struct LevelMeter: View {
             Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(ok ? OV.text.opacity(0.75) : OV.dim)
         }
         .tip(ok ? "\(label) audio is coming in" : "\(label) audio isn't available yet")
+    }
+}
+
+/// What this session has cost so far: model calls plus Deepgram time, refreshed every few seconds.
+private struct LiveCost: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 2)) { context in
+            if let session = state.session {
+                let cost = SessionCost(events: session.costEvents, prices: state.settings.priceBook, now: context.date)
+                HStack(spacing: 3) {
+                    Image(systemName: "dollarsign.circle")
+                    Text(SessionCost.format(cost.total).replacingOccurrences(of: "$", with: "")).monospacedDigit()
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(OV.dim)
+                .tip(cost.breakdown + "\nAn estimate from your token counts and list prices.")
+            }
+        }
     }
 }

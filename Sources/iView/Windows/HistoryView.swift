@@ -21,6 +21,7 @@ struct HistoryRootView: View {
                             if flags > 0 { Label("\(flags)", systemImage: "flag.fill").foregroundStyle(.red).labelStyle(.titleAndIcon) }
                             if s.inProgress { Text("· recording").foregroundStyle(.red) }
                             if s.endReason == .interrupted { Text("· recovered").foregroundStyle(.orange) }
+                            if let c = state.costs.cost(s.id), !c.isEmpty { Text("· \(SessionCost.format(c.total))") }
                         }
                         .font(.caption).sidebarText(secondary: true)
                     }
@@ -28,6 +29,13 @@ struct HistoryRootView: View {
                 }
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 260)
+            .safeAreaInset(edge: .bottom) { CostTotal() }
+            .task(id: state.sessions.sessions.map(\.id)) {
+                state.costs.ensure(state.sessions.sessions.map(\.id), prices: state.settings.priceBook)
+            }
+            .onChange(of: state.settings.priceBook) {
+                state.costs.ensure(state.sessions.sessions.map(\.id), prices: state.settings.priceBook)
+            }
             .toolbar {
                 ToolbarItem {
                     Button { showInsights = true; showAsk = false; selection = nil } label: { Label("Insights", systemImage: "chart.bar.xaxis") }
@@ -55,6 +63,34 @@ struct HistoryRootView: View {
             }
         }
         .onChange(of: selection) { if selection != nil { showAsk = false; showInsights = false } }
+    }
+}
+
+/// The estimated cost of every saved session, under the session list.
+private struct CostTotal: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let ids = state.sessions.sessions.map(\.id)
+        let total = state.costs.total(ids)
+        if !ids.isEmpty {
+            VStack(spacing: 0) {
+                Divider()
+                HStack {
+                    Text("Total so far")
+                    Spacer()
+                    if total.sessions < ids.count {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Text(SessionCost.format(total.dollars)).monospacedDigit().fontWeight(.semibold)
+                }
+                .font(.callout)
+                .sidebarText()
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .help("Estimated cost of all \(ids.count) saved sessions, their reports included, from token counts and list prices. Profile prep isn't included.")
+            }
+            .background(.bar)
+        }
     }
 }
 
@@ -89,8 +125,15 @@ private struct SessionDetail: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(session.title).font(.title2.weight(.semibold))
-                    Text("\(session.startedAt.formatted(date: .complete, time: .shortened)) · \(max(1, Int(session.duration / 60))) min · \(session.utterances.count) turns")
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 0) {
+                        Text("\(session.startedAt.formatted(date: .complete, time: .shortened)) · \(max(1, Int(session.duration / 60))) min · \(session.utterances.count) turns")
+                        if let cost = state.costs.cost(session.id), !cost.isEmpty {
+                            Text(" · \(SessionCost.format(cost.total))")
+                            Image(systemName: "info.circle").font(.caption).padding(.leading, 3)
+                                .help(cost.breakdown + "\nAn estimate from token counts and list prices.")
+                        }
+                    }
+                    .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(state.reportsInProgress.contains(session.id) ? "Generating…" : (session.report == nil ? "Generate report" : "Regenerate report")) {
