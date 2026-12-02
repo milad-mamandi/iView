@@ -3,6 +3,7 @@ import Foundation
 /// Command-line tuning tools, run from the app binary like `--mcp`:
 ///   iView --replay …   re-run recorded moments with the current code and compare
 ///   iView --eval …     run the saved test cases (regression suite)
+///   iView --costs      estimated cost of every saved session (no model calls)
 /// Both read the same data folder as the app (`IVIEW_DATA_DIR` to point elsewhere).
 enum CLI {
     static let usage = """
@@ -10,6 +11,7 @@ enum CLI {
       iView --replay <session-id|last|all> [--stage detect|answer|all] [--flagged] [--limit N]
                      [--model role=provider:model]... [--out DIR] [--yes]
       iView --eval [--kind detection|answer] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes]
+      iView --costs  estimated cost of every saved session, from its trace and your prices (no model calls)
 
       --stage    detect (default): re-run question detection on every interviewer turn (cheap: small fast-model calls)
                  answer: regenerate answers and have the main model judge old vs new (2 calls per answer)
@@ -52,7 +54,7 @@ enum CLI {
             switch a {
             case "--replay":
                 if i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.target = try value(a) } else { o.target = "last" }
-            case "--eval": break
+            case "--eval", "--costs": break
             case "--stage":
                 o.stage = try value(a)
                 guard ["detect", "answer", "all"].contains(o.stage) else { throw UsageError(description: "--stage must be detect, answer or all") }
@@ -94,6 +96,7 @@ enum CLI {
             return msg.isEmpty ? 0 : 64
         }
         var settings = AppSettings.load()
+        if args.contains("--costs") { return costs(prices: settings.priceBook) }
         for (role, ref) in o.models { settings.models[role] = ref }
         let llm = LLMService.client(settings: settings)
         let modelsLine = ModelRole.allCases.map { "\($0.rawValue)=\(llm.model($0).provider.rawValue):\(llm.model($0).model)" }.joined(separator: " ")
@@ -105,6 +108,29 @@ enum CLI {
             FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
             return 1
         }
+    }
+
+    /// Prints each saved session's estimated cost, newest first, and the total.
+    static func costs(prices: PriceBook) -> Int32 {
+        let sessions = Store.loadAll(SessionRecord.self, in: "sessions").sorted { $0.startedAt > $1.startedAt }
+        print("Data: \(Store.root.path) · built-in prices checked \(PriceBook.checked)\n")
+        var total = SessionCost(events: [], prices: prices)
+        for s in sessions {
+            let c = SessionCost(events: Tracer.read(s.id), prices: prices)
+            total.models += c.models
+            total.speech += c.speech
+            total.calls += c.calls
+            total.unpricedCalls += c.unpricedCalls
+            total.speechMinutes += c.speechMinutes
+            for (k, v) in c.byPurpose { total.byPurpose[k, default: 0] += v }
+            let date = s.startedAt.formatted(date: .abbreviated, time: .shortened)
+            let line = "\(SessionCost.format(c.total).padding(toLength: 8, withPad: " ", startingAt: 0)) "
+                + "\(date) · \(max(1, Int(s.duration / 60))) min · \(s.title)"
+            print(line + (Tracer.exists(s.id) ? "" : " (no trace: not costed)"))
+        }
+        print("\nTotal: \(SessionCost.format(total.total)) across \(sessions.count) sessions")
+        print(total.breakdown.split(separator: "\n").dropFirst().map { "  \($0)" }.joined(separator: "\n"))
+        return 0
     }
 
     static func loadSessions() -> [SessionRecord] {
