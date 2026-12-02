@@ -59,8 +59,10 @@ enum ReadyAnswers {
             out.append(ReadyAnswer(phase: .opening, prompt: "Where are you based? Where are you calling from?",
                                    answer: "I'm in \(facts.place).", live: true))
         }
-        out.append(ReadyAnswer(phase: .opening, prompt: "What time is it there? What time zone are you in?",
-                               answer: "It's \(facts.localTime(now)) here, \(facts.timeZoneDescription(now)).", live: true))
+        if facts.zone != nil {
+            out.append(ReadyAnswer(phase: .opening, prompt: "What time is it there? What time zone are you in?",
+                                   answer: "It's \(facts.localTime(now)) here, \(facts.timeZoneDescription(now)).", live: true))
+        }
         if let w = facts.weatherSentence() {
             out.append(ReadyAnswer(phase: .opening, prompt: "How's the weather there?",
                                    answer: "It's \(w) here\(facts.city.isEmpty ? "" : " in \(facts.city)") today.", live: true))

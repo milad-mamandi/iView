@@ -36,8 +36,9 @@ enum AudioError: LocalizedError {
 
 final class MicCapture: AudioSource {
     var onBuffer: ((AVAudioPCMBuffer) -> Void)?
-    private let engine = AVAudioEngine()
-    private let echoCancellation: Bool
+    /// Posts `.AVAudioEngineConfigurationChange` when the input device changes (it then stops).
+    let engine = AVAudioEngine()
+    let echoCancellation: Bool
 
     init(echoCancellation: Bool) { self.echoCancellation = echoCancellation }
 
@@ -174,7 +175,8 @@ final class SystemAudioTap: AudioSource {
     }
 
     private static func defaultOutputUID() -> String? {
-        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultSystemOutputDevice,
+        // The output device sounds play on (not the alert-sound device), so the tap runs on its clock.
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
                                               mScope: kAudioObjectPropertyScopeGlobal,
                                               mElement: kAudioObjectPropertyElementMain)
         var device = AudioObjectID(kAudioObjectUnknown)
@@ -187,6 +189,93 @@ final class SystemAudioTap: AudioSource {
         guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &uid) == noErr, let uid else { return nil }
         return uid.takeRetainedValue() as String
     }
+}
+
+extension SystemAudioTap {
+    /// Whether any other process is sending audio to an output right now (a call, a video…).
+    /// A tap that delivers only digital silence while this is true lacks the recording permission.
+    static func otherProcessIsPlaying() -> Bool {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                              mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return false }
+        var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &objects) == noErr else { return false }
+        let own = getpid()
+        for object in objects {
+            var pid: pid_t = 0
+            var running: UInt32 = 0
+            var pidSize = UInt32(MemoryLayout<pid_t>.size), runSize = UInt32(MemoryLayout<UInt32>.size)
+            var pidAddr = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyPID, mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var runAddr = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyIsRunningOutput,
+                                                     mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            guard AudioObjectGetPropertyData(object, &pidAddr, 0, nil, &pidSize, &pid) == noErr, pid != own,
+                  AudioObjectGetPropertyData(object, &runAddr, 0, nil, &runSize, &running) == noErr else { continue }
+            if running != 0 { return true }
+        }
+        return false
+    }
+}
+
+/// Calls back (on the main queue) when the default output or input device changes, e.g. AirPods
+/// connecting as a call starts. Capture built on the old device would go quiet.
+final class DefaultDeviceListener {
+    private var registered: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+
+    init(output: @escaping () -> Void, input: @escaping () -> Void) {
+        for (selector, handler) in [(kAudioHardwarePropertyDefaultOutputDevice, output), (kAudioHardwarePropertyDefaultInputDevice, input)] {
+            var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+            let block: AudioObjectPropertyListenerBlock = { _, _ in handler() }
+            if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main, block) == noErr {
+                registered.append((addr, block))
+            }
+        }
+    }
+
+    func cancel() {
+        for (addr, block) in registered {
+            var a = addr
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &a, .main, block)
+        }
+        registered = []
+    }
+
+    deinit { cancel() }
+}
+
+/// The "System Audio Recording" permission. There's no public API for it: without it a tap is
+/// created fine and records silence. This asks TCC directly (as Apple's own tools do), and
+/// reports `.unknown` if that isn't possible on this macOS.
+enum SystemAudioPermission {
+    enum Status: String { case authorized, denied, unknown }
+
+    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private typealias Request = @convention(c) (CFString, CFDictionary?, @escaping (Bool) -> Void) -> Void
+    private static let service = "kTCCServiceAudioCapture" as CFString
+    private static let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW)
+
+    static var status: Status {
+        guard let tcc, let sym = dlsym(tcc, "TCCAccessPreflight") else { return .unknown }
+        switch unsafeBitCast(sym, to: Preflight.self)(service, nil) {
+        case 0: return .authorized
+        case 1: return .denied
+        default: return .unknown
+        }
+    }
+
+    /// Shows the system prompt if the user hasn't answered yet. Returns whether access is granted.
+    static func request() async -> Bool {
+        guard let tcc, let sym = dlsym(tcc, "TCCAccessRequest") else { return false }
+        let request = unsafeBitCast(sym, to: Request.self)
+        return await withCheckedContinuation { c in request(service, nil) { c.resume(returning: $0) } }
+    }
+
+    static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!
+    static let howToAllow = "Allow iView in System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only, then start the session again."
 }
 
 // MARK: Conversion

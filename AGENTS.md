@@ -26,7 +26,7 @@ swift build                    # debug build
 - Run tests with the sandbox **disabled**. They use temp folders and localhost listeners.
 - All tests must pass before a merge. There are about 100, and they take under a second once built.
 - For key-free runs, use `IVIEW_FAKE_LLM=1` (scripted model), `IVIEW_NO_AUDIO=1` (typed input only) and `IVIEW_DATA_DIR=<tmp>` (scratch data). Launch the binary directly (`build/iView.app/Contents/MacOS/iView`), because `open` drops environment variables.
-- The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …`, `--eval …` and `--costs` ([docs/tuning.md](docs/tuning.md)).
+- The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …`, `--eval …` and `--costs` ([docs/tuning.md](docs/tuning.md)), plus `--extract <file>` (what a resume imports as) and `--audio-check [--play]` ([docs/development.md](docs/development.md#scripts)).
 - You can't see the screen unless the user grants screen recording. To check UI changes, run with `IVIEW_SNAPSHOT_DIR=<tmp>` (plus the variables above) and read the PNGs it writes ([docs/development.md](docs/development.md#looking-at-the-ui-without-screen-recording)). Verify behavior through tests, the CLI, `--mcp` over stdio, and the data folder.
 
 ## Toolchain gotchas (Command Line Tools, no Xcode)
@@ -47,10 +47,10 @@ swift build                    # debug build
 | Path | What |
 |---|---|
 | `Sources/iView/App/` | `main.swift` (mode switch), `Snapshot` (window PNGs for UI checks), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers), `AppSettings`, hotkeys, `Log`, `Local` |
-| `Audio/`, `STT/` | Mic and system-audio capture, Deepgram and Apple engines, `LiveTranscriber`, `Transcript` |
+| `Audio/`, `STT/` | Mic and system-audio capture (permission, device-change listener, `AudioCheck`), Deepgram and Apple engines, `LiveTranscriber` (with capture health checks), `Transcript` |
 | `LLM/` | Providers (raw HTTP + SSE), `LLMClient` (traced `stream` / `complete` / `completeJSON`), `LLMService`, `FakeLLM` |
 | `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `InterviewMode` (15 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), teleprompter |
-| `Context/` | `Profile`, `ProfileStore`, document import, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswers`, `LocalFacts`/`WeatherService` |
+| `Context/` | `Profile`, `ProfileStore`, document import (`DocumentImporter`, `DocxReader`, `PDFText`), `ResumeFacts` (header basics without a model), `TimeZoneResolver`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswers`, `LocalFacts`/`WeatherService` |
 | `History/` | `SessionRecord`/`SessionStore`, `InterviewSession` (running), `RecordedSession` (past: record + trace, one merge rule), flags and ratings, reports, recovery, `DebriefModel`, `CopilotQA` |
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |
 | `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `Insights`, `CLI` |

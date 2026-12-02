@@ -54,7 +54,7 @@ Every call reloads profiles and sessions from disk first. Tools that take `profi
 | `list_profiles` | — | Profiles with their IDs; the active one is marked |
 | `get_profile` | `profile_id?` | Full context: resume, JD, notes, stories, documents, prep summary |
 | `create_profile` | `name`, `target_role?`, `company?`, `stage?`, `candidate_name?`, `resume_text?`, `job_description?`, `company_notes?`, `salary_expectation?`, `logistics?`, `set_active?` (default true) | Creates a profile |
-| `update_profile` | `profile_id?` plus any of `name`, `target_role`, `company`, `stage`, `candidate_name`, `resume_text`, `job_description`, `jd_source_url`, `company_notes`, `salary_expectation`, `logistics`, `why_leaving`, `custom_instructions` | Replaces only the fields passed |
+| `update_profile` | `profile_id?` plus any of `name`, `target_role`, `company`, `stage`, `candidate_name`, `resume_text`, `job_description`, `jd_source_url`, `company_notes`, `salary_expectation`, `logistics`, `why_leaving`, `custom_instructions`, `city`, `region`, `country`, `time_zone` | Replaces only the fields passed (`time_zone` must be an IANA name, or empty to follow the place) |
 | `set_active_profile` | `profile_id` | Chooses the profile the overlay uses |
 | `add_company_notes` | `notes`, `profile_id?` | Appends dated research to the company notes |
 | `add_document` | `name`, `text`, `profile_id?` | Attaches a context document |

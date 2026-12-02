@@ -86,7 +86,10 @@ extension DataFolderTests {
         t.onNotice = { _, text in notices.append(text) }
         try await t.start(settings: s)
         #expect(t.engineName == "On-device" && fakes.made.filter(\.running).count == 2)
-        #expect(traced(tracer, state: "fallback").count == 1 && notices.contains { $0.contains("Deepgram unavailable") })
+        // Said with the "Listening" notice, not before it (where it would be replaced at once).
+        let startWarnings = t.takeStartWarnings().map(\.text)
+        #expect(traced(tracer, state: "fallback").count == 1 && startWarnings.contains { $0.contains("Deepgram unavailable") })
+        #expect(notices.isEmpty && t.takeStartWarnings().isEmpty)
         await t.stop()
         #expect(fakes.made.allSatisfy { !$0.running })
     }

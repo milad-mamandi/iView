@@ -25,9 +25,14 @@ enum DocumentImporter {
         var text: String?
         switch ext {
         case "pdf":
-            text = PDFDocument(url: url)?.string
+            text = PDFText.text(from: url)
         case "txt", "md", "markdown", "text":
-            text = try? String(contentsOf: url, encoding: .utf8)
+            text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+        case "docx":
+            // Our own reader keeps headers, footers and text boxes; the system importer is the fallback.
+            text = DocxReader.text(from: url)
+                ?? (try? NSAttributedString(url: url, options: [.documentType: NSAttributedString.DocumentType.officeOpenXML],
+                                            documentAttributes: nil).string)
         default:
             var options: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
             switch ext {
@@ -106,9 +111,20 @@ enum DocumentImporter {
         return nil
     }
 
+    private static let ligatures: [String: String] = ["\u{FB00}": "ff", "\u{FB01}": "fi", "\u{FB02}": "fl", "\u{FB03}": "ffi",
+                                                       "\u{FB04}": "ffl", "\u{FB05}": "st", "\u{FB06}": "st"]
+
     static func clean(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: "\n")
+        var text = text
+        for (lig, letters) in ligatures where text.contains(lig) { text = text.replacingOccurrences(of: lig, with: letters) }
+        return text.replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            // Control characters (bar tab and newline) and unmapped glyphs left by PDF fonts.
+            .replacingOccurrences(of: "[\\x{0000}-\\x{0008}\\x{000B}\\x{000C}\\x{000E}-\\x{001F}\\x{FFFD}\\x{E000}-\\x{F8FF}]", with: " ",
+                                  options: .regularExpression)
             .replacingOccurrences(of: "[ \\t\\u{00A0}]+", with: " ", options: .regularExpression)
+            // Lines that are only icons or bullets (contact-line icon fonts): "• •", "| |".
+            .replacingOccurrences(of: "(?m)^[ \\t•·|▪◦●○■□➤►–—-]+$", with: "", options: .regularExpression)
             .replacingOccurrences(of: " *\\n *", with: "\n", options: .regularExpression)
             .replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)

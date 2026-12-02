@@ -178,10 +178,11 @@ private struct BasicsTab: View {
                 TextField("City", text: $profile.city, prompt: Text("e.g. Berlin"))
                 TextField("State or region", text: $profile.region, prompt: Text("Optional"))
                 TextField("Country", text: $profile.country, prompt: Text("e.g. Germany"))
+                TimeZonePicker(profile: $profile)
             } header: {
                 Text("Where you are")
             } footer: {
-                Text("For small talk: \"where are you based?\", the time there, today's weather. Weather is looked up for this city when a session starts (Settings → Privacy & Data).")
+                Text("For small talk: \"where are you based?\", the time there, today's weather. The time zone follows the place unless you pick one. Weather is looked up for this city when a session starts (Settings → Privacy & Data).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Screening answers") {
@@ -194,6 +195,26 @@ private struct BasicsTab: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// The profile's time zone: automatic (from the place) or one picked from the list.
+private struct TimeZonePicker: View {
+    @Binding var profile: Profile
+    private static let zones = TimeZone.knownTimeZoneIdentifiers.sorted()
+
+    var body: some View {
+        var auto = profile
+        auto.timeZone = ""
+        let resolved = LocalFacts(profile: auto)
+        let autoLabel = resolved.isEmpty ? "Automatic: this Mac's (\(TimeZone.current.identifier))"
+            : resolved.zone.map { "Automatic: \($0.identifier)\(resolved.timeZoneIsGuess ? " (main zone; set yours)" : "")" }
+            ?? "Automatic: unknown (add a country or pick one)"
+        return Picker("Time zone", selection: $profile.timeZone) {
+            Text(autoLabel).tag("")
+            Divider()
+            ForEach(Self.zones, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
+        }
     }
 }
 
@@ -227,6 +248,7 @@ private struct ResumeTab: View {
             if let (name, text) = try DocumentImporter.pickFile() {
                 profile.resumeText = text
                 profile.resumeFileName = name
+                ResumeFacts.parse(text).apply(to: &profile) // fills empty basics only
                 error = nil
             }
         } catch { self.error = error.localizedDescription }

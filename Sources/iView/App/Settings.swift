@@ -31,6 +31,21 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// The model to use for a role when this provider stands in for one without a key.
+    func defaultModel(for role: ModelRole) -> String? {
+        let fast = role == .fast
+        switch self {
+        case .anthropic: return fast ? "claude-haiku-5-5" : "claude-sonnet-5-5"
+        case .openai: return fast ? "gpt-5-mini" : "gpt-5"
+        case .gemini: return fast ? "gemini-2.5-flash" : "gemini-2.5-pro"
+        case .xai: return fast ? "grok-4-fast" : "grok-4"
+        case .mistral: return fast ? "mistral-small-latest" : "mistral-large-latest"
+        case .deepseek: return role == .vision ? nil : "deepseek-chat" // no image input
+        case .openrouter: return fast ? "anthropic/claude-haiku-5.5" : "anthropic/claude-sonnet-5.5"
+        case .ollama: return nil
+        }
+    }
+
     /// Model IDs offered before the provider's own list is fetched.
     var suggestedModels: [String] {
         switch self {
@@ -266,6 +281,9 @@ struct AppSettings: Codable, Equatable {
     var routing = ModelRouting()
     /// Look up today's weather for the profile's city at session start (sends only the city name to Open-Meteo).
     var fetchWeather = true
+    /// When a role's provider has no API key, call the same model through OpenRouter, or another
+    /// provider you've saved a key for (`ModelFallback`). Off: such calls fail instead.
+    var useOtherProviders = true
     /// Your own prices per model ID, overriding the built-in ones (Settings → Models → Prices).
     var priceOverrides: [String: ModelPrice] = [:]
     /// Your Deepgram price per stream-minute; nil uses the built-in rate.
@@ -323,6 +341,7 @@ struct AppSettings: Codable, Equatable {
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
         routing = (try? c.decode(ModelRouting.self, forKey: .routing)) ?? d.routing
         fetchWeather = (try? c.decode(Bool.self, forKey: .fetchWeather)) ?? d.fetchWeather
+        useOtherProviders = (try? c.decode(Bool.self, forKey: .useOtherProviders)) ?? d.useOtherProviders
         let prices = (try? c.decode([String: Lossy<ModelPrice>].self, forKey: .priceOverrides)) ?? [:]
         priceOverrides = prices.compactMapValues(\.value)
         speechPricePerMinute = try? c.decode(Double.self, forKey: .speechPricePerMinute)

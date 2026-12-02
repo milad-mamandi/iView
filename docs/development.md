@@ -19,8 +19,14 @@
 | `scripts/bundle.sh` | `swift build -c release`, assembles `build/iView.app` (Info.plist, git commit stamp), signs it with "iView Local Signing" if present, otherwise ad hoc. `CONFIG=debug` for a debug build. |
 | `scripts/make-signing-cert.sh` | Creates the self-signed "iView Local Signing" identity in your login keychain, once, so privacy permissions survive rebuilds |
 | `scripts/run.sh` | Quits the running app, bundles, opens it |
+| `scripts/install.sh` | Quits the running app, bundles, replaces `/Applications/iView.app` with the new build, opens it |
 | `scripts/test.sh` | `swift test` with the TestingMacros retry; passes arguments through (e.g. `--filter TraceTests`) |
 | `scripts/replay.sh`, `scripts/eval.sh` | Bundle, then `iView --replay` / `--eval` ([tuning.md](tuning.md)). `SKIP_BUILD=1` skips the build. |
+
+Two diagnostic modes of the binary (`Tuning/Diagnostics.swift`) help with field reports:
+
+- `iView --extract [--full] <file>…` prints what importing each file gives: the text, and the name, headline, place and time zone read from it. Nothing is saved. Use it on a resume that imports badly.
+- `iView --audio-check [--play] [seconds]` reports what the microphone and the system audio tap deliver (`AudioCheck`). Run from a terminal, permission is the terminal's; the in-app **Check audio** button runs it as iView.
 
 ## Environment variables
 
@@ -59,6 +65,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `LLMParsingTests` | SSE parsing, request bodies and usage capture for each provider; JSON extraction; traced streams |
 | `TranscriptTests` | Deepgram message parsing and model choice, utterance assembly, prompt formatting |
 | `ContextTests` | HTML and JSON-LD job-page import, plain text and RTF import, tolerant profile and prep decoding, fact markers |
+| `ResumeImportTests` | DOCX headers, text boxes and tables (an in-memory ZIP, and one made by `textutil`), PDF ligature repair, resume header facts, time zones from places, model fallback when a key is missing |
 | `CopilotTests` | Trivial-turn filter, classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
 | `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
 | `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints, model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |

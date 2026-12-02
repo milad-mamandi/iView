@@ -84,7 +84,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "profile language auto answer instant line early verify coding"
         case .answers: "format length tone star creativity invented custom instructions"
-        case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars"
+        case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
         case .overlay: "opacity stealth screen share hidden capture display screenshot"
@@ -281,6 +281,12 @@ struct ModelsSettings: View {
     var body: some View {
         ForEach(ModelRole.allCases) { role in
             roleSection(role)
+        }
+        Section {
+            @Bindable var state = state
+            DetailToggle(title: "Use another provider when a key is missing",
+                         detail: "Calls the same model through OpenRouter, or another provider you've saved a key for. Off: those calls fail.",
+                         isOn: $state.settings.useOtherProviders)
         }
         routingSection
         pricesSection
@@ -582,6 +588,48 @@ private struct SpeechSettings: View {
             Text("Microphone")
         } footer: {
             Text("Your microphone is labeled “You” and the call's audio “Interviewer”.")
+        }
+        AudioCheckSection()
+    }
+}
+
+/// "Check audio": a few seconds of both channels, with a sound played, before an interview.
+private struct AudioCheckSection: View {
+    @Environment(AppState.self) private var state
+    @Local private var checking = false
+    @Local private var lines: [String] = []
+    @Local private var needsPermission = false
+
+    var body: some View {
+        Section {
+            HStack {
+                Button(checking ? "Checking…" : "Check audio") { run() }
+                    .disabled(checking || state.isRunning)
+                if needsPermission {
+                    Button("Open Privacy Settings") { NSWorkspace.shared.open(SystemAudioPermission.settingsURL) }
+                }
+            }
+            ForEach(lines, id: \.self) { line in
+                Label(line, systemImage: line.hasSuffix("OK.") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(line.hasSuffix("OK.") ? Color.green : Color.orange)
+                    .font(.callout)
+            }
+        } header: {
+            Text("Before an interview")
+        } footer: {
+            Text("Plays a short sound and listens to your microphone and the Mac's audio for 3 seconds. Run it with the copy of iView you'll interview with: macOS grants these permissions per build.")
+        }
+    }
+
+    private func run() {
+        checking = true
+        lines = []
+        let echo = state.settings.echoCancellation
+        Task {
+            let r = await AudioCheck.run(play: true, askPermission: true, echoCancellation: echo)
+            lines = r.lines
+            needsPermission = r.needsSystemPermission
+            checking = false
         }
     }
 }

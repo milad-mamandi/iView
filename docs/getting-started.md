@@ -12,13 +12,14 @@
 ```bash
 ./scripts/make-signing-cert.sh   # once: a local signing identity so macOS remembers permissions across rebuilds
 ./scripts/run.sh                 # builds build/iView.app, quits any running copy, opens it
+./scripts/install.sh             # or: build and install as /Applications/iView.app, then open it
 ```
 
 iView is a menu-bar app (no Dock icon). Look for its icon in the menu bar. The overlay opens on launch.
 
-Without the signing certificate, `bundle.sh` signs the app ad hoc. macOS then asks for microphone, system audio and screen recording permission again after every rebuild.
+Without the signing certificate, `bundle.sh` signs the app ad hoc and warns loudly. macOS then ties microphone, system audio and screen recording permission to that exact build: after every rebuild they must be granted again, and **until system audio recording is granted the interviewer is recorded as silence**, with no error.
 
-To keep a stable copy, especially if you use the [MCP connector](mcp.md), move `build/iView.app` to `/Applications`.
+To keep a stable copy, especially if you use the [MCP connector](mcp.md), install it with `scripts/install.sh` rather than copying by hand, so /Applications never holds an old build. Before an interview, run **Settings → Speech → Check audio** in that copy.
 
 ## Permissions
 

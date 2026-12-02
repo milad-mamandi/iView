@@ -52,6 +52,8 @@ final class MCPTools {
              "candidate_name": str, "resume_text": str, "job_description": str, "jd_source_url": str,
              "company_notes": str, "salary_expectation": str, "logistics": str, "why_leaving": str,
              "custom_instructions": str("Standing instructions for how answers should sound"),
+             "city": str, "region": str("State or region"), "country": str,
+             "time_zone": str("IANA time zone, e.g. 'Europe/Bucharest'; empty to work it out from the place"),
          ]), "annotations": editing],
         ["name": "set_active_profile", "title": "Set the active profile",
          "description": "Choose which profile the live overlay uses.",
@@ -254,6 +256,16 @@ final class MCPTools {
         if let v = a["logistics"] as? String { p.logistics = v }
         if let v = a["why_leaving"] as? String { p.whyLeaving = v }
         if let v = a["custom_instructions"] as? String { p.customInstructions = v }
+        if let v = a["city"] as? String { p.city = v }
+        if let v = a["region"] as? String { p.region = v }
+        if let v = a["country"] as? String { p.country = v }
+        if let v = a["time_zone"] as? String {
+            let id = v.trimmingCharacters(in: .whitespaces)
+            guard id.isEmpty || TimeZone(identifier: id) != nil else {
+                throw MCPToolError("Unknown time zone “\(v)”. Use an IANA name like Europe/Bucharest or America/New_York.")
+            }
+            p.timeZone = id
+        }
         if let v = a["stage"] as? String {
             guard let stage = InterviewStage(rawValue: v) else {
                 throw MCPToolError("Unknown stage “\(v)”. Use one of: \(InterviewStage.allCases.map(\.rawValue).joined(separator: ", ")).")
@@ -294,6 +306,7 @@ final class MCPTools {
         case "resume":
             p.resumeText = text
             p.resumeFileName = url.lastPathComponent
+            ResumeFacts.parse(text).apply(to: &p)
         case "job_description":
             p.jobDescription = text
         case "document":

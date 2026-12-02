@@ -229,8 +229,9 @@ final class AppState {
         if kind != .info { Log.write(kind == .error ? .error : .warning, .app, text) }
         let n = Notice(kind: kind, text: text)
         notice = n
+        guard kind != .error else { return } // errors stay until dismissed or replaced
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(kind == .error ? 8 : 4))
+            try? await Task.sleep(for: .seconds(kind == .info ? 4 : 8))
             if self.notice == n { self.notice = nil }
         }
     }

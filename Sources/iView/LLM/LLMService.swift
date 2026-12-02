@@ -164,7 +164,17 @@ struct LLMService: LLMClient {
     }
 
     func model(_ role: ModelRole) -> ModelRef {
+        guard settings.useOtherProviders else { return configured(role) }
+        return ModelFallback.effective(configured(role), role: role, hasKey: Self.hasKey)
+    }
+
+    func configured(_ role: ModelRole) -> ModelRef {
         settings.models[role] ?? AppSettings().models[role]!
+    }
+
+    static func hasKey(_ id: ProviderID) -> Bool {
+        guard let secret = id.secretKey else { return true } // Ollama needs none
+        return Keychain.get(secret) != nil
     }
 
     func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error> {
@@ -180,6 +190,52 @@ struct LLMService: LLMClient {
     /// The client the app should use: real providers, or `FakeLLM` when `IVIEW_FAKE_LLM=1`.
     static func client(settings: AppSettings) -> any LLMClient {
         ProcessInfo.processInfo.environment["IVIEW_FAKE_LLM"] == "1" ? FakeLLM(settings: settings) : LLMService(settings: settings)
+    }
+}
+
+/// When the provider a role is set to has no API key, the call goes to one that has: the same
+/// model through OpenRouter if that key exists, else another provider's model for the role.
+/// So a model choice that doesn't match the saved keys degrades instead of failing every call.
+enum ModelFallback {
+    /// Where substitutes come from after OpenRouter (which keeps the same model), in order.
+    static let order: [ProviderID] = [.anthropic, .openai, .gemini, .xai, .mistral, .deepseek]
+
+    static func effective(_ ref: ModelRef, role: ModelRole, hasKey: (ProviderID) -> Bool) -> ModelRef {
+        guard ref.provider != .ollama, !hasKey(ref.provider) else { return ref }
+        if hasKey(.openrouter), let id = openRouterID(ref) { return ModelRef(provider: .openrouter, model: id) }
+        for p in order where p != ref.provider && hasKey(p) {
+            if let m = p.defaultModel(for: role) { return ModelRef(provider: p, model: m) }
+        }
+        return ref // nothing usable: the call fails with "No API key set for …"
+    }
+
+    /// The model's OpenRouter ID: "claude-sonnet-5-5" → "anthropic/claude-sonnet-5.5".
+    static func openRouterID(_ ref: ModelRef) -> String? {
+        var m = ref.model.trimmingCharacters(in: .whitespaces)
+        guard !m.isEmpty else { return nil }
+        switch ref.provider {
+        case .anthropic:
+            m = m.replacingOccurrences(of: "-\\d{8}$", with: "", options: .regularExpression) // dated snapshot
+                .replacingOccurrences(of: "-(\\d+)-(\\d+)$", with: "-$1.$2", options: .regularExpression)
+            return "anthropic/\(m)"
+        case .openai: return "openai/\(m)"
+        case .gemini: return "google/\(m)"
+        case .xai: return "x-ai/\(m)"
+        case .mistral: return "mistralai/\(m.replacingOccurrences(of: "-latest", with: ""))"
+        case .deepseek: return "deepseek/\(m)"
+        case .openrouter: return m
+        case .ollama: return nil
+        }
+    }
+
+    /// The roles a session needs that will run on a substitute, for a notice when it starts.
+    static func substitutions(_ settings: AppSettings, hasKey: (ProviderID) -> Bool) -> [(role: ModelRole, from: ModelRef, to: ModelRef)] {
+        ModelRole.allCases.compactMap { role in
+            let from = settings.models[role] ?? AppSettings().models[role]!
+            let to = settings.useOtherProviders ? effective(from, role: role, hasKey: hasKey) : from
+            let usable = hasKey(to.provider)
+            return to == from && usable ? nil : (role, from, to) // moved, or can't run at all
+        }
     }
 }
 

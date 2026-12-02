@@ -13,7 +13,33 @@ iView never has to separate speakers, because each side has its own audio source
 
 iView's own process is excluded from the tap, so the mock interviewer's voice isn't transcribed twice.
 
-The first start triggers macOS's **System audio recording** permission. If the tap fails (permission denied, or no output device), the session continues with the mic only and shows a warning. The failure is traced as `stt.engine state=systemAudioFailed`.
+The tap's aggregate device is clocked by the **default output device** (where your call plays), not the alert-sound device.
+
+### Permission, and why "no interviewer" is usually a permission
+
+There is no public API for the **System Audio Recording** permission, and without it a tap is created and started without any error, then delivers **digital silence** (every sample exactly zero). So:
+
+- Before tapping, `SystemAudioPermission` asks TCC directly (`TCCAccessPreflight`/`TCCAccessRequest` for `kTCCServiceAudioCapture`, loaded with `dlopen`; `.unknown` if that isn't possible). Denied → an error notice that says where to allow it. Not asked yet → the system prompt.
+- macOS grants it (and the microphone) **per build** when the app is signed ad hoc. Run `scripts/make-signing-cert.sh` once so rebuilds keep it, and install with `scripts/install.sh` so the copy in /Applications is the one you built.
+- If the tap fails outright (no output device…), the session continues with the mic only and shows a warning, traced as `stt.engine state=systemAudioFailed`.
+
+### Health checks during a session
+
+`LiveTranscriber` counts, per channel, the buffers received and whether any carried sound (a real microphone or a playing call is never exactly zero). From 4 s after the start, until both channels have carried sound:
+
+| Seen | Meaning | What happens |
+|---|---|---|
+| Mic silent with echo cancellation on | Voice processing yielding nothing (some Bluetooth headsets, another app holding the mic) | Mic restarted without voice processing, with a notice |
+| Mic still silent | Wrong input device, muted, or no permission | Error notice saying which |
+| Tap delivers no buffers | Capture is stuck | Tap restarted once, then an error notice |
+| Tap delivers only zeros **while another app plays audio** (`kAudioProcessPropertyIsRunningOutput`), for 3 checks in a row, and the permission isn't known to be granted | Permission probably missing (call apps also play silence before anyone talks, so a granted permission never triggers this) | Warning notice with where to allow it |
+| No interviewer audio ever, for `silentChannelSeconds` | Call audio not on this Mac, or muted | Warning notice (once) |
+
+Capture also restarts when the **default output or input device changes** (`DefaultDeviceListener`; AirPods connecting as a call starts), and when `AVAudioEngine` reports a configuration change. Restarts are debounced and capped at five a minute per channel. Each is traced as `stt.engine state=captureRestarted`; each problem as `state=audioProblem`. Problems found while starting are shown together with the "Listening" notice instead of being replaced by it, and error notices stay until dismissed.
+
+### Checking before an interview
+
+**Settings → Speech → Check audio** plays a short sound and listens to both channels for 3 seconds (asking for any permission not yet answered), then says per channel whether it works and what to do if not. `iView --audio-check [--play] [seconds]` does the same from a terminal, but macOS then judges permission by the terminal app, not iView.
 
 `AudioResampler` converts any input format to the format an engine needs, usually 16 kHz mono Int16.
 

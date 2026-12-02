@@ -28,6 +28,8 @@ extension AppState {
                             extras: [(name: String, text: String)], notes: String) -> UUID {
         var draft = ProfileAutofill.draft(resume: resume, job: job, extras: extras, notes: notes)
         draft.jdSourceURL = jobURL.trimmingCharacters(in: .whitespaces)
+        // Name, headline and place straight from the resume header: there even if no model works.
+        ResumeFacts.parse(resume.text).apply(to: &draft)
         let p = profiles.add(draft)
         if !isRunning { settings.activeProfileID = p.id }
         setupInProgress.insert(p.id)
@@ -43,10 +45,12 @@ extension AppState {
                     ProfileAutofill.apply(try await ProfileAutofill.extract(from: current, llm: llm), to: &updated)
                 } catch {
                     Log.warning(.app, "Profile autofill failed: \(error.localizedDescription)")
+                    show(.warning, "Read your name and location from the resume, but couldn't fill the rest: \(error.localizedDescription)")
                 }
                 if updated.name == Profile().name {
                     let base = (resume.name as NSString).deletingPathExtension
-                    if !base.isEmpty { updated.name = base }
+                    let named = [updated.candidateName, updated.targetRole].filter { !$0.isEmpty }.joined(separator: " – ")
+                    updated.name = !named.isEmpty ? named : base.isEmpty ? updated.name : base
                 }
                 profiles.update(updated)
             }
