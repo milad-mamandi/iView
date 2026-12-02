@@ -62,10 +62,27 @@ func scoreColor(_ score: Int) -> Color {
     score >= 8 ? .green : score >= 5 ? .orange : .red
 }
 
+/// The views of a past session, shown one at a time.
+enum SessionSection: String, CaseIterable, Identifiable {
+    case debrief, report, transcript, answers, notes
+    var id: String { rawValue }
+
+    func title(_ s: SessionRecord) -> String {
+        switch self {
+        case .debrief: s.flags.isEmpty ? "Debrief" : "Debrief · \(s.flags.count) flags"
+        case .report: "Report"
+        case .transcript: "Transcript"
+        case .answers: s.answers.isEmpty ? "Answers" : "Answers \(s.answers.count)"
+        case .notes: "Notes & Claims"
+        }
+    }
+}
+
 private struct SessionDetail: View {
     @Environment(AppState.self) private var state
     let session: SessionRecord
     @Local private var confirmDelete = false
+    @Local private var section: SessionSection = .debrief
 
     var body: some View {
         VStack(spacing: 0) {
@@ -84,14 +101,19 @@ private struct SessionDetail: View {
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
             }
             .padding()
-            TabView {
-                DebriefTab(session: session).tabItem { Text("Debrief (\(session.flags.count) flags)") }
-                ReportTab(session: session).tabItem { Text("Report") }
-                TranscriptTab(session: session).tabItem { Text("Transcript") }
-                AnswersTab(session: session).tabItem { Text("Suggested answers (\(session.answers.count))") }
-                NotesTab(session: session).tabItem { Text("Notes & claims") }
+            SectionTabs(items: SessionSection.allCases, selection: $section) { $0.title(session) }
+                .padding(.horizontal).padding(.bottom, 10)
+            Divider()
+            Group {
+                switch section {
+                case .debrief: DebriefTab(session: session)
+                case .report: ReportTab(session: session)
+                case .transcript: TranscriptTab(session: session)
+                case .answers: AnswersTab(session: session)
+                case .notes: NotesTab(session: session)
+                }
             }
-            .padding([.horizontal, .bottom])
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .confirmationDialog("Delete this session?", isPresented: $confirmDelete) {
             Button("Delete session", role: .destructive) { state.sessions.delete(session.id) }

@@ -92,8 +92,27 @@ struct ProfilesRootView: View {
     }
 }
 
+/// The parts of a profile, shown one at a time in the editor.
+enum ProfileSection: String, CaseIterable, Identifiable {
+    case basics, resume, job, stories, documents, ready, prep
+    var id: String { rawValue }
+
+    func title(_ p: Profile) -> String {
+        switch self {
+        case .basics: "Basics"
+        case .resume: "Resume"
+        case .job: "Job & Company"
+        case .stories: p.stories.isEmpty ? "Stories" : "Stories \(p.stories.count)"
+        case .documents: "Documents"
+        case .ready: p.readyAnswers.isEmpty ? "Ready Answers" : "Ready Answers \(p.readyAnswers.count)"
+        case .prep: "Prep"
+        }
+    }
+}
+
 struct ProfileEditor: View {
     @Environment(AppState.self) private var state
+    @Local private var section: ProfileSection = .basics
     let id: UUID
     /// Asks the profile list to confirm and delete this profile.
     var onDelete: () -> Void = {}
@@ -117,16 +136,21 @@ struct ProfileEditor: View {
                     .help(inUse ? "This profile is in use by the running interview" : "Delete this profile")
             }
             .padding()
-            TabView {
-                BasicsTab(profile: profile).tabItem { Text("Basics") }
-                ResumeTab(profile: profile).tabItem { Text("Resume") }
-                JobTab(profile: profile).tabItem { Text("Job & Company") }
-                StoriesTab(profile: profile).tabItem { Text("Story Bank (\(profile.wrappedValue.stories.count))") }
-                DocsTab(profile: profile).tabItem { Text("Documents") }
-                ReadyTab(id: id, profile: profile).tabItem { Text("Ready answers (\(profile.wrappedValue.readyAnswers.count))") }
-                PrepTab(profile: profile).tabItem { Text("Prep") }
+            SectionTabs(items: ProfileSection.allCases, selection: $section) { $0.title(profile.wrappedValue) }
+                .padding(.horizontal).padding(.bottom, 10)
+            Divider()
+            Group {
+                switch section {
+                case .basics: BasicsTab(profile: profile)
+                case .resume: ResumeTab(profile: profile)
+                case .job: JobTab(profile: profile)
+                case .stories: StoriesTab(profile: profile)
+                case .documents: DocsTab(profile: profile)
+                case .ready: ReadyTab(id: id, profile: profile)
+                case .prep: PrepTab(profile: profile)
+                }
             }
-            .padding([.horizontal, .bottom])
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -143,27 +167,27 @@ private struct BasicsTab: View {
     var body: some View {
         Form {
             Section("Interview") {
-                TextField("Your name", text: $profile.candidateName)
-                TextField("Target role", text: $profile.targetRole)
-                TextField("Company", text: $profile.company)
+                TextField("Your name", text: $profile.candidateName, prompt: Text("As you introduce yourself"))
+                TextField("Target role", text: $profile.targetRole, prompt: Text("e.g. Senior iOS Engineer"))
+                TextField("Company", text: $profile.company, prompt: Text("e.g. Globex"))
                 Picker("Stage", selection: $profile.stage) {
                     ForEach(InterviewStage.allCases) { Text($0.label).tag($0) }
                 }
             }
             Section {
-                TextField("City", text: $profile.city)
-                TextField("State or region", text: $profile.region)
-                TextField("Country", text: $profile.country)
+                TextField("City", text: $profile.city, prompt: Text("e.g. Berlin"))
+                TextField("State or region", text: $profile.region, prompt: Text("Optional"))
+                TextField("Country", text: $profile.country, prompt: Text("e.g. Germany"))
             } header: {
                 Text("Where you are")
             } footer: {
-                Text("For small talk: \"where are you based?\", the time there, today's weather. Weather is looked up for this city when a session starts (Settings → Overlay & Privacy).")
+                Text("For small talk: \"where are you based?\", the time there, today's weather. Weather is looked up for this city when a session starts (Settings → Privacy & Data).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Screening answers") {
-                TextField("Salary expectation (e.g. $180–200k base, flexible on equity)", text: $profile.salaryExpectation)
-                TextField("Availability, location, visa, notice period", text: $profile.logistics)
-                TextField("Why you're looking / leaving", text: $profile.whyLeaving, axis: .vertical)
+                TextField("Salary expectation", text: $profile.salaryExpectation, prompt: Text("e.g. $180–200k base, flexible on equity"))
+                TextField("Logistics", text: $profile.logistics, prompt: Text("Availability, location, visa, notice period"))
+                TextField("Why you're looking", text: $profile.whyLeaving, prompt: Text("What you're after next, and why now"), axis: .vertical)
             }
             Section("Instructions for this profile") {
                 TextEditor(text: $profile.customInstructions).frame(minHeight: 70)
