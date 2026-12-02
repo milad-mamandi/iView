@@ -17,6 +17,8 @@ struct Replayer {
         /// What detection read at that moment, rebuilt the way live builds it.
         var input: QuestionDetector.Input
         var original: Detection
+        /// A check made while the turn was still going (an early answer's trigger), not its end.
+        var earlyCheck = false
         /// From your labels: true = should have answered, false = shouldn't have; nil = unlabeled.
         var expected: Bool?
         var labelReason: String?
@@ -38,9 +40,30 @@ struct Replayer {
         s.detection(forUtterance: utterance, turnEndOnly: true).flatMap(Detection.init(event:)) ?? .unknown
     }
 
-    /// One case per interviewer turn, with the conversation as it was when the turn ended. Turns that
-    /// arrived while auto-answer was off are left out: detection never ran on them.
+    /// One case per interviewer turn, with the conversation as it was when the turn ended, plus one per
+    /// early check made while a turn was still going (unlabeled; they show how early answers start).
+    /// Turns that arrived while auto-answer was off are left out: detection never ran on them.
     static func detectionCases(_ s: RecordedSession) -> [DetectionCase] {
+        (turnEndCases(s) + earlyCheckCases(s)).sorted { $0.at < $1.at }
+    }
+
+    /// The early checks of a session: what had been said of the turn when each ran, and what it decided.
+    static func earlyCheckCases(_ s: RecordedSession) -> [DetectionCase] {
+        let tl = s.timeline
+        let detects = tl.events.filter { $0.type.hasPrefix("detect.") && DetectionTrigger(event: $0) == .earlyCheck }
+        return detects.enumerated().compactMap { i, call in
+            guard call.type == TraceType.detectCall, let id = call["utterance"]?.uuid,
+                  // Its result is the next early event for the turn; a check cut off by the turn's end has none.
+                  let result = detects[(i + 1)...].first(where: { $0["utterance"]?.uuid == id }),
+                  let original = Detection(event: result) else { return nil }
+            let heard = s.utterances(asOf: call.t)
+            guard let turn = heard.first(where: { $0.id == id }) else { return nil }
+            let input = QuestionDetector.input(turn: turn, conversation: heard, answers: s.answers.filter { $0.createdAt < call.t })
+            return DetectionCase(sessionID: tl.sessionID, utterance: turn, at: call.t, input: input, original: original, earlyCheck: true)
+        }
+    }
+
+    static func turnEndCases(_ s: RecordedSession) -> [DetectionCase] {
         let tl = s.timeline, utterances = s.utterances, answers = s.answers, flags = s.flags
         let turnEnds = tl.events.filter { $0.type == TraceType.sttTurnEnd && $0["speaker"]?.string == "interviewer" && $0["manual"]?.bool != true }
         let interviewerTurns: [(u: Utterance, at: Date)] = turnEnds.compactMap { e in
@@ -65,7 +88,7 @@ struct Replayer {
             let original = originalDecision(s, utterance: u.id)
             if original == .skipped(.autoAnswerOff) { return nil }
             // Like live: a turn answered early is decided as if that answer weren't there yet.
-            let early = tl.earlyAnswer(forUtterance: u.id)
+            let early = tl.earlyAnswer(forTurn: u.id)
             let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: at),
                                                answers: answers.filter { $0.createdAt < at && $0.id != early })
             return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
@@ -115,7 +138,7 @@ struct Replayer {
         /// Set when live started this answer early and rewrote it once the question was finished.
         var update: TraceTimeline.AnswerUpdate?
         /// The request that produced the answer as it stands.
-        var request: LLMRequest { update.map { plan.update(previous: $0.draft, question: $0.question) } ?? plan.full }
+        var request: LLMRequest { update.map { plan.updateRequest(draft: $0.draft, question: $0.question) } ?? plan.full }
         var tier: AnswerTier { plan.tier }
         var system: String { plan.system }
         var user: String { plan.user }
@@ -164,7 +187,7 @@ struct Replayer {
             let moment = a.createdAt
             // An early answer rewritten when the question was finished replays both steps live took: the
             // prompt for the question as first heard, then the rewrite of the same draft.
-            let update = s.timeline.update(of: a.id)
+            let update = s.timeline.answerUpdate(of: a.id)
             let profile = s.profile(at: moment)
             let upTo = s.utterances(asOf: moment)
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
@@ -191,7 +214,7 @@ struct Replayer {
         var out: [AnswerResult] = []
         for c in cases {
             do {
-                let new = try await llm.complete(c.plan.role, c.request, purpose: c.update == nil ? .full : .refine)
+                let new = try await llm.complete(c.plan.role, c.request, purpose: c.update == nil ? .full : .update)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
                                                             first: c.answer.full, second: new)
@@ -222,7 +245,7 @@ struct Replayer {
                 md += "- Fixed: \(count(.fixed)) · Regressed: \(count(.regressed)) · Still wrong: \(count(.stillWrong)) · Still right: \(count(.stillRight))\n"
                 md += "- Unlabeled turns whose decision changed: \(count(.changed)) (review these)\n\n"
                 for r in detection where r.verdict != .same && r.verdict != .stillRight {
-                    md += "### \(r.verdict.rawValue): “\(r.c.utterance.text.prefix(160))”\n\n"
+                    md += "### \(r.verdict.rawValue)\(r.c.earlyCheck ? " (early check)" : ""): “\(r.c.utterance.text.prefix(160))”\n\n"
                     md += "- Then: \(r.c.original.text)\n- Now: \(r.new.text)\n"
                     if let reason = r.c.labelReason { md += "- Label: should \(r.c.expected == true ? "answer" : "not answer") (\(reason))\n" }
                     md += "\n"
@@ -250,7 +273,8 @@ struct Replayer {
                 "sessions": sessions.map(\.id.uuidString),
                 "detection": detection.map { r in
                     ["utterance": r.c.utterance.id.uuidString, "text": r.c.utterance.text, "then": r.c.original.text,
-                     "now": r.new.text, "expected": r.c.expected.map { $0 as Any } ?? NSNull(), "verdict": r.verdict.rawValue] as [String: Any]
+                     "now": r.new.text, "expected": r.c.expected.map { $0 as Any } ?? NSNull(), "verdict": r.verdict.rawValue,
+                     "earlyCheck": r.c.earlyCheck] as [String: Any]
                 },
                 "answers": answers.map { r in
                     ["answer": r.c.answer.id.uuidString, "question": r.c.answer.question,

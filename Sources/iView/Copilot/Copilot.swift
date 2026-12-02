@@ -54,6 +54,14 @@ extension CopilotAnswer {
     }
 }
 
+/// Why an answer started (traced as `answer.start` `trigger`).
+enum AnswerTrigger: String, Sendable {
+    case auto, early, answerNow, typed, detectFallback, screen, manual
+
+    /// Started by detection, without the candidate asking.
+    var isAutomatic: Bool { self == .auto || self == .early }
+}
+
 /// The live answer engine: detection → routing → two-stage streaming → ledger & tracking.
 @MainActor
 @Observable
@@ -82,14 +90,20 @@ final class Copilot {
     @ObservationIgnored private var retrieverProfile: Profile.Version?
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
     /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
-    @ObservationIgnored private var early: (utterance: UUID, answer: UUID, question: String)?
-    @ObservationIgnored private var lastEarlyCheck: (utterance: UUID, at: Date)?
+    @ObservationIgnored private var early: EarlyAnswer?
+    @ObservationIgnored private var lastEarlyCheck: (turn: UUID, at: Date)?
+    /// Speech arrived while an early check couldn't run (another detection in flight): check once it's done.
+    @ObservationIgnored private var earlyCheckWanted = false
+    /// A check waiting out the re-check interval, so speech that arrived meanwhile isn't dropped.
+    @ObservationIgnored private var earlyRecheck: Task<Void, Never>?
+    /// Answers rewritten from an early draft: when they finish, the ledger is rebuilt without the draft's facts.
+    @ObservationIgnored private var rewrittenFromDraft: Set<UUID> = []
 
     /// A turn earns an early check once it has run this long and has this many words…
     static let earlyAfterSeconds: TimeInterval = 5
     static let earlyAfterWords = 10
     /// …and is checked again at most this often while the interviewer keeps talking.
-    static let earlyRecheckSeconds: TimeInterval = 3
+    @ObservationIgnored var earlyRecheckSeconds: TimeInterval = 3
 
     init(host: any CopilotHost) { self.host = host }
 
@@ -106,6 +120,8 @@ final class Copilot {
         plans = [:]
         early = nil
         lastEarlyCheck = nil
+        earlyCheckWanted = false
+        rewrittenFromDraft = []
         currentIndex = nil
         ledger = context.profile?.prep?.ledger ?? []
         adopt(context.profile, force: true, trace: false) // the session start already records the profile
@@ -135,90 +151,106 @@ final class Copilot {
     /// Called whenever the interviewer finishes a turn.
     func onInterviewerTurn(_ u: Utterance) {
         // Auto-answer is the copilot's on/off switch, not part of detection.
-        guard host.copilotSettings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, answerNow: false) }
+        earlyRecheck?.cancel()
+        earlyRecheck = nil
+        guard host.copilotSettings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, trigger: .turnEnd) }
         // The free pre-check runs before superseding a classification in flight, so an "okay" can't cancel a real question.
-        if let skip = QuestionDetector.prefilter(u.text) { return logDetection(.skipped(skip), turn: u, answerNow: false) }
-        detect(answerNow: false, turn: u)
+        if let skip = QuestionDetector.prefilter(u.text) { return logDetection(.skipped(skip), turn: u, trigger: .turnEnd) }
+        detect(.turnEnd, turn: u)
     }
 
     /// Hotkey / button: answer whatever was just asked, even if auto-answer missed it.
     func answerNow() {
         Trace.log(TraceType.uiAction, ["action": "answerNow"])
-        detect(answerNow: true, turn: host.transcript.lastUtterance(of: .interviewer))
+        detect(.answerNow, turn: host.transcript.lastUtterance(of: .interviewer))
     }
 
     /// The interviewer said more of a turn they haven't finished. Speed matters most, so a long question
-    /// gets an early answer: once the turn has run a few seconds, each new stretch of speech is checked
-    /// (at most every few seconds), and the first time detection finds a question, the answer starts.
-    /// When the turn ends, `onInterviewerTurn` keeps that answer or updates it for the whole question.
+    /// gets an early answer: once the turn has run a few seconds (from the first words heard), the speech
+    /// so far is checked, then again as more arrives, at most every few seconds. Speech that arrives while
+    /// a check can't run is checked as soon as it can, never dropped. The first question found starts the
+    /// answer; when the turn ends, `settle` keeps it or rewrites it for the whole question.
     func interviewerSpoke(at now: Date = Date()) {
         let s = host.copilotSettings
-        guard s.autoAnswer, s.earlyAnswers, !detecting,
-              let u = host.transcript.openUtterance(of: .interviewer), early?.utterance != u.id,
-              now.timeIntervalSince(u.start) >= Self.earlyAfterSeconds,
-              u.text.split(separator: " ").count >= Self.earlyAfterWords,
+        guard s.autoAnswer, s.earlyAnswers, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id,
+              u.duration(until: now) >= Self.earlyAfterSeconds, u.wordCount >= Self.earlyAfterWords,
               QuestionDetector.prefilter(u.text) == nil else { return }
-        if let last = lastEarlyCheck, last.utterance == u.id, now.timeIntervalSince(last.at) < Self.earlyRecheckSeconds { return }
+        guard !detecting else { earlyCheckWanted = true; return }
+        if let last = lastEarlyCheck, last.turn == u.id {
+            let wait = earlyRecheckSeconds - now.timeIntervalSince(last.at)
+            if wait > 0 { return scheduleEarlyCheck(after: wait) }
+        }
+        earlyRecheck?.cancel()
+        earlyRecheck = nil
         lastEarlyCheck = (u.id, now)
-        detect(answerNow: false, turn: u, earlyCheck: true)
+        detect(.earlyCheck, turn: u)
     }
 
-    /// The early answer for `turn`, if one is still on screen (not cut off or failed).
-    private func earlyAnswer(for turn: Utterance?) -> (answer: UUID, question: String)? {
-        guard let e = early, e.utterance == turn?.id,
-              let a = answers.first(where: { $0.id == e.answer }), a.status != .cancelled, a.status != .failed else { return nil }
-        return (e.answer, e.question)
+    private func scheduleEarlyCheck(after seconds: TimeInterval) {
+        guard earlyRecheck == nil else { return }
+        earlyRecheck = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            earlyRecheck = nil
+            interviewerSpoke()
+        }
     }
 
-    private func detect(answerNow: Bool, turn: Utterance?, earlyCheck: Bool = false) {
+    private func detect(_ trigger: DetectionTrigger, turn: Utterance?) {
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
+        if trigger == .answerNow { early = nil } // Answer now takes the turn over from an early answer
         // At the end of a turn answered early, detection decides the whole turn as if the early answer
-        // weren't there (replay does the same), then the result keeps or updates that answer.
-        let mine = answerNow || earlyCheck ? nil : earlyAnswer(for: turn)
+        // weren't there (replay does the same); `settle` then keeps or rewrites that answer.
+        let answeredEarly = trigger == .turnEnd ? early.flatMap { $0.turn == turn?.id ? $0 : nil } : nil
         let input = QuestionDetector.input(turn: turn, conversation: host.transcript.utterances,
-                                           answers: answers.filter { $0.id != mine?.answer })
+                                           answers: answers.filter { $0.id != answeredEarly?.answer })
         let detector = QuestionDetector(llm: host.llm)
         let started = Date()
-        var call: [String: TraceValue] = ["force": .bool(answerNow), "utterance": .id(turn?.id)]
-        if earlyCheck { call["early"] = true }
-        Trace.log(TraceType.detectCall, call)
+        Trace.log(TraceType.detectCall, trigger.traceFields.merging(["utterance": .id(turn?.id)]) { a, _ in a })
         classifyTask = Task {
-            defer { if !Task.isCancelled { detecting = false } }
-            let detection = await detector.decide(input, answerNow: answerNow)
+            let detection = await detector.decide(input, answerNow: trigger == .answerNow)
             guard !Task.isCancelled else { return }
             var extra: [String: TraceValue] = ["ms": .n(Int(Date().timeIntervalSince(started) * 1000))]
-            if earlyCheck {
-                extra["early"] = true
+            switch trigger {
+            case .earlyCheck:
                 // Mid-turn, only a question starts something; anything else waits for more speech, silently.
                 if case .answered(let question, let mode, let isFollowUp) = detection, let turn {
-                    let id = startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: "early")
-                    early = (turn.id, id, question)
+                    let id = startDetectedAnswer(question, mode, isFollowUp, trigger: .early)
+                    early = EarlyAnswer(turn: turn.id, answer: id, question: question)
                     extra["answer"] = .id(id)
                 }
-            } else if let mine {
-                extra["earlyAnswer"] = .id(mine.answer)
-                let (answer, outcome) = settleEarly(mine, with: detection)
+            case .turnEnd where answeredEarly != nil:
+                let (answer, outcome) = settle(answeredEarly!, with: detection)
                 extra["answer"] = .id(answer)
-                extra["earlyOutcome"] = .string(outcome)
+                if let outcome { extra.merge(outcome.traceFields(earlyAnswer: answeredEarly!.answer)) { _, new in new } }
                 early = nil
-            } else {
-                extra["answer"] = .id(act(on: detection, answerNow: answerNow))
+            case .turnEnd, .answerNow:
+                extra["answer"] = .id(act(on: detection, answerNow: trigger == .answerNow))
             }
-            logDetection(detection, turn: turn, answerNow: answerNow, extra)
+            logDetection(detection, turn: turn, trigger: trigger, extra)
+            detecting = false
+            if earlyCheckWanted {
+                earlyCheckWanted = false
+                interviewerSpoke()
+            }
         }
+    }
+
+    /// Starts the answer to a detected question (in the locked mode, if there is one).
+    private func startDetectedAnswer(_ question: String, _ mode: InterviewMode, _ isFollowUp: Bool, trigger: AnswerTrigger) -> UUID {
+        startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: trigger)
     }
 
     /// Acts on a turn's decision: answers, or says why not. Returns the answer started, if any.
     private func act(on detection: Detection, answerNow: Bool) -> UUID? {
         switch detection {
         case .answered(let question, let mode, let isFollowUp):
-            return startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp,
-                               trigger: answerNow ? "answerNow" : "auto")
+            return startDetectedAnswer(question, mode, isFollowUp, trigger: answerNow ? .answerNow : .auto)
         case .fallback(let question, let error):
             host.show(.warning, "Question detection failed: \(error)")
-            return startAnswer(question: question, mode: modeLock ?? .general, isFollowUp: false, trigger: "detectFallback")
+            return startDetectedAnswer(question, .general, false, trigger: .detectFallback)
         case .failed(let error):
             host.show(.warning, "Question detection failed: \(error)")
         case .noQuestion:
@@ -233,25 +265,26 @@ final class Copilot {
         return nil
     }
 
-    /// The turn answered early has ended. The early answer stays when the whole question is the one it
-    /// answered (or detection found nothing better); when the question grew, a finished early answer
-    /// is updated in place and one still streaming is replaced. Returns the answer now shown and how.
-    private func settleEarly(_ mine: (answer: UUID, question: String), with detection: Detection) -> (UUID, String) {
-        guard case .answered(let question, let mode, let isFollowUp) = detection,
-              !QuestionDetector.isRepeat(question, of: mine.question) else { return (mine.answer, "kept") }
-        if answers.first(where: { $0.id == mine.answer })?.status == .done {
-            updateAnswer(mine.answer, to: question)
-            return (mine.answer, "updated")
+    /// The turn answered early has ended; returns the answer now shown and how the early one was settled.
+    /// - The whole question is the one answered (or detection found nothing better): the early answer stays.
+    /// - The question grew: the early answer is rewritten in place from its draft, even one still
+    ///   streaming (it stops, and the rewrite continues from what was written). Only an early answer
+    ///   with no text yet is replaced by a new one.
+    /// - The early answer is gone (cut off by something newer, or failed): the turn is decided as usual.
+    private func settle(_ e: EarlyAnswer, with detection: Detection) -> (UUID?, EarlyOutcome?) {
+        guard let a = answers.first(where: { $0.id == e.answer }), a.status != .cancelled, a.status != .failed else {
+            return (act(on: detection, answerNow: false), nil)
         }
-        let id = startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: "auto")
-        return (id, "replaced")
+        guard case .answered(let question, let mode, let isFollowUp) = detection,
+              !QuestionDetector.isRepeat(question, of: e.question) else { return (e.answer, .kept) }
+        if rewriteFromDraft(e.answer, for: question) { return (e.answer, .updated) }
+        return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
     }
 
-    private func logDetection(_ d: Detection, turn: Utterance?, answerNow: Bool, _ extra: [String: TraceValue] = [:]) {
+    private func logDetection(_ d: Detection, turn: Utterance?, trigger: DetectionTrigger, _ extra: [String: TraceValue] = [:]) {
         let (type, data) = d.trace(turn: turn?.text)
-        var fields = data.merging(extra) { _, new in new }
+        var fields = data.merging(extra) { _, new in new }.merging(trigger.traceFields) { _, new in new }
         fields["utterance"] = .id(turn?.id)
-        fields["force"] = .bool(answerNow)
         Trace.log(type, fields)
     }
 
@@ -260,13 +293,13 @@ final class Copilot {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         Trace.log(TraceType.uiAction, ["action": "ask", "text": .string(q)])
-        if let lock = modeLock { startAnswer(question: q, mode: lock, isFollowUp: false, trigger: "typed"); return }
+        if let lock = modeLock { startAnswer(question: q, mode: lock, isFollowUp: false, trigger: .typed); return }
         detecting = true
         let detector = QuestionDetector(llm: host.llm)
         Task {
             let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, answerNow: true)
             detecting = false
-            startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: "typed")
+            startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: .typed)
         }
     }
 
@@ -275,7 +308,7 @@ final class Copilot {
     @discardableResult
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
-                     trigger: String = "manual") -> UUID {
+                     trigger: AnswerTrigger = .manual) -> UUID {
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
         cancelStreaming(supersededBy: answer.id)
         logTeleprompter()
@@ -290,7 +323,7 @@ final class Copilot {
         answer.model = host.llm.model(plan.role).model
         Trace.log(TraceType.answerStart, answerID: answer.id, [
             "kind": .string(kind.rawValue), "mode": .string(mode.rawValue), "question": .string(question),
-            "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger), "screenshots": .n(images.count),
+            "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger.rawValue), "screenshots": .n(images.count),
             "modeLocked": .bool(modeLock != nil), "tier": .string(plan.tier.rawValue), "model": .s(answer.model),
         ])
         answers.append(answer)
@@ -321,30 +354,37 @@ final class Copilot {
         let id = answers[i].id
         let previous = answers[i].full
         guard !previous.isEmpty else { return }
-        cancel(id)
         Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(instruction), "previous": Trace.blob(previous)])
         answers[i].refinements.append(instruction)
-        answers[i].full = ""
-        answers[i].status = .streaming
-        answers[i].verification = nil
         resetTracking()
-        tasks[id] = [stream(id: id, role: plan.role, into: \.full, request: plan.refine(previous: previous, instruction: instruction),
-                            purpose: .refine, finishesAnswer: true)]
+        rewrite(id, request: plan.refineRequest(previous: previous, instruction: instruction), purpose: .refine, keepingDraft: nil)
     }
 
-    /// Rewrites an early answer for the question as the interviewer finished it. The answer stays on
-    /// screen until the rewrite starts arriving, and the rewrite keeps its opening where it still fits,
-    /// because the candidate may already be saying it.
-    private func updateAnswer(_ id: UUID, to question: String) {
-        guard let i = answers.firstIndex(where: { $0.id == id }), let plan = plans[id], !answers[i].full.isEmpty else { return }
-        let previous = answers[i].full
-        cancel(id)
-        Trace.log(TraceType.answerUpdate, answerID: id, ["question": .string(question), "previous": Trace.blob(previous)])
+    /// Rewrites an early answer for the question as the interviewer finished it, from its draft so far
+    /// (one still streaming stops first). Returns false when there's no draft to rewrite yet.
+    private func rewriteFromDraft(_ id: UUID, for question: String) -> Bool {
+        guard let i = answers.firstIndex(where: { $0.id == id }), let plan = plans[id], !answers[i].full.isEmpty else { return false }
+        let draft = answers[i].full
+        Trace.log(TraceType.answerUpdate, answerID: id, ["question": .string(question), "previous": Trace.blob(draft),
+                                                         "partial": .bool(answers[i].isActive)])
         answers[i].question = question
-        answers[i].status = .streaming
-        answers[i].verification = nil
-        tasks[id] = [stream(id: id, role: plan.role, into: \.full, request: plan.update(previous: previous, question: question),
-                            purpose: .refine, finishesAnswer: true, replacing: true)]
+        rewrittenFromDraft.insert(id)
+        rewrite(id, request: plan.updateRequest(draft: draft, question: question), purpose: .update, keepingDraft: draft)
+        return true
+    }
+
+    /// Streams a new version of an answer's script in place of the old one. With `keepingDraft`, the
+    /// draft stays on screen while the rewrite repeats its opening word for word (the candidate may be
+    /// saying it), and the rewrite shows from the first word that differs; without, the script restarts.
+    private func rewrite(_ id: UUID, request: LLMRequest, purpose: LLMPurpose, keepingDraft draft: String?) {
+        guard let role = plans[id]?.role else { return }
+        cancel(id)
+        mutate(id) { a in
+            a.status = .streaming
+            a.verification = nil
+            if draft == nil { a.full = "" }
+        }
+        tasks[id] = [stream(id: id, role: role, into: \.full, request: request, purpose: purpose, finishesAnswer: true, keepingDraft: draft)]
     }
 
     func recap() {
@@ -366,25 +406,29 @@ final class Copilot {
 
     // MARK: Streaming
 
-    /// Streams a request into one of an answer's texts. `replacing` keeps the old text on screen until
-    /// the first new words arrive.
+    /// Streams a request into one of an answer's texts. With `keepingDraft`, the draft is shown until the
+    /// new text stops repeating it (see `rewrite`).
     private func stream(id: UUID, role: ModelRole, into key: WritableKeyPath<CopilotAnswer, String>,
-                        request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool, replacing: Bool = false) -> Task<Void, Never> {
+                        request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool, keepingDraft draft: String? = nil) -> Task<Void, Never> {
         let llm = host.llm
         return Task {
-            var replace = replacing
+            var text = ""
             do {
                 for try await chunk in llm.stream(role, request, purpose: purpose, answerID: id) {
                     guard !Task.isCancelled else { return }
+                    text += chunk
                     mutate(id) { a in
-                        if replace { a[keyPath: key] = "" }
-                        a[keyPath: key] += chunk
+                        if let draft {
+                            a[keyPath: key] = draft.hasPrefix(text) && text.count < draft.count ? draft : text
+                        } else {
+                            a[keyPath: key] += chunk
+                        }
                         if finishesAnswer { a.status = .streaming }
                     }
-                    replace = false
                     if finishesAnswer, id == current?.id { retrack() }
                 }
                 guard !Task.isCancelled, finishesAnswer else { return }
+                if draft != nil { mutate(id) { $0[keyPath: key] = text } }
                 mutate(id) { $0.status = .done }
                 didFinish(id)
             } catch {
@@ -427,7 +471,13 @@ final class Copilot {
     }
 
     private func recordLedger(from a: CopilotAnswer) {
-        ledger += LedgerBuilder.facts(from: a, existing: ledger)
+        // A rewrite replaces its draft's claims rather than adding to them, as replay rebuilds the ledger.
+        if rewrittenFromDraft.remove(a.id) != nil {
+            ledger = LedgerBuilder.ledger(before: .distantFuture, answers: answers.filter { $0.status == .done },
+                                          profile: host.sessionContext.profile)
+        } else {
+            ledger += LedgerBuilder.facts(from: a, existing: ledger)
+        }
     }
 
     private func mutate(_ id: UUID, _ change: (inout CopilotAnswer) -> Void) {
@@ -453,6 +503,8 @@ final class Copilot {
 
     func cancelAll() {
         classifyTask?.cancel()
+        earlyRecheck?.cancel()
+        earlyRecheck = nil
         detecting = false
         for id in tasks.keys { cancel(id) }
     }

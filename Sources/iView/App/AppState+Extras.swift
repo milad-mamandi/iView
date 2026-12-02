@@ -47,7 +47,7 @@ extension AppState {
                 queuedShots = []
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
                                     mode: copilot.modeLock ?? .coding, isFollowUp: false, kind: .screen,
-                                    images: images, extra: task.instruction, trigger: "screen")
+                                    images: images, extra: task.instruction, trigger: .screen)
             } catch { show(.error, error.localizedDescription) }
         }
     }

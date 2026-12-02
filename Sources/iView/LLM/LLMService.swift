@@ -2,7 +2,7 @@ import Foundation
 
 /// Why a model call was made; recorded in traces so latency and cost can be broken down.
 enum LLMPurpose: String, Codable, CaseIterable, Sendable {
-    case instant, full, refine, verify, detect, report, qa, prep, mock, ask, judge, other
+    case instant, full, refine, update, verify, detect, report, qa, prep, mock, ask, judge, other
 }
 
 /// Anything that can stream text for a model role. `LLMService` talks to real providers;

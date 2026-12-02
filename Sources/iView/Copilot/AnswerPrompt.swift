@@ -112,11 +112,17 @@ struct AnswerPrompt {
 
     static let refineSuffix = "Return the complete revised answer only, same format and markers."
 
+    /// The message that asks for a refinement (registered with `{instruction}` in place).
+    static func refineMessage(_ instruction: String) -> String { "Revise the answer: \(instruction). \(refineSuffix)" }
+
     static let questionUpdateInstruction = """
     The interviewer has now finished asking. The candidate may already be saying the start of your answer, so keep its \
     opening sentences word for word where they still fit. Then answer everything the full question asks, and drop anything \
     it rules out. Return the complete revised answer only, same format and markers.
     """
+
+    /// The message that asks for an early answer's rewrite (registered with `{question}` in place).
+    static func questionUpdateMessage(_ question: String) -> String { "THE FULL QUESTION: \(question)\n\n\(questionUpdateInstruction)" }
 
     static let recapTask = """
     Instead of answering a question, give the candidate a quick recap of the interview so far:
@@ -163,28 +169,21 @@ struct AnswerPlan {
 
     /// Rewrites the answer following an instruction ("shorter", "add a metric"…), on the answer's own
     /// model and budget.
-    func refine(previous: String, instruction: String) -> LLMRequest {
-        var r = full
-        r.usage = nil
-        r.messages = [
-            .user(user, images: images),
-            .assistant(previous),
-            .user("Revise the answer: \(instruction). \(AnswerPrompt.refineSuffix)"),
-        ]
-        return r
+    func refineRequest(previous: String, instruction: String) -> LLMRequest {
+        continuing(previous, with: AnswerPrompt.refineMessage(instruction))
     }
-}
 
-extension AnswerPlan {
-    /// Rewrites an answer started before the interviewer finished, for the question as they finished it.
-    func update(previous: String, question: String) -> LLMRequest {
+    /// Rewrites an answer started before the interviewer finished, from its draft, for the question as
+    /// they finished it.
+    func updateRequest(draft: String, question: String) -> LLMRequest {
+        continuing(draft, with: AnswerPrompt.questionUpdateMessage(question))
+    }
+
+    /// The full request, followed by the answer written so far and a new instruction about it.
+    private func continuing(_ answer: String, with message: String) -> LLMRequest {
         var r = full
         r.usage = nil
-        r.messages = [
-            .user(user, images: images),
-            .assistant(previous),
-            .user("THE FULL QUESTION: \(question)\n\n\(AnswerPrompt.questionUpdateInstruction)"),
-        ]
+        r.messages = [.user(user, images: images), .assistant(answer), .user(message)]
         return r
     }
 }
@@ -231,8 +230,8 @@ enum PromptRegistry {
         var out: [Entry] = [
             Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
-            Entry(name: "copilot.refine", text: AnswerPrompt.refineSuffix, file: answer),
-            Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateInstruction, file: answer),
+            Entry(name: "copilot.refine", text: AnswerPrompt.refineMessage("{instruction}"), file: answer),
+            Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateMessage("{question}"), file: answer),
             Entry(name: "copilot.recap", text: AnswerPrompt.recapTask, file: answer),
             Entry(name: "copilot.followUps", text: AnswerPrompt.followUpsTask, file: answer),
             Entry(name: "copilot.verify", text: AnswerPrompt.verifyInstruction, file: answer),
