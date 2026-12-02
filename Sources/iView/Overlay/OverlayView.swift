@@ -19,6 +19,8 @@ struct OverlayView: View {
         .overlay(RoundedRectangle(cornerRadius: OV.panelRadius, style: .continuous)
             .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
         .ignoresSafeArea() // the title bar is hidden; use the whole panel
+        .coordinateSpace(.named(OverlayTips.space))
+        .overlay { TipLayer() } // tips drawn in the panel: native ones open behind it
         .environment(\.colorScheme, .dark)
         .foregroundStyle(OV.text)
     }
@@ -33,7 +35,7 @@ struct NoticeBanner: View {
             Text(notice.text).lineLimit(3).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { state.notice = nil } label: { Image(systemName: "xmark") }
-                .buttonStyle(.plain).foregroundStyle(OV.dim).help("Dismiss")
+                .buttonStyle(.plain).foregroundStyle(OV.dim).tip("Dismiss")
         }
         .font(.system(size: 11.5))
         .foregroundStyle(color)
@@ -67,16 +69,16 @@ struct OverlayToolbar: View {
             StealthBadge()
             Button { state.showReady.toggle() } label: { Image(systemName: "text.book.closed") }
                 .iconButton(active: state.showReady)
-                .help("Ready answers: small talk, location, time, weather, curveballs (\(hotkey(.readyAnswers)))")
+                .tip("Ready answers: small talk, location, time, weather, curveballs (\(hotkey(.readyAnswers)))")
             if state.isRunning {
                 Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
                     .iconButton(OV.invented)
-                    .help("Flag this moment to review later (\(hotkey(.flag)))")
+                    .tip("Flag this moment to review later (\(hotkey(.flag)))")
             }
             Button { state.windows?.showSettings() } label: { Image(systemName: "gearshape") }
-                .iconButton().help("Settings")
+                .iconButton().tip("Settings")
             Button { state.overlayHidden = true } label: { Image(systemName: "minus") }
-                .iconButton().help("Hide (\(hotkey(.toggleHidden)))")
+                .iconButton().tip("Hide (\(hotkey(.toggleHidden)))")
         }
     }
 
@@ -103,7 +105,7 @@ private struct SessionButton: View {
         }
         .chip(state.isRunning ? OV.danger : OV.you, prominent: !state.isRunning)
         .fixedSize()
-        .help("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeys[.startStop]?.display ?? ""))")
+        .tip("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeys[.startStop]?.display ?? ""))")
     }
 }
 
@@ -183,7 +185,7 @@ private struct SessionContextMenu: View {
             }
         }
         .chipMenu(active == nil ? OV.invented : OV.text)
-        .help("Profile, language, interview type and model for this interview")
+        .tip("Profile, language, interview type and model for this interview")
     }
 }
 
@@ -206,7 +208,7 @@ struct StealthBadge: View {
         }
         .iconButton(color)
         .fixedSize()
-        .help(help)
+        .tip(help)
     }
 
     private var icon: String {

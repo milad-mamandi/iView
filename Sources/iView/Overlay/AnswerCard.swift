@@ -40,15 +40,15 @@ private struct ActionBar: View {
                 }
             }
             .chip(OV.accent, prominent: true)
-            .help("Answer the last question (\(hotkey(.answer)))")
+            .tip("Answer the last question (\(hotkey(.answer)))")
 
             // Secondary actions: inline when there's room, otherwise folded into a menu.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
-                    Button("Recap") { copilot.recap() }.chip().help("Recap so far (\(hotkey(.recap)))")
+                    Button("Recap") { copilot.recap() }.chip().tip("Recap so far (\(hotkey(.recap)))")
                     Button("Follow-ups") { copilot.predictFollowUps() }.chip()
-                        .help("Predict follow-up questions (\(hotkey(.followUps)))")
-                    Button("Ask them") { copilot.questionsToAsk() }.chip().help("Questions to ask the interviewer")
+                        .tip("Predict follow-up questions (\(hotkey(.followUps)))")
+                    Button("Ask them") { copilot.questionsToAsk() }.chip().tip("Questions to ask the interviewer")
                     ScreenButtons()
                     Spacer(minLength: 0)
                 }
@@ -62,7 +62,7 @@ private struct ActionBar: View {
                         Image(systemName: "ellipsis")
                     }
                     .chipMenu()
-                    .help("Recap, follow-ups and questions to ask")
+                    .tip("Recap, follow-ups and questions to ask")
                     Spacer(minLength: 0)
                 }
             }
@@ -76,7 +76,7 @@ private struct ActionBar: View {
             .disabled(state.isMockSession) // a mock interview keeps auto-answer off for itself
             .toggleStyle(.switch).controlSize(.mini)
             .fixedSize()
-            .help("Answer automatically when the interviewer asks a question")
+            .tip("Answer automatically when the interviewer asks a question")
         }
     }
 
@@ -107,7 +107,7 @@ struct ScreenButtons: View {
             state.analyzeScreen(.analyze)
         }
         .chipMenu()
-        .help("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? "")); hold or click the arrow for Solve, Explain, Debug, Optimize or Hint")
+        .tip("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? "")); hold or click the arrow for Solve, Explain, Debug, Optimize or Hint")
     }
 }
 
@@ -209,7 +209,7 @@ struct AnswerCard: View {
                     if let model = answer.model {
                         Text("\(ModelName.short(model))\(answer.tier.map { " · \($0.label.lowercased())" } ?? "")")
                             .font(.system(size: 10)).foregroundStyle(OV.dim)
-                            .help("The model that wrote this answer, picked for the question type (Settings → Models)")
+                            .tip("The model that wrote this answer, picked for the question type (Settings → Models)")
                     }
                     if answer.isActive { ProgressView().controlSize(.mini) }
                 }
@@ -223,13 +223,13 @@ struct AnswerCard: View {
                 HStack(spacing: 0) {
                     Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) == 0)
-                        .help("Previous answer (\(state.settings.hotkeys[.previous]?.display ?? ""))")
+                        .tip("Previous answer (\(state.settings.hotkeys[.previous]?.display ?? ""))")
                     Text("\((copilot.currentIndex ?? 0) + 1) of \(copilot.answers.count)")
                         .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(OV.dim)
                         .fixedSize()
                     Button { copilot.navigate(1) } label: { Image(systemName: "chevron.right") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) >= copilot.answers.count - 1)
-                        .help("Next answer (\(state.settings.hotkeys[.next]?.display ?? ""))")
+                        .tip("Next answer (\(state.settings.hotkeys[.next]?.display ?? ""))")
                 }
             }
         }
@@ -325,7 +325,7 @@ struct CodeBlock: View {
             } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
                 .iconButton(OV.dim)
                 .padding(4)
-                .help("Copy code")
+                .tip("Copy code")
         }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
@@ -350,7 +350,7 @@ private struct StagedScript: View {
                     .foregroundStyle(idx == i ? Color.black.opacity(0.8) : OV.text)
                     .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(idx == i ? OV.accent : Color.white.opacity(0.08)))
-                    .help(s.title)
+                    .tip(s.title)
                 }
                 Text(stages[i].title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OV.accent).padding(.leading, 4)
             }
@@ -388,13 +388,13 @@ private struct RefineChips: View {
                     Image(systemName: "ellipsis")
                 }
                 .chipMenu()
-                .help("More ways to rework this answer")
+                .tip("More ways to rework this answer")
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(MarkedText.plain(answer.full), forType: .string)
                 } label: { Image(systemName: "doc.on.doc") }
-                    .iconButton(OV.dim).help("Copy answer")
+                    .iconButton(OV.dim).tip("Copy answer")
             }
         }
     }
@@ -423,7 +423,7 @@ private struct InputBar: View {
             }
             .buttonStyle(.plain)
             .disabled(!canRefine)
-            .help(canRefine ? "Switch between asking a new question and refining the current answer" : "Ask a question")
+            .tip(canRefine ? "Switch between asking a new question and refining the current answer" : "Ask a question")
             TextField(refining ? "How should the answer change?" : "Type a question…", text: $text)
                 .textFieldStyle(.plain)
                 .focusEffectDisabled()
@@ -436,7 +436,7 @@ private struct InputBar: View {
             }
             .buttonStyle(.plain)
             .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-            .help(refining ? "Refine" : "Ask")
+            .tip(refining ? "Refine" : "Ask")
         }
         .padding(.leading, 6).padding(.trailing, 5)
         .frame(height: 32)
@@ -493,13 +493,13 @@ struct ReadyPanel: View {
                             Button(p.label) { pinned = (pinned == p ? nil : p) }
                                 .chip(p == phase ? OV.accent : OV.dim)
                                 .disabled(count == 0)
-                                .help(p == auto ? "Current phase (follows the conversation)" : "\(count) ready answers")
+                                .tip(p == auto ? "Current phase (follows the conversation)" : "\(count) ready answers")
                         }
                     }
                 }
                 Button { state.showReady = false } label: { Image(systemName: "xmark") }
                     .iconButton(OV.dim)
-                    .help("Close (\(state.settings.hotkeys[.readyAnswers]?.display ?? ""))")
+                    .tip("Close (\(state.settings.hotkeys[.readyAnswers]?.display ?? ""))")
             }
             if all.isEmpty {
                 Text("No ready answers yet. Open Profiles & Prep → Ready answers and click Generate, and add your city for small talk.")
