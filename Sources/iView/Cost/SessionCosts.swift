@@ -43,31 +43,12 @@ final class SessionCosts {
 }
 
 extension SessionCost {
-    /// What a purpose recorded on model calls is, in words.
-    static func label(purpose: String) -> String {
-        switch purpose {
-        case "full": "answers"
-        case "instant": "first lines"
-        case "detect": "question detection"
-        case "refine": "refinements"
-        case "update": "answer updates"
-        case "verify": "answer checks"
-        case "report": "report"
-        case "qa": "Copilot QA"
-        case "mock": "mock interviewer"
-        case "ask": "questions"
-        case "judge": "judging"
-        case "prep": "prep"
-        default: "other"
-        }
-    }
-
     /// A multi-line breakdown: models by purpose, then transcription.
     var breakdown: String {
         var lines = ["Estimated cost: \(Self.format(total))"]
         let parts = byPurpose.sorted { $0.value > $1.value }
-            .map { "\(Self.label(purpose: $0.key)) \(Self.format($0.value))" }
-        lines.append("Models: \(Self.format(models)) over \(calls) call\(calls == 1 ? "" : "s")"
+            .map { "\($0.key.label) \(Self.format($0.value))" }
+        lines.append("Models: \(Self.format(models)) over \(Self.count(calls, "call"))"
                      + (parts.isEmpty ? "" : " (\(parts.joined(separator: ", ")))"))
         if speechMinutes > 0 {
             lines.append("Transcription: \(Self.format(speech)) for \(Int(speechMinutes.rounded())) stream-minutes of Deepgram")
@@ -75,8 +56,11 @@ extension SessionCost {
             lines.append("Transcription: free (on-device or none)")
         }
         if unpricedCalls > 0 {
-            lines.append("\(unpricedCalls) call\(unpricedCalls == 1 ? " has" : "s have") no known price; set one in Settings → Models → Prices.")
+            lines.append("\(Self.count(unpricedCalls, "call")) with no known price, not included; set prices in Settings → Models → Prices.")
         }
         return lines.joined(separator: "\n")
     }
+
+    /// The breakdown with a note on what it rests on, for tooltips.
+    var tooltip: String { breakdown + "\nAn estimate from token counts and list prices." }
 }

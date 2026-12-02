@@ -16,23 +16,50 @@ struct SessionCost: Equatable, Sendable {
     var cacheReadTokens = 0
     /// Minutes of audio sent to Deepgram, summed over streams (two when both sides are captured).
     var speechMinutes: Double = 0
-    /// Model dollars by purpose ("full", "instant", "detect", "report"…).
-    var byPurpose: [String: Double] = [:]
+    /// Model dollars by what the calls were for.
+    var byPurpose: [LLMPurpose: Double] = [:]
     /// Model dollars by model ID.
     var byModel: [String: Double] = [:]
 
     var total: Double { models + speech }
     var isEmpty: Bool { calls == 0 && speechMinutes == 0 }
 
-    static let relevantTypes: Set<String> = [
+    private static let relevantTypes: Set<String> = [
         TraceType.sessionStart, TraceType.sessionStop, TraceType.sttEngine,
         TraceType.llmCall, TraceType.llmDone, TraceType.llmError, TraceType.llmCancelled,
     ]
+    /// Large fields costing never reads (prompt, response and settings hashes or snapshots).
+    private static let unusedKeys: Set<String> = ["system", "messages", "response", "settings", "prompts", "profile"]
+
+    /// The event as costing needs it, or nil if it doesn't affect cost. `Tracer` keeps these in
+    /// memory for the live estimate.
+    static func costEvent(_ event: TraceEvent) -> TraceEvent? {
+        guard relevantTypes.contains(event.type) else { return nil }
+        var light = event
+        light.data = event.data.filter { !unusedKeys.contains($0.key) }
+        return light
+    }
+
+    /// Adds another session's cost into this one (totals across sessions).
+    mutating func add(_ other: SessionCost) {
+        models += other.models
+        speech += other.speech
+        calls += other.calls
+        unpricedCalls += other.unpricedCalls
+        inputTokens += other.inputTokens
+        outputTokens += other.outputTokens
+        cacheReadTokens += other.cacheReadTokens
+        speechMinutes += other.speechMinutes
+        byPurpose.merge(other.byPurpose, uniquingKeysWith: +)
+        byModel.merge(other.byModel, uniquingKeysWith: +)
+    }
+
+    init() {}
 
     /// Costs a session's events. `now` closes Deepgram time that is still running (a live session);
     /// without it, open time ends at the session's stop or its last event.
     init(events: [TraceEvent], prices: PriceBook, now: Date? = nil) {
-        var calls: [String: (provider: String, model: String, purpose: String)] = [:]
+        var calls: [String: (provider: String, model: String, purpose: LLMPurpose)] = [:]
         var language = "en-US"
         var deepgramSince: Date?
         var streams = 0
@@ -73,7 +100,8 @@ struct SessionCost: Equatable, Sendable {
                 }
             case TraceType.llmCall:
                 guard let id = e["call"]?.string else { continue }
-                calls[id] = (e["provider"]?.string ?? "", e["model"]?.string ?? "", e["purpose"]?.string ?? "other")
+                calls[id] = (e["provider"]?.string ?? "", e["model"]?.string ?? "",
+                             e["purpose"]?.string.flatMap(LLMPurpose.init(rawValue:)) ?? .other)
             case TraceType.llmDone, TraceType.llmError, TraceType.llmCancelled:
                 guard let id = e["call"]?.string, let call = calls.removeValue(forKey: id) else { continue }
                 self.calls += 1
@@ -98,21 +126,14 @@ struct SessionCost: Equatable, Sendable {
         if let end = now ?? lastEvent { closeSpeech(at: end) }
     }
 
-    /// A one-line breakdown for tooltips and notices.
-    var summary: String {
-        var parts: [String] = []
-        parts.append("models \(Self.format(models)) (\(calls) call\(calls == 1 ? "" : "s"))")
-        if speechMinutes > 0 {
-            parts.append("transcription \(Self.format(speech)) (\(Int(speechMinutes.rounded())) stream-min)")
-        }
-        if unpricedCalls > 0 { parts.append("\(unpricedCalls) call\(unpricedCalls == 1 ? "" : "s") with no known price") }
-        return parts.joined(separator: " · ")
+    /// "$0.42", "<$0.01" or "$0.00"; without the dollar sign when `symbol` is false.
+    static func format(_ dollars: Double, symbol: Bool = true) -> String {
+        let sign = symbol ? "$" : ""
+        if dollars == 0 { return "\(sign)0.00" }
+        if dollars < 0.01 { return "<\(sign)0.01" }
+        return sign + String(format: "%.2f", dollars)
     }
 
-    /// "$0.42", "<$0.01" or "$0.00".
-    static func format(_ dollars: Double) -> String {
-        if dollars == 0 { return "$0.00" }
-        if dollars < 0.01 { return "<$0.01" }
-        return String(format: "$%.2f", dollars)
-    }
+    /// "1 call", "3 calls".
+    static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 }

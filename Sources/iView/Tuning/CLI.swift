@@ -114,15 +114,10 @@ enum CLI {
     static func costs(prices: PriceBook) -> Int32 {
         let sessions = Store.loadAll(SessionRecord.self, in: "sessions").sorted { $0.startedAt > $1.startedAt }
         print("Data: \(Store.root.path) · built-in prices checked \(PriceBook.checked)\n")
-        var total = SessionCost(events: [], prices: prices)
+        var total = SessionCost()
         for s in sessions {
             let c = SessionCost(events: Tracer.read(s.id), prices: prices)
-            total.models += c.models
-            total.speech += c.speech
-            total.calls += c.calls
-            total.unpricedCalls += c.unpricedCalls
-            total.speechMinutes += c.speechMinutes
-            for (k, v) in c.byPurpose { total.byPurpose[k, default: 0] += v }
+            total.add(c)
             let date = s.startedAt.formatted(date: .abbreviated, time: .shortened)
             let line = "\(SessionCost.format(c.total).padding(toLength: 8, withPad: " ", startingAt: 0)) "
                 + "\(date) · \(max(1, Int(s.duration / 60))) min · \(s.title)"
