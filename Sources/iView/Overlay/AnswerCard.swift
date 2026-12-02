@@ -6,17 +6,20 @@ struct CopilotPanel: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             ActionBar()
-            if state.showReady {
-                ReadyPanel()
-            } else if let answer = state.copilot.current {
-                AnswerCard(answer: answer)
-            } else if state.isRunning, !state.copilot.readyAnswers.isEmpty {
-                ReadyPanel() // before the first question: the opening small talk is ready
-            } else {
-                EmptyCopilot()
+            Group {
+                if state.showReady {
+                    ReadyPanel()
+                } else if let answer = state.copilot.current {
+                    AnswerCard(answer: answer)
+                } else if state.isRunning, !state.copilot.readyAnswers.isEmpty {
+                    ReadyPanel() // before the first question: the opening small talk is ready
+                } else {
+                    EmptyCopilot()
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             InputBar()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -29,30 +32,55 @@ private struct ActionBar: View {
     var body: some View {
         @Bindable var state = state
         let copilot = state.copilot!
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             Button { copilot.answerNow() } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     if copilot.detecting { ProgressView().controlSize(.mini) } else { Image(systemName: "sparkles") }
                     Text("Answer")
                 }
             }
-            .chip(OV.accent)
-            .help("Answer the last question (\(state.settings.hotkeys[.answer]?.display ?? ""))")
-            Button("Recap") { copilot.recap() }.chip().help("Recap so far (\(state.settings.hotkeys[.recap]?.display ?? ""))")
-            Button("Follow-ups") { copilot.predictFollowUps() }.chip()
-                .help("Predict follow-up questions (\(state.settings.hotkeys[.followUps]?.display ?? ""))")
-            Button("Ask them") { copilot.questionsToAsk() }.chip().help("Questions to ask the interviewer")
-            ScreenButtons()
-            Spacer(minLength: 2)
-            if let note = copilot.detectionNote {
-                Text(note).font(.system(size: 10)).foregroundStyle(OV.dim).transition(.opacity)
+            .chip(OV.accent, prominent: true)
+            .help("Answer the last question (\(hotkey(.answer)))")
+
+            // Secondary actions: inline when there's room, otherwise folded into a menu.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Button("Recap") { copilot.recap() }.chip().help("Recap so far (\(hotkey(.recap)))")
+                    Button("Follow-ups") { copilot.predictFollowUps() }.chip()
+                        .help("Predict follow-up questions (\(hotkey(.followUps)))")
+                    Button("Ask them") { copilot.questionsToAsk() }.chip().help("Questions to ask the interviewer")
+                    ScreenButtons()
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 6) {
+                    ScreenButtons()
+                    Menu {
+                        Button("Recap So Far") { copilot.recap() }
+                        Button("Predict Follow-ups") { copilot.predictFollowUps() }
+                        Button("Questions to Ask Them") { copilot.questionsToAsk() }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .chipMenu()
+                    .help("Recap, follow-ups and questions to ask")
+                    Spacer(minLength: 0)
+                }
             }
-            Toggle(isOn: $state.settings.autoAnswer) { Text("Auto").font(.system(size: 11)) }
-                .disabled(state.isMockSession) // a mock interview keeps auto-answer off for itself
-                .toggleStyle(.switch).controlSize(.mini)
-                .help("Answer automatically when the interviewer asks a question")
+
+            if let note = copilot.detectionNote {
+                Text(note).font(.system(size: 10)).foregroundStyle(OV.dim).lineLimit(1).transition(.opacity)
+            }
+            Toggle(isOn: $state.settings.autoAnswer) {
+                Text("Auto").font(.system(size: 11, weight: .medium)).foregroundStyle(OV.dim)
+            }
+            .disabled(state.isMockSession) // a mock interview keeps auto-answer off for itself
+            .toggleStyle(.switch).controlSize(.mini)
+            .fixedSize()
+            .help("Answer automatically when the interviewer asks a question")
         }
     }
+
+    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeys[a]?.display ?? "" }
 }
 
 /// Screen analysis: capture now, queue extra screenshots, or run a coding action.
@@ -60,63 +88,75 @@ struct ScreenButtons: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        HStack(spacing: 2) {
-            Menu {
-                ForEach(ScreenTask.allCases) { t in Button(t.label) { state.analyzeScreen(t) } }
-                Divider()
-                Button("Add screenshot to queue (\(state.settings.hotkeys[.addScreenshot]?.display ?? ""))") {
-                    Task { await state.queueScreenshot() }
-                }
-                if !state.queuedShots.isEmpty {
-                    Button("Clear \(state.queuedShots.count) queued screenshots") { state.queuedShots = [] }
-                }
-            } label: {
-                HStack(spacing: 3) {
-                    if state.capturing { ProgressView().controlSize(.mini) } else { Image(systemName: "camera.viewfinder") }
-                    Text(state.queuedShots.isEmpty ? "Screen" : "Screen +\(state.queuedShots.count)")
-                }
-                .font(.system(size: 11, weight: .medium))
-            } primaryAction: {
-                state.analyzeScreen(.analyze)
+        Menu {
+            ForEach(ScreenTask.allCases) { t in Button(t.label) { state.analyzeScreen(t) } }
+            Divider()
+            Button("Add Screenshot to Queue (\(state.settings.hotkeys[.addScreenshot]?.display ?? ""))") {
+                Task { await state.queueScreenshot() }
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? "")); click the arrow for Solve, Explain, Debug, Optimize or Hint")
+            if !state.queuedShots.isEmpty {
+                Button("Clear \(state.queuedShots.count) Queued Screenshots") { state.queuedShots = [] }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if state.capturing { ProgressView().controlSize(.mini) } else { Image(systemName: "camera.viewfinder") }
+                Text(state.queuedShots.isEmpty ? "Screen" : "Screen +\(state.queuedShots.count)")
+                Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle(OV.dim)
+            }
+        } primaryAction: {
+            state.analyzeScreen(.analyze)
         }
+        .chipMenu()
+        .help("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? "")); hold or click the arrow for Solve, Explain, Debug, Optimize or Hint")
     }
 }
 
+/// Before the first answer: what to do next and the shortcuts worth knowing.
 private struct EmptyCopilot: View {
     @Environment(AppState.self) private var state
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let p = state.activeProfile {
-                Text("Profile: \(p.name)").font(.system(size: 12, weight: .semibold))
-            } else {
-                Button("Set up a profile with your resume and JD →") { state.windows?.showProfiles() }
-                    .buttonStyle(.link).font(.system(size: 12))
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(state.isRunning ? "Listening" : "Ready when you are")
+                    .font(.system(size: 15, weight: .semibold))
+                Text(state.isRunning
+                     ? "When the interviewer asks something, your script appears here."
+                     : "Start a session, or type a question below to try it out.")
+                    .font(.system(size: 12)).foregroundStyle(OV.dim)
             }
-            Text(state.isRunning
-                 ? "Listening. When the interviewer asks something, your script appears here."
-                 : "Start a session (\(state.settings.hotkeys[.startStop]?.display ?? "")) or type a question below to try it.")
-                .font(.system(size: 12)).foregroundStyle(OV.dim)
-            VStack(alignment: .leading, spacing: 2) {
-                hint(.answer, "answer now")
-                hint(.analyzeScreen, "analyze screen")
-                hint(.toggleHidden, "hide / show")
-                hint(.previous, "previous / next")
+            if state.activeProfile == nil {
+                Button { state.windows?.showProfiles() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.crop.rectangle.badge.plus")
+                            .font(.system(size: 18)).foregroundStyle(OV.invented)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Add your resume and the job").font(.system(size: 12, weight: .semibold))
+                            Text("Answers are tailored to your experience and the role.")
+                                .font(.system(size: 11)).foregroundStyle(OV.dim)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(OV.dim)
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.invented.opacity(0.1)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .padding(.top, 4)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
+                GridRow { hint(.startStop, "start / stop"); hint(.answer, "answer now") }
+                GridRow { hint(.analyzeScreen, "analyze screen"); hint(.toggleHidden, "hide / show") }
+                GridRow { hint(.previous, "previous answer"); hint(.next, "next answer") }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func hint(_ a: HotkeyAction, _ text: String) -> some View {
-        HStack(spacing: 6) {
-            Text(state.settings.hotkeys[a]?.display ?? "").font(.system(size: 11, design: .monospaced)).foregroundStyle(OV.accent)
-                .frame(width: 44, alignment: .leading)
-            Text(text).font(.system(size: 11)).foregroundStyle(OV.dim)
-        }
+    @ViewBuilder private func hint(_ a: HotkeyAction, _ text: String) -> some View {
+        KeyCaps(display: state.settings.hotkeys[a]?.display ?? "", size: 10)
+            .gridColumnAlignment(.trailing)
+        Text(text).font(.system(size: 11.5)).foregroundStyle(OV.dim)
     }
 }
 
@@ -128,11 +168,11 @@ struct AnswerCard: View {
 
     var body: some View {
         let copilot = state.copilot!
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             header(copilot)
             SayNextNudge()
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     if !answer.instant.isEmpty {
                         InstantBlock(text: answer.instant)
                     }
@@ -146,6 +186,8 @@ struct AnswerCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 6)
             }
+            .scrollIndicators(.automatic)
+            .frame(minHeight: 90) // never squeezed out by the bars around it
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offset = y }
             .onChange(of: state.scrollNudge) {
@@ -157,49 +199,60 @@ struct AnswerCard: View {
     }
 
     private func header(_ copilot: Copilot) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Text(answer.mode.label.uppercased())
-                .font(.system(size: 9, weight: .bold))
-                .padding(.horizontal, 5).padding(.vertical, 2)
-                .background(Capsule().fill(OV.accent.opacity(0.25)))
-                .foregroundStyle(OV.accent)
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(answer.mode.label.uppercased())
+                        .overlayEyebrow()
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(OV.accent.opacity(0.18)))
+                    if let model = answer.model {
+                        Text("\(ModelName.short(model))\(answer.tier.map { " · \($0.label.lowercased())" } ?? "")")
+                            .font(.system(size: 10)).foregroundStyle(OV.dim)
+                            .help("The model that wrote this answer, picked for the question type (Settings → Models)")
+                    }
+                    if answer.isActive { ProgressView().controlSize(.mini) }
+                }
                 Text(answer.question)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(3)
                     .textSelection(.enabled)
-                if let model = answer.model {
-                    Text("\(ModelMenu.short(model))\(answer.tier.map { " · \($0.label.lowercased())" } ?? "")")
-                        .font(.system(size: 9)).foregroundStyle(OV.dim)
-                        .help("The model that wrote this answer, picked for the question type (Settings → Models)")
-                }
             }
             Spacer(minLength: 4)
-            if answer.isActive { ProgressView().controlSize(.mini) }
-            HStack(spacing: 2) {
-                Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
-                    .buttonStyle(.plain).disabled((copilot.currentIndex ?? 0) == 0)
-                Text("\((copilot.currentIndex ?? 0) + 1)/\(copilot.answers.count)")
-                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(OV.dim)
-                Button { copilot.navigate(1) } label: { Image(systemName: "chevron.right") }
-                    .buttonStyle(.plain).disabled((copilot.currentIndex ?? 0) >= copilot.answers.count - 1)
+            if copilot.answers.count > 1 {
+                HStack(spacing: 0) {
+                    Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
+                        .iconButton().disabled((copilot.currentIndex ?? 0) == 0)
+                        .help("Previous answer (\(state.settings.hotkeys[.previous]?.display ?? ""))")
+                    Text("\((copilot.currentIndex ?? 0) + 1) of \(copilot.answers.count)")
+                        .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(OV.dim)
+                        .fixedSize()
+                    Button { copilot.navigate(1) } label: { Image(systemName: "chevron.right") }
+                        .iconButton().disabled((copilot.currentIndex ?? 0) >= copilot.answers.count - 1)
+                        .help("Next answer (\(state.settings.hotkeys[.next]?.display ?? ""))")
+                }
             }
-            .font(.system(size: 11))
         }
     }
 
     @ViewBuilder private var footer: some View {
         if answer.status == .failed, let error = answer.error {
-            Text(error).font(.system(size: 11)).foregroundStyle(OV.danger).textSelection(.enabled)
+            Label { Text(error).textSelection(.enabled) } icon: { Image(systemName: "xmark.octagon.fill") }
+                .font(.system(size: 11.5)).foregroundStyle(OV.danger)
         }
         if answer.status == .thinking && answer.full.isEmpty && answer.instant.isEmpty {
-            Text("Thinking…").font(.system(size: 12)).foregroundStyle(OV.dim)
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.mini)
+                Text("Thinking…").font(.system(size: 12)).foregroundStyle(OV.dim)
+            }
         }
         if let v = answer.verification {
-            Text(v).font(.system(size: 11))
-                .foregroundStyle(v.hasPrefix("✓") ? OV.you : OV.invented)
-                .padding(6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.06)))
+            let ok = v.hasPrefix("✓")
+            Text(v).font(.system(size: 11.5))
+                .foregroundStyle(ok ? OV.you : OV.invented)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill((ok ? OV.you : OV.invented).opacity(0.1)))
         }
     }
 }
@@ -207,13 +260,14 @@ struct AnswerCard: View {
 private struct InstantBlock: View {
     let text: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("SAY FIRST").font(.system(size: 9, weight: .bold)).foregroundStyle(OV.accent)
-            MarkedTextView(text: text, size: 13.5)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("SAY FIRST").overlayEyebrow()
+            MarkedTextView(text: text, size: 14)
         }
-        .padding(8)
+        .padding(.horizontal, 11).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(OV.accent.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.accent.opacity(0.11)))
+        .overlay(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).strokeBorder(OV.accent.opacity(0.22)))
     }
 }
 
@@ -225,22 +279,23 @@ struct ScriptView: View {
 
     var body: some View {
         let points = ScriptParser.points(text)
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 7) {
             ForEach(points) { p in
                 switch p.kind {
                 case .header:
-                    Text(MarkedText.plain(p.text)).font(.system(size: 12, weight: .bold)).foregroundStyle(OV.accent)
-                        .padding(.top, 2)
+                    Text(MarkedText.plain(p.text).uppercased()).overlayEyebrow()
+                        .padding(.top, 4)
                 case .code:
                     CodeBlock(code: p.text)
                 case .text:
-                    HStack(alignment: .top, spacing: 5) {
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(p.id == next ? OV.accent : Color.clear)
+                    HStack(alignment: .top, spacing: 7) {
+                        Capsule()
+                            .fill(p.id == next ? OV.accent : Color.white.opacity(0.12))
                             .frame(width: 3)
                         MarkedTextView(text: p.text, size: 13.5)
                             .opacity(covered.contains(p.id) ? 0.38 : 1)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -249,25 +304,31 @@ struct ScriptView: View {
 
 struct CodeBlock: View {
     let code: String
+    @Local private var copied = false
+
     var body: some View {
         let lines = code.components(separatedBy: "\n")
         let body = lines.dropFirst().filter { !$0.hasPrefix("```") }.joined(separator: "\n")
-        VStack(alignment: .trailing, spacing: 0) {
+        ZStack(alignment: .topTrailing) {
             ScrollView(.horizontal) {
                 Text(body)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(Color(red: 0.86, green: 0.9, blue: 0.98))
                     .textSelection(.enabled)
-                    .padding(8)
+                    .padding(10)
+                    .padding(.trailing, 24)
             }
             Button {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(body, forType: .string)
-            } label: { Image(systemName: "doc.on.doc") }
-                .buttonStyle(.plain).font(.system(size: 10)).foregroundStyle(OV.dim).padding(4)
+                copied = true
+            } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
+                .iconButton(OV.dim)
+                .padding(4)
                 .help("Copy code")
         }
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
     }
 }
 
@@ -279,17 +340,19 @@ private struct StagedScript: View {
     var body: some View {
         let stages = ScriptParser.stages(answer.full)
         let i = min(stageIndex, stages.count - 1)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 3) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
                 ForEach(Array(stages.enumerated()), id: \.offset) { idx, s in
                     Button { state.copilot.setStage(idx) } label: {
-                        Text("\(idx + 1)").font(.system(size: 10, weight: .bold)).frame(width: 18, height: 16)
+                        Text("\(idx + 1)").font(.system(size: 10.5, weight: .bold)).frame(width: 20, height: 18)
                     }
                     .buttonStyle(.plain)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(idx == i ? OV.accent.opacity(0.5) : Color.white.opacity(0.08)))
+                    .foregroundStyle(idx == i ? Color.black.opacity(0.8) : OV.text)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(idx == i ? OV.accent : Color.white.opacity(0.08)))
                     .help(s.title)
                 }
-                Text(stages[i].title).font(.system(size: 12, weight: .bold)).foregroundStyle(OV.accent).padding(.leading, 4)
+                Text(stages[i].title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OV.accent).padding(.leading, 4)
             }
             ScriptView(text: stages[i].body, covered: state.copilot.covered, next: state.copilot.nextPoint)
             Text("\(state.settings.hotkeys[.previous]?.display ?? "") / \(state.settings.hotkeys[.next]?.display ?? "") to move between stages")
@@ -302,9 +365,12 @@ private struct RefineChips: View {
     @Environment(AppState.self) private var state
     let answer: CopilotAnswer
 
+    private static let quick = ["Shorter", "More detail", "Add an example"]
+    private static let more = ["Simpler", "More technical", "Add metrics"]
+
     var body: some View {
         if answer.status == .done && answer.kind == .screen {
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 ForEach([ScreenTask.explain, .debug, .optimize, .hint]) { t in
                     Button(t.label) { state.analyzeScreen(t) }.chip(OV.accent)
                 }
@@ -312,20 +378,29 @@ private struct RefineChips: View {
             }
         }
         if answer.status == .done && answer.kind == .answer {
-            HStack(spacing: 4) {
-                ForEach(["Shorter", "More detail", "Add an example", "Simpler", "More technical", "Add metrics"], id: \.self) { r in
+            HStack(spacing: 6) {
+                ForEach(Self.quick, id: \.self) { r in
                     Button(r) { state.copilot.refine(r.lowercased()) }.chip()
                 }
+                Menu {
+                    ForEach(Self.more, id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .chipMenu()
+                .help("More ways to rework this answer")
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(MarkedText.plain(answer.full), forType: .string)
-                } label: { Image(systemName: "doc.on.doc") }.chip().help("Copy answer")
+                } label: { Image(systemName: "doc.on.doc") }
+                    .iconButton(OV.dim).help("Copy answer")
             }
         }
     }
 }
 
+/// One field for questions and refinements, like Spotlight: the mode toggles with one click.
 private struct InputBar: View {
     @Environment(AppState.self) private var state
     @Local private var text = ""
@@ -333,22 +408,40 @@ private struct InputBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
+        let canRefine = state.copilot.current != nil
+        let refining = refineMode && canRefine
         HStack(spacing: 6) {
-            Picker("", selection: $refineMode) {
-                Text("Ask").tag(false)
-                Text("Refine").tag(true)
+            Button { refineMode.toggle() } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: refining ? "wand.and.stars" : "questionmark.bubble")
+                    Text(refining ? "Refine" : "Ask")
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(refining ? OV.invented : OV.accent)
+                .padding(.horizontal, 7).frame(height: 20)
+                .background(Capsule().fill((refining ? OV.invented : OV.accent).opacity(0.15)))
             }
-            .pickerStyle(.segmented)
-            .frame(width: 104)
-            .disabled(state.copilot.current == nil && !refineMode)
-            TextField(refineMode ? "How should the answer change?" : "Type a question…", text: $text)
+            .buttonStyle(.plain)
+            .disabled(!canRefine)
+            .help(canRefine ? "Switch between asking a new question and refining the current answer" : "Ask a question")
+            TextField(refining ? "How should the answer change?" : "Type a question…", text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
-                .padding(6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
+                .focusEffectDisabled()
+                .font(.system(size: 12.5))
                 .focused($focused)
                 .onSubmit(submit)
+            Button(action: submit) {
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: 17))
+                    .foregroundStyle(text.trimmingCharacters(in: .whitespaces).isEmpty ? OV.dim.opacity(0.6) : OV.accent)
+            }
+            .buttonStyle(.plain)
+            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            .help(refining ? "Refine" : "Ask")
         }
+        .padding(.leading, 6).padding(.trailing, 5)
+        .frame(height: 32)
+        .background(Capsule(style: .continuous).fill(OV.well))
+        .overlay(Capsule(style: .continuous).strokeBorder(focused ? OV.accent.opacity(0.5) : OV.hairline))
     }
 
     private func submit() {
@@ -366,13 +459,13 @@ private struct SayNextNudge: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
             if let text = state.copilot.sayNext(at: context.date) {
-                HStack(alignment: .top, spacing: 6) {
-                    Text("SAY NEXT").font(.system(size: 9, weight: .bold)).foregroundStyle(OV.accent)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("SAY NEXT").overlayEyebrow()
                     Text(text).font(.system(size: 13, weight: .medium)).lineLimit(2)
                 }
-                .padding(6)
+                .padding(.horizontal, 10).padding(.vertical, 7)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(OV.accent.opacity(0.18)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(OV.accent.opacity(0.18)))
             }
         }
     }
@@ -390,19 +483,22 @@ struct ReadyPanel: View {
         let auto = InterviewPhase.current(lastMode: copilot.answers.last { $0.kind == .answer }?.mode,
                                           elapsed: state.sessionStart.map { Date().timeIntervalSince($0) } ?? 0)
         let phase = pinned ?? auto
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Text("READY").font(.system(size: 9, weight: .bold)).foregroundStyle(OV.accent)
-                ForEach(InterviewPhase.allCases) { p in
-                    let count = all.filter { $0.phase == p }.count
-                    Button(p.label) { pinned = (pinned == p ? nil : p) }
-                        .chip(p == phase ? OV.accent : OV.dim)
-                        .disabled(count == 0)
-                        .help(p == auto ? "Current phase (follows the conversation)" : "\(count) ready answers")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("READY").overlayEyebrow()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(InterviewPhase.allCases) { p in
+                            let count = all.filter { $0.phase == p }.count
+                            Button(p.label) { pinned = (pinned == p ? nil : p) }
+                                .chip(p == phase ? OV.accent : OV.dim)
+                                .disabled(count == 0)
+                                .help(p == auto ? "Current phase (follows the conversation)" : "\(count) ready answers")
+                        }
+                    }
                 }
-                Spacer()
                 Button { state.showReady = false } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.plain).foregroundStyle(OV.dim)
+                    .iconButton(OV.dim)
                     .help("Close (\(state.settings.hotkeys[.readyAnswers]?.display ?? ""))")
             }
             if all.isEmpty {
@@ -410,10 +506,10 @@ struct ReadyPanel: View {
                     .font(.system(size: 12)).foregroundStyle(OV.dim)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 12) {
                         ForEach(all.filter { $0.phase == phase }) { r in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.prompt).font(.system(size: 10, weight: .semibold)).foregroundStyle(OV.dim)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(r.prompt).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(OV.dim)
                                 MarkedTextView(text: r.answer, size: 13)
                             }
                         }

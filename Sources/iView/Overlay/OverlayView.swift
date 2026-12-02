@@ -6,42 +6,45 @@ struct OverlayView: View {
     var body: some View {
         ZStack {
             HUDBackground()
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 OverlayToolbar()
                 if let notice = state.notice { NoticeBanner(notice: notice) }
                 if let flag = state.pendingFlag { FlagToast(flag: flag) }
                 if state.mock.active { MockBar() }
                 TranscriptStrip()
-                Divider().overlay(Color.white.opacity(0.12))
                 CopilotPanel()
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 10)
+            .padding(12)
         }
+        .overlay(RoundedRectangle(cornerRadius: OV.panelRadius, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        .ignoresSafeArea() // the title bar is hidden; use the whole panel
         .environment(\.colorScheme, .dark)
         .foregroundStyle(OV.text)
     }
 }
 
 struct NoticeBanner: View {
+    @Environment(AppState.self) private var state
     let notice: AppState.Notice
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: icon)
             Text(notice.text).lineLimit(3).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { state.notice = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(.plain).foregroundStyle(OV.dim).help("Dismiss")
         }
-        .font(.system(size: 11))
+        .font(.system(size: 11.5))
         .foregroundStyle(color)
-        .padding(6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(color.opacity(0.12)))
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(color.opacity(0.13)))
     }
     var icon: String {
         switch notice.kind {
-        case .info: "info.circle"
-        case .warning: "exclamationmark.triangle"
-        case .error: "xmark.octagon"
+        case .info: "info.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .error: "xmark.octagon.fill"
         }
     }
     var color: Color {
@@ -57,68 +60,130 @@ struct OverlayToolbar: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        @Bindable var state = state
         HStack(spacing: 6) {
-            Button {
-                state.toggleSession()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: state.isRunning ? "stop.fill" : "record.circle")
-                    if state.isRunning, let start = state.sessionStart {
-                        Text(timerInterval: start...Date.distantFuture, countsDown: false)
-                            .monospacedDigit()
-                    } else {
-                        Text("Start")
+            SessionButton()
+            SessionContextMenu()
+            Spacer(minLength: 4)
+            StealthBadge()
+            Button { state.showReady.toggle() } label: { Image(systemName: "text.book.closed") }
+                .iconButton(active: state.showReady)
+                .help("Ready answers: small talk, location, time, weather, curveballs (\(hotkey(.readyAnswers)))")
+            if state.isRunning {
+                Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
+                    .iconButton(OV.invented)
+                    .help("Flag this moment to review later (\(hotkey(.flag)))")
+            }
+            Button { state.windows?.showSettings() } label: { Image(systemName: "gearshape") }
+                .iconButton().help("Settings")
+            Button { state.overlayHidden = true } label: { Image(systemName: "minus") }
+                .iconButton().help("Hide (\(hotkey(.toggleHidden)))")
+        }
+    }
+
+    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeys[a]?.display ?? "" }
+}
+
+/// Start, or the running session's timer with a stop button.
+private struct SessionButton: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        Button { state.toggleSession() } label: {
+            HStack(spacing: 5) {
+                if state.isRunning, let start = state.sessionStart {
+                    RecordingDot()
+                    Text(timerInterval: start...Date.distantFuture, countsDown: false)
+                        .monospacedDigit()
+                    Image(systemName: "stop.fill").font(.system(size: 8, weight: .bold)).opacity(0.8)
+                } else {
+                    Image(systemName: "mic.fill").font(.system(size: 10, weight: .semibold))
+                    Text("Start")
+                }
+            }
+        }
+        .chip(state.isRunning ? OV.danger : OV.you, prominent: !state.isRunning)
+        .fixedSize()
+        .help("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeys[.startStop]?.display ?? ""))")
+    }
+}
+
+private struct RecordingDot: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.8)) { context in
+            let on = Int(context.date.timeIntervalSinceReferenceDate / 0.8) % 2 == 0
+            Circle().fill(OV.danger).frame(width: 7, height: 7).opacity(on ? 1 : 0.35)
+                .animation(.easeInOut(duration: 0.4), value: on)
+        }
+    }
+}
+
+/// Profile, language, interview type and model in one menu, labeled with what's in effect.
+private struct SessionContextMenu: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        @Bindable var state = state
+        let active = state.activeProfile
+        let main = state.settings.models[.main] ?? AppSettings().models[.main]!
+        let language = InterviewLanguage.all.first { $0.code == state.settings.language }?.name ?? state.settings.language
+        Menu {
+            Section(state.isRunning ? "Profile (stop the session to switch)" : "Profile") {
+                ForEach(state.profiles.profiles) { p in
+                    Button { state.settings.activeProfileID = p.id } label: {
+                        let detail = [p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " · ")
+                        let title = detail.isEmpty ? p.name : "\(p.name) — \(detail)"
+                        if p.id == active?.id { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
+                    .disabled(state.isRunning)
+                }
+                Button(state.profiles.profiles.isEmpty ? "New Profile…" : "Manage Profiles…") { state.windows?.showProfiles() }
+            }
+            Divider()
+            Menu("Language: \(language)") {
+                ForEach(InterviewLanguage.all, id: \.code) { lang in
+                    Button { state.settings.language = lang.code } label: {
+                        if lang.code == state.settings.language { Label(lang.name, systemImage: "checkmark") } else { Text(lang.name) }
                     }
                 }
             }
-            .chip(state.isRunning ? OV.danger : OV.you)
-            .help("Start / stop listening (\(state.settings.hotkeys[.startStop]?.display ?? ""))")
-
-            Menu {
-                ForEach(InterviewLanguage.all, id: \.code) { lang in
-                    Button(lang.name) { state.settings.language = lang.code }
+            Menu("Interview type: \(state.copilot.modeLock?.label ?? "Auto-detect")") {
+                Button { state.copilot.modeLock = nil } label: {
+                    if state.copilot.modeLock == nil { Label("Auto-detect", systemImage: "checkmark") } else { Text("Auto-detect") }
                 }
-            } label: {
-                Text(state.settings.language).font(.system(size: 11, weight: .medium))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Interview language (changes transcription and answers, also mid-call)")
-
-            Menu {
-                Button("Auto-detect") { state.copilot.modeLock = nil }
                 Divider()
-                ForEach(InterviewMode.allCases) { m in Button(m.label) { state.copilot.modeLock = m } }
-            } label: {
-                Text(state.copilot.modeLock?.label ?? "Auto mode").font(.system(size: 11, weight: .medium))
+                ForEach(InterviewMode.allCases) { m in
+                    Button { state.copilot.modeLock = m } label: {
+                        if state.copilot.modeLock == m { Label(m.label, systemImage: "checkmark") } else { Text(m.label) }
+                    }
+                }
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .help("Lock the answer playbook to one interview type")
-
-            ModelMenu()
-
-            Spacer(minLength: 4)
-
-            StealthBadge()
-
-            Button { state.showReady.toggle() } label: { Image(systemName: state.showReady ? "text.book.closed.fill" : "text.book.closed") }
-                .chip()
-                .help("Ready answers for this phase: small talk, location, time, weather, curveballs (\(state.settings.hotkeys[.readyAnswers]?.display ?? ""))")
-
-            if state.isRunning {
-                Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
-                    .chip(OV.invented)
-                    .help("Flag this moment to review later (\(state.settings.hotkeys[.flag]?.display ?? ""))")
+            Menu("Model: \(ModelName.short(main.model))") {
+                Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)
+                if main.provider == .anthropic {
+                    Section("Main model") {
+                        ForEach(AnthropicProvider.defaultModels, id: \.self) { m in
+                            Button { state.settings.models[.main] = ModelRef(provider: .anthropic, model: m) } label: {
+                                if m == main.model { Label(m, systemImage: "checkmark") } else { Text(m) }
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button("Model Settings…") { state.windows?.showSettings(.models) }
             }
-
-            ProfileMenu()
-            Button { state.windows?.showSettings() } label: { Image(systemName: "gearshape") }
-                .chip().help("Settings")
-            Button { state.overlayHidden = true } label: { Image(systemName: "eye.slash") }
-                .chip().help("Hide (\(state.settings.hotkeys[.toggleHidden]?.display ?? ""))")
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: active == nil ? "person.crop.circle.badge.exclamationmark" : "person.crop.circle")
+                Text(active.map { ModelName.truncate($0.name, max: 16) } ?? "Choose profile")
+                Text("· \(state.copilot.modeLock?.label ?? "Auto") · \(state.settings.language)")
+                    .foregroundStyle(OV.dim)
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(OV.dim)
+            }
         }
+        .chipMenu(active == nil ? OV.invented : OV.text)
+        .help("Profile, language, interview type and model for this interview")
     }
 }
 
@@ -127,28 +192,28 @@ struct StealthBadge: View {
 
     var body: some View {
         Button { state.runStealthCheck() } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 if state.stealthChecking {
                     ProgressView().controlSize(.mini)
                 } else {
                     Image(systemName: icon)
                 }
                 if state.stealth == .visible {
-                    Text("Visible in screen share").font(.system(size: 10, weight: .bold))
+                    Text("Visible in screen share").font(.system(size: 10.5, weight: .bold))
                 }
             }
-            .font(.system(size: 13))
-            .foregroundStyle(color)
+            .padding(.horizontal, state.stealth == .visible ? 6 : 0)
         }
-        .buttonStyle(.plain)
+        .iconButton(color)
+        .fixedSize()
         .help(help)
     }
 
     private var icon: String {
         switch state.stealth {
         case .visible: "exclamationmark.triangle.fill"
-        case .hidden: "eye.slash.circle.fill"
-        default: "eye.slash.circle"
+        case .hidden: "checkmark.shield.fill"
+        default: "shield"
         }
     }
 
@@ -176,13 +241,14 @@ struct MockBar: View {
     var body: some View {
         let mock = state.mock!
         HStack(spacing: 6) {
-            Image(systemName: "person.wave.2").foregroundStyle(OV.them)
-            Text("Mock · Q\(mock.asked)/\(mock.config.questionCount)").font(.system(size: 11, weight: .semibold))
+            Image(systemName: "person.wave.2.fill").foregroundStyle(OV.them)
+            Text("Mock interview").font(.system(size: 11.5, weight: .semibold))
+            Text("Q\(mock.asked) of \(mock.config.questionCount)").font(.system(size: 11)).foregroundStyle(OV.dim)
             if mock.generating { ProgressView().controlSize(.mini) }
             if mock.speaking { Image(systemName: "speaker.wave.2.fill").font(.system(size: 10)).foregroundStyle(OV.dim) }
             Spacer()
             Button("Repeat") { mock.repeatQuestion() }.chip()
-            Button("Next question") { mock.skip() }.chip(OV.accent)
+            Button("Next question") { mock.skip() }.chip(OV.accent, prominent: true)
             Button("End") { mock.end() }.chip(OV.danger)
         }
     }
@@ -207,8 +273,8 @@ struct FlagToast: View {
                 Button(c.label) { state.updateFlag(flag.id, category: c) }.chip()
             }
         }
-        .padding(6)
-        .background(RoundedRectangle(cornerRadius: 6).fill(OV.invented.opacity(0.10)))
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.invented.opacity(0.11)))
     }
 }
 
@@ -263,82 +329,13 @@ struct WrapLayout: Layout {
     }
 }
 
-/// The models in use; switch the main model without opening Settings.
-struct ModelMenu: View {
-    @Environment(AppState.self) private var state
-
-    var body: some View {
-        @Bindable var state = state
-        let main = state.settings.models[.main] ?? AppSettings().models[.main]!
-        Menu {
-            Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)
-            Divider()
-            ForEach(ModelRole.allCases) { role in
-                Text("\(role.rawValue.capitalized): \(state.settings.models[role]?.display ?? "–")")
-            }
-            if main.provider == .anthropic {
-                Divider()
-                Section("Main model") {
-                    ForEach(AnthropicProvider.defaultModels, id: \.self) { m in
-                        Button { state.settings.models[.main] = ModelRef(provider: .anthropic, model: m) } label: {
-                            if m == main.model { Label(m, systemImage: "checkmark") } else { Text(m) }
-                        }
-                    }
-                }
-            }
-            Divider()
-            Button("Model settings…") { state.windows?.showSettings() }
-        } label: {
-            Text(state.settings.routing.auto ? "Auto · \(Self.short(main.model))" : Self.short(main.model))
-                .font(.system(size: 11, weight: .medium))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("Models: fast for detection and the first line, main for scripts, vision for the screen")
-    }
-
+enum ModelName {
     /// "claude-sonnet-5-5" → "sonnet-5-5".
     static func short(_ model: String) -> String {
         model.hasPrefix("claude-") ? String(model.dropFirst(7)) : model
     }
-}
 
-/// Which profile this interview uses; picked before the session starts.
-struct ProfileMenu: View {
-    @Environment(AppState.self) private var state
-
-    var body: some View {
-        let active = state.activeProfile
-        Menu {
-            if state.profiles.profiles.isEmpty {
-                Text("No profiles yet")
-            }
-            ForEach(state.profiles.profiles) { p in
-                Button { state.settings.activeProfileID = p.id } label: {
-                    let detail = [p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " · ")
-                    let title = detail.isEmpty ? p.name : "\(p.name) — \(detail)"
-                    if p.id == active?.id { Label(title, systemImage: "checkmark") } else { Text(title) }
-                }
-            }
-            Divider()
-            Button("New profile…") { state.windows?.showProfiles() }
-            Button("Edit profiles…") { state.windows?.showProfiles() }
-        } label: {
-            HStack(spacing: 3) {
-                Image(systemName: "person.text.rectangle")
-                Text(active.map { Self.short($0.name) } ?? "No profile")
-            }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(active == nil ? OV.invented : OV.text)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .disabled(state.isRunning) // chosen before the interview starts
-        .help(state.isRunning ? "Profile for this interview: \(active?.name ?? "none"). Stop the session to pick another."
-              : active == nil ? "Pick the profile for this interview" : "Profile for this interview: \(active!.name). Click to switch")
-    }
-
-    static func short(_ name: String, max: Int = 18) -> String {
+    static func truncate(_ name: String, max: Int = 18) -> String {
         name.count > max ? String(name.prefix(max - 1)) + "…" : name
     }
 }

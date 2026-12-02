@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// The last two lines of the conversation (including live interim text), one line each.
+/// The last two lines of the conversation (including live interim text), one line each,
+/// in a recessed well with both audio channels' levels on top.
 struct TranscriptStrip: View {
     @Environment(AppState.self) private var state
     var maxLines = 2
 
     var body: some View {
         let lines = recentLines
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 12) {
                 LevelMeter(label: "You", level: state.transcriber.levels[.me] ?? 0,
                            ok: state.transcriber.micOK, color: OV.you)
                 LevelMeter(label: "Interviewer", level: state.transcriber.levels[.interviewer] ?? 0,
@@ -19,23 +20,26 @@ struct TranscriptStrip: View {
                 }
             }
             if lines.isEmpty {
-                Text(state.isRunning ? "Waiting for speech…" : "Transcript appears here once you start.")
-                    .font(.system(size: 11)).foregroundStyle(OV.dim)
+                Text(state.isRunning ? "Waiting for speech…" : "The conversation appears here once you start.")
+                    .font(.system(size: 11.5)).foregroundStyle(OV.dim)
             }
             ForEach(lines, id: \.id) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(line.speaker == .me ? "You" : "Them")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(line.speaker == .me ? OV.you : OV.them)
+                    Text(line.speaker == .me ? "YOU" : "THEM")
+                        .overlayEyebrow(line.speaker == .me ? OV.you : OV.them)
                         .frame(width: 34, alignment: .leading)
                     Text(line.text)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(line.interim ? OV.dim : OV.text.opacity(0.85))
+                        .font(.system(size: 12))
+                        .foregroundStyle(line.interim ? OV.dim : OV.text.opacity(0.88))
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
             }
         }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.well))
+        .overlay(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).strokeBorder(OV.hairline))
     }
 
     private struct Line: Identifiable { var id: String; var speaker: Speaker; var text: String; var interim: Bool }
@@ -53,6 +57,7 @@ struct TranscriptStrip: View {
     }
 }
 
+/// A channel's name with five bars that light up with its level; grey when the channel is off.
 struct LevelMeter: View {
     let label: String
     let level: Float
@@ -60,16 +65,19 @@ struct LevelMeter: View {
     let color: Color
 
     var body: some View {
-        HStack(spacing: 4) {
-            Circle().fill(ok ? color : OV.dim.opacity(0.5)).frame(width: 6, height: 6)
-            Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(OV.dim)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
-                    Capsule().fill(color.opacity(0.85)).frame(width: geo.size.width * CGFloat(level))
+        HStack(spacing: 5) {
+            HStack(alignment: .bottom, spacing: 1.5) {
+                ForEach(0..<5, id: \.self) { i in
+                    let lit = ok && level > Float(i) * 0.16 + 0.02
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(lit ? color : Color.white.opacity(0.16))
+                        .frame(width: 2.5, height: 4 + CGFloat(i) * 1.6)
                 }
             }
-            .frame(width: 36, height: 4)
+            .frame(height: 11, alignment: .bottom)
+            .animation(.easeOut(duration: 0.1), value: level)
+            Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(ok ? OV.text.opacity(0.75) : OV.dim)
         }
+        .help(ok ? "\(label) audio is coming in" : "\(label) audio isn't available yet")
     }
 }
