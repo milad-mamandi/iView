@@ -266,12 +266,16 @@ final class MCPTools {
             }
             p.timeZone = id
         }
-        if let v = a["stage"] as? String {
-            guard let stage = InterviewStage(rawValue: v) else {
-                throw MCPToolError("Unknown stage “\(v)”. Use one of: \(InterviewStage.allCases.map(\.rawValue).joined(separator: ", ")).")
-            }
-            p.stage = stage
+        if let v = a["stage"] as? String { p.stage = try Self.choice(InterviewStage.self, v, "stage") }
+    }
+
+    /// One of a fixed set of values, by its raw name.
+    private static func choice<T: RawRepresentable & CaseIterable>(_ type: T.Type, _ value: String, _ field: String) throws -> T
+    where T.RawValue == String {
+        guard let v = T(rawValue: value) else {
+            throw MCPToolError("Unknown \(field) “\(value)”. Use one of: \(T.allCases.map(\.rawValue).joined(separator: ", ")).")
         }
+        return v
     }
 
     private func createProfile(_ a: [String: Any]) throws -> String {
