@@ -136,6 +136,24 @@ extension DataFolderTests {
         #expect(copilot.answers.count == 1 && copilot.answers[0].id == id && copilot.answers[0].question.contains("three regions"))
     }
 
+    @Test func aShortSecondPartStillUpdatesTheEarlyAnswer() async throws {
+        let host = TestHost()
+        let prompts = Recorder<String>()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            prompts.add(req.messages.last?.text ?? "")
+            return FakeLLM.defaultResponse(role, req)
+        })
+        let copilot = host.copilot()
+        longQuestionSoFar(host)
+        try await waitUntil { copilot.answers.first?.status == .done }
+        // Nearly the same words as the question answered (overlap over 0.7), but a second thing to answer.
+        host.transcript.apply(.final("And what would you change?"), from: .interviewer)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { prompts.all.contains { $0.hasPrefix("THE FULL QUESTION") } }
+        try await waitUntil { copilot.answers.first?.status == .done }
+        #expect(copilot.answers.count == 1 && copilot.answers[0].question.contains("what would you change"))
+    }
+
     @Test func withEarlyAnswersOffTheAnswerWaitsForTheTurnEnd() async throws {
         let host = TestHost()
         host.copilotSettings.earlyAnswers = false

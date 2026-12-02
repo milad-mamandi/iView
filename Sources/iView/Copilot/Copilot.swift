@@ -275,7 +275,8 @@ final class Copilot {
     }
 
     /// The turn answered early has ended; returns the answer now shown and how the early one was settled.
-    /// - The whole question is the one answered (or detection found nothing better): the early answer stays.
+    /// - The whole question is the one answered, with no more parts (or detection found nothing better): the
+    ///   early answer stays.
     /// - The question grew: the early answer is rewritten in place from its draft, even one still
     ///   streaming (it stops, and the rewrite continues from what was written). Only an early answer
     ///   with no text yet is replaced by a new one.
@@ -285,7 +286,7 @@ final class Copilot {
             return (act(on: detection, answerNow: false), nil)
         }
         guard case .answered(let question, let mode, let isFollowUp) = detection,
-              !QuestionDetector.isRepeat(question, of: e.question) else { return (e.answer, .kept) }
+              !QuestionDetector.isSameQuestion(question, as: e.question) else { return (e.answer, .kept) }
         if rewriteFromDraft(e.answer, for: question) { return (e.answer, .updated) }
         return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
     }
