@@ -111,11 +111,13 @@ struct SettingsView: View {
                 ForEach(SettingsPane.Group.allCases) { group in
                     let panes = SettingsPane.allCases.filter { $0.group == group && $0.matches(query) }
                     if !panes.isEmpty {
-                        Section(group.rawValue) {
+                        Section {
                             ForEach(panes) { pane in
-                                Label { Text(pane.title) } icon: { SettingsIcon(symbol: pane.symbol, tint: pane.tint) }
+                                Label { Text(pane.title).sidebarText() } icon: { SettingsIcon(symbol: pane.symbol, tint: pane.tint) }
                                     .tag(pane)
                             }
+                        } header: {
+                            Text(group.rawValue).sidebarText(secondary: true)
                         }
                     }
                 }

@@ -106,3 +106,20 @@ struct StatusLine: View {
         .font(.caption)
     }
 }
+
+/// Sidebar text in fixed label colors instead of the sidebar's vibrant styles, which can draw
+/// dark-on-dark in iView's windows. White on a selected row.
+struct SidebarText: ViewModifier {
+    var secondary = false
+    @Environment(\.backgroundProminence) private var prominence
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(prominence == .increased
+                                ? Color.white
+                                : Color(nsColor: secondary ? .secondaryLabelColor : .labelColor))
+    }
+}
+
+extension View {
+    func sidebarText(secondary: Bool = false) -> some View { modifier(SidebarText(secondary: secondary)) }
+}
