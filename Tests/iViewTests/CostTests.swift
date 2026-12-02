@@ -72,7 +72,7 @@ import Testing
         #expect(cost.calls == 5)
         #expect(cost.unpricedCalls == 1)
         #expect(abs(cost.models - 5.06) < 1e-9)
-        #expect(abs((cost.byPurpose["detect"] ?? 0) - 0.06) < 1e-9)
+        #expect(abs((cost.byPurpose[.detect] ?? 0) - 0.06) < 1e-9)
         #expect(abs((cost.byModel["claude-sonnet-5-5"] ?? 0) - 5) < 1e-9)
     }
 
@@ -111,16 +111,6 @@ import Testing
         #expect(abs(SessionCost(events: tracer.costEvents, prices: PriceBook()).models - 2) < 1e-9)
     }
 
-    @Test func scopedTracerTakesOverInsideItsTask() {
-        let past = tempTracer()
-        let inside = Trace.$scoped.withValue(past) {
-            Trace.log(TraceType.llmCall, ["call": "r", "provider": "anthropic", "model": "m", "purpose": "report"])
-            return Trace.current
-        }
-        #expect(inside === past)
-        #expect(past.costEvents.count == 1)
-    }
-
     @Test func priceOverridesSurviveOlderAndDamagedSettings() throws {
         let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"language":"de-DE"}"#.utf8))
         #expect(old.priceOverrides.isEmpty)
@@ -130,5 +120,32 @@ import Testing
         #expect(s.priceOverrides["good"]?.output == 2)
         #expect(s.priceOverrides["bad"] == nil)
         #expect(s.speechPricePerMinute == 0.004)
+    }
+}
+
+extension DataFolderTests {
+@Suite struct ScopedTraceTests {
+    @Test func scopedTracerTakesOverInsideItsTask() {
+        let past = tempTracer()
+        let inside = Trace.$scoped.withValue(past) {
+            Trace.log(TraceType.llmCall, ["call": "r", "provider": "anthropic", "model": "m", "purpose": "report"])
+            return Trace.current
+        }
+        #expect(inside === past)
+        #expect(past.costEvents.count == 1)
+    }
+}
+}
+
+@Suite struct SessionCostSumTests {
+    @Test func sessionCostsAddUpEveryField() {
+        var a = SessionCost()
+        a.models = 1; a.calls = 2; a.inputTokens = 10; a.byPurpose[.full] = 1; a.byModel["m"] = 1
+        var b = a
+        b.speech = 0.5; b.speechMinutes = 3; b.unpricedCalls = 1
+        a.add(b)
+        #expect(a.models == 2 && a.speech == 0.5 && a.calls == 4 && a.inputTokens == 20)
+        #expect(a.speechMinutes == 3 && a.unpricedCalls == 1)
+        #expect(a.byPurpose[.full] == 2 && a.byModel["m"] == 2)
     }
 }
