@@ -144,9 +144,9 @@ extension DataFolderTests {
     @Test func aMockThatFailsToStartLeavesNothingBehind() async throws {
         useFreshDataDir()
         let app = AppState()
-        let mockQuestions = CallCounter()
+        let mockQuestions = Recorder<String>()
         app.llmOverride = FakeLLM(delay: .zero, responder: { role, req in
-            if req.messages.last?.text == MockInterviewer.openingRequest { mockQuestions.add() }
+            if req.messages.last?.text == MockInterviewer.openingRequest { mockQuestions.add("opening") }
             return FakeLLM.defaultResponse(role, req)
         })
         let fakes = FakeEngines()
@@ -160,7 +160,7 @@ extension DataFolderTests {
         #expect(!app.mock.active && !app.isRunning && app.notice?.kind == .error)
         #expect(AppSettings.load().autoAnswer && app.effectiveSettings.autoAnswer)
         try await Task.sleep(for: .seconds(1.8))
-        #expect(mockQuestions.value == 0)
+        #expect(mockQuestions.all.isEmpty)
         #expect(app.sessions.sessions.isEmpty) // the empty session is gone
     }
 }

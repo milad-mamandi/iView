@@ -133,3 +133,56 @@ extension Detection {
         }
     }
 }
+
+// MARK: What prompted a detection, and early answers
+
+/// What prompted a detection. Recorded on its `detect.*` events (`force` for Answer now, `early` for a
+/// check made while the turn was still going) and read back with `init(event:)`.
+enum DetectionTrigger: Equatable, Sendable {
+    /// The interviewer finished a turn.
+    case turnEnd
+    /// The interviewer is still talking; see `Copilot.interviewerSpoke`.
+    case earlyCheck
+    /// The candidate pressed Answer now.
+    case answerNow
+
+    var traceFields: [String: TraceValue] {
+        var f: [String: TraceValue] = ["force": .bool(self == .answerNow)]
+        if self == .earlyCheck { f["early"] = true }
+        return f
+    }
+
+    init(event e: TraceEvent) {
+        self = e["force"]?.bool == true ? .answerNow : e["early"]?.bool == true ? .earlyCheck : .turnEnd
+    }
+}
+
+/// An answer started while the interviewer was still asking (see "Early answer" in GLOSSARY.md).
+struct EarlyAnswer: Equatable, Sendable {
+    /// The interviewer turn it answers.
+    var turn: UUID
+    var answer: UUID
+    /// The question as detected when the answer started.
+    var question: String
+}
+
+/// How a turn answered early was settled when it ended. Recorded on the turn-end decision as
+/// `earlyAnswer` and `earlyOutcome`.
+enum EarlyOutcome: String, Sendable {
+    /// The whole question was the one answered: the early answer stays.
+    case kept
+    /// The question grew: the early answer was rewritten in place, from its draft.
+    case updated
+    /// The question grew before the early answer had any text: a new answer took its place.
+    case replaced
+
+    func traceFields(earlyAnswer: UUID) -> [String: TraceValue] {
+        ["earlyAnswer": .id(earlyAnswer), "earlyOutcome": .string(rawValue)]
+    }
+
+    /// The early answer and outcome a turn-end decision recorded, if its turn was answered early.
+    static func recorded(in e: TraceEvent) -> (earlyAnswer: UUID, outcome: EarlyOutcome)? {
+        guard let id = e["earlyAnswer"]?.uuid, let o = e["earlyOutcome"]?.string.flatMap(EarlyOutcome.init(rawValue:)) else { return nil }
+        return (id, o)
+    }
+}

@@ -72,6 +72,17 @@ struct CopilotQATests {
 }
 
 struct InsightsTests {
+    @Test func aReplacedEarlyAnswerCountsOnce() {
+        var b = TraceBuilder()
+        let early = b.answer(at: 2, trigger: "early")
+        let replacement = b.answer(at: 9)
+        b.add(TraceType.detectResult, at: 9, ["action": "answered", "answer": .id(replacement), "earlyAnswer": .id(early),
+                                              "earlyOutcome": "replaced"])
+        let tl = b.timeline
+        let groups = Insights.compute(sessions: [RecordedSession(record: nil, timeline: tl).record], timeline: { _ in tl })
+        #expect(groups.first?.autoAnswers == 1)
+    }
+
     @Test func groupsByBuildAndPromptVersion() {
         var b1 = TraceBuilder()
         let a = b1.answer(at: 1)

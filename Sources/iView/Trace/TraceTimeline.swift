@@ -127,7 +127,7 @@ struct TraceTimeline {
                 if let i = e["instruction"]?.string { byID[id]?.refinements.append(i) }
             case TraceType.llmDone where e["purpose"]?.string == "instant":
                 if byID[id]?.instant.isEmpty == true { byID[id]?.instant = text(e["response"]) ?? "" }
-            case TraceType.llmDone where e["purpose"]?.string == "full" || e["purpose"]?.string == "refine":
+            case TraceType.llmDone where ["full", "refine", "update"].contains(e["purpose"]?.string ?? ""):
                 // Covers a crash between the model finishing and answer.done.
                 if let r = text(e["response"]), byID[id]?.full.isEmpty == true { byID[id]?.full = r }
             default: break
@@ -224,15 +224,15 @@ struct TraceTimeline {
     /// and the early checks made while the turn was still going.
     func detection(forUtterance id: UUID, turnEndOnly: Bool = false) -> TraceEvent? {
         events.last { e in
-            e["utterance"]?.uuid == id && Detection(event: e) != nil
-                && !(turnEndOnly && (e["force"]?.bool == true || e["early"]?.bool == true))
+            e["utterance"]?.uuid == id && Detection(event: e) != nil && !(turnEndOnly && DetectionTrigger(event: e) != .turnEnd)
         }
     }
 
     /// The answer started early for an interviewer turn, before the turn ended.
-    func earlyAnswer(forUtterance id: UUID) -> UUID? {
-        events.first { $0.type == TraceType.detectResult && $0["early"]?.bool == true && $0["utterance"]?.uuid == id }
-            .flatMap { $0["answer"]?.uuid }
+    func earlyAnswer(forTurn id: UUID) -> UUID? {
+        events.first { e in
+            e.type == TraceType.detectResult && DetectionTrigger(event: e) == .earlyCheck && e["utterance"]?.uuid == id
+        }.flatMap { $0["answer"]?.uuid }
     }
 
     /// An early answer's rewrite for the question as the interviewer finished it (`answer.update`):
@@ -243,7 +243,7 @@ struct TraceTimeline {
         var question: String
     }
 
-    func update(of answerID: UUID) -> AnswerUpdate? {
+    func answerUpdate(of answerID: UUID) -> AnswerUpdate? {
         guard let e = events.last(where: { $0.type == TraceType.answerUpdate && $0.answerID == answerID }),
               let start = events.first(where: { $0.type == TraceType.answerStart && $0.answerID == answerID }) else { return nil }
         return AnswerUpdate(askedFirst: start["question"]?.string ?? "", draft: text(e["previous"]) ?? "",

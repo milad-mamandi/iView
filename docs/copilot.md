@@ -30,13 +30,15 @@ When the classifier decides an automatic turn needs no answer (or repeats the la
 
 Speed matters most, so a long question doesn't wait for the interviewer to finish (Settings → Answers → "Start answering long questions before they're finished", on by default).
 
-1. **While the interviewer is still talking** (`Copilot.interviewerSpoke`, on each new stretch of finished speech): once the turn has run 5 s and has 10 words, and passes the free pre-check, detection runs on what has been said so far. It runs again at most every 3 s while they keep talking (`earlyRecheckSeconds`), and never while another detection is in flight. The first time it finds a question, the answer starts (`trigger: early`). A check that finds nothing does nothing visible.
-2. **When the turn ends**, detection decides the whole turn as if the early answer weren't there, exactly as replay does. Then:
-   - the same question (`QuestionDetector.isRepeat`), or no better decision: the early answer **stays**;
-   - a question that grew, with the early answer finished: the answer is **updated in place** (`AnswerPlan.update`, prompt `copilot.questionUpdate`). The draft stays on screen until the rewrite starts arriving, and the rewrite keeps the opening sentences where they still fit, because you may already be saying them;
-   - a question that grew while the early answer is still streaming: a **new answer replaces** it.
+1. **While the interviewer is still talking** (`Copilot.interviewerSpoke`, on each new stretch of finished speech): once the turn has run 5 s, counted from the first words heard (interim text, not the first finished words), and has 10 words, and passes the free pre-check, detection runs on what has been said so far. It runs again as more speech arrives, at most every 3 s (`earlyRecheckSeconds`). Speech is never dropped: if it arrives during another detection, it's checked when that finishes, and if it arrives inside the 3 s, it's checked when they're up, even if nothing more is said. The first time a check finds a question, the answer starts (`trigger: early`). A check that finds nothing does nothing visible.
+2. **When the turn ends**, detection decides the whole turn as if the early answer weren't there, exactly as replay does. Then (`Copilot.settle`):
+   - the same question (`QuestionDetector.isRepeat`), or no better decision: the early answer **stays** (`kept`);
+   - a question that grew: the answer is **rewritten in place** from its draft (`updated`; `AnswerPlan.updateRequest`, prompt `copilot.questionUpdate`, purpose `update`). An early answer still streaming stops, and the rewrite continues from what it had written. The draft stays on screen while the rewrite repeats its opening word for word (the prompt asks it to keep the opening where it still fits, because you may already be saying it), and the rewrite shows from the first word that differs;
+   - a question that grew before the early answer had any text: a new answer **replaces** it (`replaced`);
+   - an early answer that's gone (cut off by something newer, or failed): the turn is decided as usual.
+3. **Answer now** during a turn answered early takes the turn over: the early answer is left as it is, and the turn's end is decided as usual.
 
-The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`kept`, `updated`, `replaced`). Facts the draft invented stay in the Story Ledger, since you may have said them.
+The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`EarlyOutcome`). When a rewrite finishes, the Story Ledger is rebuilt from finished answers, so the draft's claims are replaced by the rewrite's, as replay rebuilds it.
 
 ## Interview modes
 

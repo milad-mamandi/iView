@@ -90,12 +90,12 @@ struct ModelRoutingTests {
         #expect(followUp.tier == .deep && followUp.role == .main && followUp.full.maxTokens == 12_000)
         let fast = p.plan(question: "Where are you based?", mode: .smallTalk, isFollowUp: false, previousTier: .deep)
         #expect(fast.tier == .fast && fast.role == .fast)
-        let refine = fast.refine(previous: "Berlin.", instruction: "shorter")
+        let refine = fast.refineRequest(previous: "Berlin.", instruction: "shorter")
         #expect(refine.maxTokens == fast.full.maxTokens && refine.minimalLatency == fast.full.minimalLatency)
         #expect(refine.messages.count == 3 && refine.messages[2].text.contains("shorter"))
         let screen = p.plan(question: "Solve", mode: .coding, kind: .screen, isFollowUp: false, previousTier: nil,
                             images: [LLMImage(data: Data([1]))])
-        #expect(screen.role == .vision && screen.refine(previous: "x", instruction: "y").messages[0].images.count == 1)
+        #expect(screen.role == .vision && screen.refineRequest(previous: "x", instruction: "y").messages[0].images.count == 1)
     }
 }
 

@@ -134,9 +134,10 @@ extension DataFolderTests {
 
         let recorded = RecordedSession.load(try #require(app.sessions.session(id)))
         let cases = Replayer.detectionCases(recorded)
-        #expect(cases.count == 1 && cases[0].original.answers)
+        // The early check that started the answer, then the turn's end.
+        #expect(cases.map(\.earlyCheck) == [true, false] && cases.allSatisfy(\.original.answers))
         let results = await Replayer(llm: llm).replayDetection(cases)
-        #expect(results[0].new == results[0].c.original)
+        for r in results { #expect(r.new == r.c.original, "\(r.c.earlyCheck ? "early" : "end"): \(r.c.original.text) vs \(r.new.text)") }
         #expect(recorded.timeline.events.contains { $0["earlyOutcome"]?.string == "updated" })
         let answer = try #require(Replayer.answerCases(recorded, flaggedOnly: false).first)
         #expect(answer.update?.askedFirst.contains("read path") == true && answer.update?.draft.isEmpty == false)

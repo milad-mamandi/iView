@@ -27,7 +27,7 @@ A detected question that is close to the question of the most recent **Answer**,
 _Avoid_: duplicate, similar-to-last
 
 **Early answer**:
-An **Answer** started while the interviewer is still asking a long question. When the **Interviewer turn** ends it stays, or is updated in place if the question grew.
+An **Answer** started while the interviewer is still asking a long question. When the **Interviewer turn** ends it stays, or is rewritten in place if the question grew (replaced only if it had no text yet).
 _Avoid_: speculative answer, pre-answer
 
 **Fallback answer**:

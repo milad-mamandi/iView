@@ -376,7 +376,7 @@ private struct DebriefInspector: View {
     }
 
     private func saveDetectionCase(_ u: Utterance, shouldAnswer: Bool) {
-        guard let c = Replayer.detectionCases(model.recorded).first(where: { $0.utterance.id == u.id }) else {
+        guard let c = Replayer.turnEndCases(model.recorded).first(where: { $0.utterance.id == u.id }) else {
             state.show(.warning, "This turn has no trace data, so it can't become a test case.")
             return
         }

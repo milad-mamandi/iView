@@ -2,12 +2,12 @@ import Testing
 import Foundation
 @testable import iView
 
-/// Counts calls a fake model receives (its responder runs off the main actor).
-final class CallCounter: @unchecked Sendable {
+/// Collects what a fake model receives (its responder runs off the main actor).
+final class Recorder<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var count = 0
-    var value: Int { lock.withLock { count } }
-    func add() { lock.withLock { count += 1 } }
+    private var items: [T] = []
+    var all: [T] { lock.withLock { items } }
+    func add(_ item: T) { lock.withLock { items.append(item) } }
 }
 
 extension DataFolderTests {

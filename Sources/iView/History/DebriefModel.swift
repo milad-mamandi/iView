@@ -78,7 +78,7 @@ struct DebriefModel {
         for c in timeline.calls(for: answerID) {
             switch c.purpose {
             case "instant": m.instantTTFTms = c.ttftMs
-            case "full", "refine":
+            case "full", "refine", "update":
                 if m.fullTTFTms == nil { m.fullTTFTms = c.ttftMs; m.fullTotalMs = c.totalMs }
             default: break
             }

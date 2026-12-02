@@ -30,14 +30,6 @@ final class TestHost: CopilotHost {
     }
 }
 
-/// Collects prompts a fake model receives (its responder runs off the main actor).
-final class PromptBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var prompts: [String] = []
-    var all: [String] { lock.withLock { prompts } }
-    func add(_ p: String) { lock.withLock { prompts.append(p) } }
-}
-
 extension DataFolderTests {
 /// Copilot behaviour through its host port. (These stay in the serialized suite only because the
 /// copilot traces to the process-wide `Trace.current`.)
@@ -77,7 +69,7 @@ extension DataFolderTests {
 
     @Test func answerPromptsLeaveOutUnfinishedSpeech() async throws {
         let host = TestHost()
-        let prompts = PromptBox()
+        let prompts = Recorder<String>()
         host.llm = FakeLLM(delay: .zero, responder: { role, req in
             if role != .fast { prompts.add(req.messages.last?.text ?? "") }
             return FakeLLM.defaultResponse(role, req)
@@ -126,7 +118,7 @@ extension DataFolderTests {
 
     @Test func aQuestionThatGrowsUpdatesTheEarlyAnswer() async throws {
         let host = TestHost()
-        let prompts = PromptBox()
+        let prompts = Recorder<String>()
         host.llm = FakeLLM(delay: .zero, responder: { role, req in
             prompts.add(req.messages.last?.text ?? "")
             return FakeLLM.defaultResponse(role, req)
@@ -161,6 +153,59 @@ extension DataFolderTests {
         host.transcript.apply(.final("How would you scale the read path of a payments platform?"), from: .interviewer)
         try await Task.sleep(for: .milliseconds(80))
         #expect(copilot.answers.isEmpty && !copilot.detecting) // under five seconds: wait for the turn to end
+    }
+
+    @Test func anEarlyAnswerStillStreamingIsRewrittenFromItsDraft() async throws {
+        let host = TestHost()
+        let requests = Recorder<[String]>()
+        let longAnswer = Array(repeating: "I would shard reads by merchant and cache the hot keys.", count: 12).joined(separator: " ")
+        host.llm = FakeLLM(delay: .milliseconds(15), responder: { role, req in
+            requests.add(req.messages.map(\.text))
+            if req.system == QuestionDetector.systemPrompt || role == .fast { return FakeLLM.defaultResponse(role, req) }
+            return req.messages.count == 3 ? "Rewritten for the whole question." : longAnswer
+        })
+        let copilot = host.copilot()
+        longQuestionSoFar(host)
+        try await waitUntil { copilot.answers.first.map { !$0.full.isEmpty } ?? false }
+        // The question grows while the early answer is still being written.
+        host.transcript.apply(.final("And what about writes across three regions with strict consistency and a tight latency budget?"),
+                              from: .interviewer)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { copilot.answers.first?.full == "Rewritten for the whole question." && copilot.answers.first?.status == .done }
+        #expect(copilot.answers.count == 1) // rewritten in place, not thrown away
+        let update = try #require(requests.all.first { $0.count == 3 })
+        #expect(longAnswer.hasPrefix(update[1]) && update[1].count < longAnswer.count) // continued from the partial draft
+        #expect(update[2].hasPrefix("THE FULL QUESTION"))
+    }
+
+    @Test func answerNowTakesTheTurnOverFromAnEarlyAnswer() async throws {
+        let host = TestHost()
+        let copilot = host.copilot()
+        longQuestionSoFar(host)
+        try await waitUntil { copilot.answers.first?.status == .done }
+        let early = copilot.answers[0]
+        host.transcript.apply(.final("And what about writes across three regions with strict consistency?"), from: .interviewer)
+        copilot.answerNow()
+        try await waitUntil { copilot.answers.count == 2 && copilot.answers[1].status == .done }
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await Task.sleep(for: .milliseconds(80))
+        // The early answer isn't rewritten behind the one Answer now started.
+        #expect(copilot.answers.count == 2 && copilot.answers[0].full == early.full && copilot.answers[0].question == early.question)
+    }
+
+    @Test func speechTooSoonAfterACheckIsCheckedLater() async throws {
+        let host = TestHost()
+        let copilot = host.copilot()
+        copilot.earlyRecheckSeconds = 0.3
+        // Eight seconds of context with no question yet: checked, nothing found.
+        host.transcript.apply(.final("So we run a payments platform that handles a lot of traffic at peak times"),
+                              from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await waitUntil { !copilot.detecting }
+        #expect(copilot.answers.isEmpty)
+        // The question comes right away, inside the re-check interval, and then nothing more is said.
+        host.transcript.apply(.final("how would you scale the read path?"), from: .interviewer)
+        try await waitUntil { copilot.answers.first?.status == .done } // checked once the interval passed
+        #expect(copilot.answers[0].question.contains("read path"))
     }
 }
 }

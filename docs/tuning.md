@@ -61,7 +61,7 @@ When you add a prompt that affects live answers, register it here. That way its 
 
 **Detection**
 
-- `Replayer.detectionCases(timeline, record:)` makes one case per non-manual interviewer turn. A turn answered early is decided as if that answer weren't there yet, as live does at the turn's end. An answer rewritten for its finished question is replayed as both steps: the prompt for the question as first heard, then `AnswerPlan.update` with the same draft (`AnswerCase.update`, `request`). Each case holds the detection `input` rebuilt exactly as live built it (`QuestionDetector.input` over `RecordedSession.utterances(asOf:)`: the lines finished by the turn's end, and only the words said so far of a line still being spoken), and the original decision (`Detection(event:)`). Turns that arrived with auto-answer off are left out. Its label (`expected`) comes from flags:
+- `Replayer.detectionCases(recordedSession)` makes one case per non-manual interviewer turn (`turnEndCases`), plus one per early check made while a turn was still going (`earlyCheckCases`, `earlyCheck: true`, unlabeled), so the thresholds that start early answers can be judged on real moments. A turn answered early is decided as if that answer weren't there yet, as live does at the turn's end. Each case holds the detection `input` rebuilt exactly as live built it (`QuestionDetector.input` over `RecordedSession.utterances(asOf:)`: the lines finished by the turn's end, and only the words said so far of a line still being spoken), and the original decision (`Detection(event:)`). Turns that arrived with auto-answer off are left out. Its label (`expected`) comes from flags:
   - a `missedQuestion` flag, matched by utterance or by being the nearest interviewer turn within 45 s before the flag, means *should answer*;
   - a `supersededQuickly` flag means *should not answer*.
 - `decide(_:)` calls `QuestionDetector.decide`, the same call the live copilot makes. `DetectionParityTests` checks that a replay on the same model reproduces every live decision.
@@ -72,13 +72,14 @@ When you add a prompt that affects live answers, register it here. That way its 
 
 **Answers**
 
-- `Replayer.answerCases(timeline, record:flaggedOnly:)` rebuilds each `.answer`'s prompts with `AnswerPrompt` from:
+- `Replayer.answerCases(recordedSession, flaggedOnly:)` rebuilds each `.answer`'s prompts with `AnswerPrompt` from:
   - the profile snapshot;
   - the recorded settings, optionally adjusted (for example with `--model`);
   - the ledger as of that moment (`LedgerBuilder`);
   - the conversation up to the moment.
 
   With `flaggedOnly`, only answers that have a flag or a 👎 rating are included.
+- An answer started early and rewritten when the question was finished is replayed as both steps live took: the prompt for the question as first heard, then `AnswerPlan.updateRequest` with the same draft from the trace (`AnswerCase.update`, `request`).
 - `replayAnswers` generates a new answer, then `AnswerJudge.compare` judges old against new. The order is randomized and the swap undone afterwards. The judge uses "what I needed instead" when it was given.
 
 `Replayer.Report` renders `markdown` and `json`, and `write(to:)` saves them to `evals/runs/<yyyyMMdd-HHmmss>-replay/` through `RunReport` (shared with evals; `Tuning/RunSupport.swift`, which also has `runBlocking` for calling async code from the CLI and synchronous MCP tools).

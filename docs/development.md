@@ -56,7 +56,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `DetectionTests` | Every `Detection` outcome of `QuestionDetector.decide`, its input rules, trace round-trips (old traces too), and live/replay parity |
 | `ProvidersRoutingTests` (`AnswerPlanTests`) | `AnswerPrompt.plan`: tiers, the instant-line rule, refine on the answer's own model, replayed follow-up tiers |
 | `InterviewSessionTests` | A session's single ending: saved once with its flags, or deleted after a failed start |
-| `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState` |
+| `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState`: early answers kept, rewritten from a finished or still-streaming draft, Answer now mid-turn, delayed re-checks |
 | `RecordedSessionTests` | The record + trace merge rule, and the conversation as live saw it at a moment |
 | `TranscriberTests`, `SilenceWatchTests` | Engine fallback at start and mid-session, a missing Deepgram key, silence tracing, and a mock whose start fails |
 | `TuningTests` | Prompt registry, QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
