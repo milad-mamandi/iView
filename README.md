@@ -176,3 +176,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p16-profile-controls` | Delete button with confirmation (right-click too); overlay profile picker (locked during sessions since p17) |
 | `p17-profile-at-start` | The profile is picked before a session starts and locked while it runs |
 | `p29-ui-redesign` | Settings as a searchable System Settings–style sidebar (one click per section); a calmer overlay with one context pill, consistent controls and a Spotlight-style input; one-click section bars in Profiles and History; `IVIEW_SNAPSHOT_DIR` window snapshots |
+| `p32-session-cost` | Estimated cost per session: live in the overlay, in the end notice and in Session History with a running total; prices overridable in Settings; reports traced into their session; `iView --costs` |

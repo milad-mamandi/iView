@@ -15,6 +15,9 @@ final class Tracer: @unchecked Sendable {
     private var handle: FileHandle?
     private var knownBlobs: Set<String> = []
     private var closed = false
+    /// Events that cost money (model calls, transcription), kept in memory for the live estimate.
+    private let costLock = NSLock()
+    private var costLog: [TraceEvent] = []
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -72,6 +75,12 @@ final class Tracer: @unchecked Sendable {
     /// Appends an event. `at` defaults to now.
     func log(_ type: String, answerID: UUID? = nil, at: Date = Date(), _ data: [String: TraceValue] = [:]) {
         let event = TraceEvent(t: at, ms: Int(at.timeIntervalSince(start) * 1000), type: type, answerID: answerID, data: data)
+        if SessionCost.relevantTypes.contains(type) {
+            // Without the (large) prompt and response hashes; costing needs only ids, models and tokens.
+            var light = event
+            light.data = data.filter { !["system", "messages", "response", "settings", "prompts", "profile"].contains($0.key) }
+            costLock.withLock { costLog.append(light) }
+        }
         queue.async { [self] in
             guard !closed, let handle, var line = try? Self.encoder.encode(event) else { return }
             line.append(0x0A)
@@ -91,6 +100,9 @@ final class Tracer: @unchecked Sendable {
         }
         return hash
     }
+
+    /// The cost-relevant events logged through this tracer (since it was opened).
+    var costEvents: [TraceEvent] { costLock.withLock { costLog } }
 
     /// Waits for pending writes (tests, session stop).
     func flush() { queue.sync {} }
@@ -146,10 +158,20 @@ final class Tracer: @unchecked Sendable {
 enum Trace {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var _current: Tracer?
+    /// Work for a past session (its report, Copilot QA) logs into that session's trace instead,
+    /// even while another session is running: `Trace.$scoped.withValue(tracer) { … }`.
+    @TaskLocal static var scoped: Tracer?
 
     static var current: Tracer? {
-        get { lock.withLock { _current } }
+        get { scoped ?? lock.withLock { _current } }
         set { lock.withLock { _current = newValue } }
+    }
+
+    /// Runs post-session work (a report, Copilot QA) with its model calls traced into session `id`.
+    static func into<T>(session id: UUID, start: Date, _ work: () async throws -> T) async rethrows -> T {
+        let tracer = Tracer(sessionID: id, start: start)
+        defer { tracer.close() }
+        return try await $scoped.withValue(tracer) { try await work() }
     }
 
     static func log(_ type: String, answerID: UUID? = nil, _ data: [String: TraceValue] = [:]) {

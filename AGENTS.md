@@ -26,7 +26,7 @@ swift build                    # debug build
 - Run tests with the sandbox **disabled**. They use temp folders and localhost listeners.
 - All tests must pass before a merge. There are about 100, and they take under a second once built.
 - For key-free runs, use `IVIEW_FAKE_LLM=1` (scripted model), `IVIEW_NO_AUDIO=1` (typed input only) and `IVIEW_DATA_DIR=<tmp>` (scratch data). Launch the binary directly (`build/iView.app/Contents/MacOS/iView`), because `open` drops environment variables.
-- The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …` and `--eval …` ([docs/tuning.md](docs/tuning.md)).
+- The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …`, `--eval …` and `--costs` ([docs/tuning.md](docs/tuning.md)).
 - You can't see the screen unless the user grants screen recording. To check UI changes, run with `IVIEW_SNAPSHOT_DIR=<tmp>` (plus the variables above) and read the PNGs it writes ([docs/development.md](docs/development.md#looking-at-the-ui-without-screen-recording)). Verify behavior through tests, the CLI, `--mcp` over stdio, and the data folder.
 
 ## Toolchain gotchas (Command Line Tools, no Xcode)
@@ -54,6 +54,7 @@ swift build                    # debug build
 | `History/` | `SessionRecord`/`SessionStore`, `InterviewSession` (running), `RecordedSession` (past: record + trace, one merge rule), flags and ratings, reports, recovery, `DebriefModel`, `CopilotQA` |
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |
 | `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `Insights`, `CLI` |
+| `Cost/` | `PriceBook` (built-in prices + overrides), `SessionCost` (cost of a trace's model calls and Deepgram time), `SessionCosts` (cached per session for History) |
 | `MCP/` | `MCPServer` (JSON-RPC stdio), `MCPTools` (tools, resources, prompts), `ConnectorInstaller` |
 | `Overlay/`, `Windows/` | SwiftUI views: overlay panel (`OverlayStyle` holds its tokens and button styles), settings (sidebar of `SettingsPane`s), profiles, history, debrief, insights; shared pieces in `Windows/Components` |
 | `Extras/` | Mock interviewer |

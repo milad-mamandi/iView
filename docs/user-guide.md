@@ -159,6 +159,22 @@ You don't need to know the interview type in advance. Each question's type is de
 - Screenshots always go to the vision model.
 - Change any tier, or turn routing off, in Settings → Models → By question type, or from Model in the toolbar's context pill.
 
+## What a session costs
+
+iView estimates what each session costs you, from the token counts every model call reports and the providers' list prices:
+
+- **During a session:** the overlay shows the running estimate next to the transcription engine (for example `$ 0.18`). Hover it for the breakdown: model calls by purpose (answers, first lines, question detection…) and Deepgram transcription.
+- **When it ends:** the "Session saved" notice says what it cost.
+- **Afterwards:** Session History shows each session's cost in the list and in its header (hover ⓘ for the breakdown), and **Total so far** under the list. A session's cost includes its coaching report and Copilot QA, which are written after it ends.
+
+What's counted:
+
+- **Model calls**, including ones cut short (the provider still bills the prompt) and cached prompt tokens at the cache rate. Calls to Ollama are free.
+- **Deepgram** per minute of audio per side: the mic and the call audio are two streams. On-device transcription is free.
+- Not counted: profile prep and other work outside sessions, and anything a provider bills beyond tokens (taxes, fees, minimums).
+
+The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and DeepSeek models iView suggests. For any other model, or if your price differs, enter it in Settings → Models → Prices. A model with no price shows as "no known price" in the breakdown. The estimate is a guide; your provider's bill is the final word. `iView --costs` prints the same figures in Terminal ([tuning.md](tuning.md#cli-reference)).
+
 ## Screen analysis (coding, quizzes, diagrams)
 
 Press ⇧⌘S. iView hides itself from the capture, takes a screenshot of the chosen display (Settings → Overlay), and sends it to the vision model together with the transcript.
@@ -236,6 +252,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Answer Style | Custom instructions | — | Applied to every answer |
 | Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; the list button shows the provider's models and can refresh them |
 | Models | By question type: on/off and a tier per type | On, speed-first (see above) | |
+| Models | Prices: input and output $ per million tokens for each model in use, and Deepgram $ per minute | Built-in list prices | Blank uses the built-in price. Used only for cost estimates. |
 | AI Providers | API keys (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter, Deepgram), Ollama URL | — | Stored in the Keychain as you type. Test checks the key. OpenRouter gives one key for models from every vendor. |
 | Speech | Engine: Auto, Deepgram only, or On-device only | Auto | Auto uses Deepgram when a key is set and falls back to on-device |
 | Speech | Interview language | en-US | Same setting as in General |

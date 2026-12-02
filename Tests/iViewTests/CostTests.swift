@@ -1,0 +1,134 @@
+import Foundation
+import Testing
+@testable import iView
+
+@Suite struct PricingTests {
+    let book = PriceBook()
+
+    @Test func matchesModelIDsLongestPrefixFirst() {
+        #expect(book.price(provider: "anthropic", model: "claude-sonnet-5-5")?.input == 2)
+        #expect(book.price(provider: "anthropic", model: "claude-opus-5-5")?.input == 4)
+        #expect(book.price(provider: "anthropic", model: "claude-opus-4-1")?.input == 15)
+        #expect(book.price(provider: "openai", model: "gpt-5-mini")?.input == 0.25)
+        #expect(book.price(provider: "openai", model: "gpt-5")?.input == 1.25)
+        // OpenRouter IDs, dotted versions, date suffixes and "-latest" all resolve.
+        #expect(book.price(provider: "openrouter", model: "anthropic/claude-sonnet-5.5")?.input == 2)
+        #expect(book.price(provider: "anthropic", model: "claude-haiku-4-5-20251001")?.input == 1)
+        #expect(book.price(provider: "mistral", model: "mistral-small-latest")?.input == 0.10)
+        #expect(book.price(provider: "openai", model: "some-new-model") == nil)
+        #expect(book.price(provider: "ollama", model: "llama3")?.input == 0)
+    }
+
+    @Test func anthropicCountsCacheSeparatelyOthersInclude() {
+        // Sonnet 5.5: $2 in, $10 out, $0.10 cache read, cache write 1.25 × input.
+        let a = book.cost(provider: "anthropic", model: "claude-sonnet-5-5",
+                          input: 1_000_000, output: 100_000, cacheRead: 1_000_000, cacheWrite: 1_000_000)
+        #expect(abs((a ?? 0) - (2 + 1 + 0.10 + 2.5)) < 1e-9)
+        // GPT-5: the 1M prompt tokens include 400K cached ones.
+        let o = book.cost(provider: "openai", model: "gpt-5", input: 1_000_000, output: 0, cacheRead: 400_000, cacheWrite: 0)
+        #expect(abs((o ?? 0) - (0.6 * 1.25 + 0.4 * 0.125)) < 1e-9)
+    }
+
+    @Test func longPromptsUseTheHigherTier() {
+        let short = book.cost(provider: "anthropic", model: "claude-haiku-5-5", input: 100_000, output: 0, cacheRead: 0, cacheWrite: 0)
+        let long = book.cost(provider: "anthropic", model: "claude-haiku-5-5", input: 100_001, output: 0, cacheRead: 0, cacheWrite: 0)
+        #expect(abs((short ?? 0) - 0.01) < 1e-9)
+        #expect(abs((long ?? 0) - 100_001 * 0.50 / 1_000_000) < 1e-9)
+    }
+
+    @Test func overridesWin() {
+        var b = PriceBook()
+        b.overrides["claude-sonnet-5-5"] = ModelPrice(1, 1)
+        b.speechPerMinute = 0.01
+        #expect(b.price(provider: "anthropic", model: "claude-sonnet-5-5")?.output == 1)
+        #expect(b.speechRate(language: "en-US") == 0.01)
+        #expect(PriceBook().speechRate(language: "en-US") == 0.0077)
+    }
+
+    @Test func formatsSmallAmounts() {
+        #expect(SessionCost.format(0) == "$0.00")
+        #expect(SessionCost.format(0.004) == "<$0.01")
+        #expect(SessionCost.format(1.234) == "$1.23")
+    }
+}
+
+@Suite struct SessionCostTests {
+    private func call(_ b: inout TraceBuilder, _ id: String, at s: Double, model: String = "claude-sonnet-5-5",
+                      provider: String = "anthropic", purpose: String = "full", end: String = TraceType.llmDone,
+                      input: Int? = 1_000_000, output: Int? = 100_000) {
+        b.add(TraceType.llmCall, at: s, ["call": .string(id), "provider": .string(provider), "model": .string(model),
+                                         "purpose": .string(purpose)])
+        b.add(end, at: s + 1, ["call": .string(id), "inputTokens": .n(input), "outputTokens": .n(output)])
+    }
+
+    @Test func sumsModelCallsByPurposeAndModel() {
+        var b = TraceBuilder()
+        call(&b, "a", at: 1)                                                   // $3.00
+        call(&b, "b", at: 5, model: "claude-haiku-5-5", purpose: "detect", input: 100_000) // $0.01 + $0.05
+        call(&b, "c", at: 9, end: TraceType.llmCancelled, input: 1_000_000, output: 0) // $2.00, billed though cut off
+        call(&b, "d", at: 12, model: "mystery-model")                         // unpriced
+        call(&b, "e", at: 14, end: TraceType.llmError, input: nil, output: nil) // never reached the provider
+        let cost = SessionCost(events: b.events, prices: PriceBook())
+        #expect(cost.calls == 5)
+        #expect(cost.unpricedCalls == 1)
+        #expect(abs(cost.models - 5.06) < 1e-9)
+        #expect(abs((cost.byPurpose["detect"] ?? 0) - 0.06) < 1e-9)
+        #expect(abs((cost.byModel["claude-sonnet-5-5"] ?? 0) - 5) < 1e-9)
+    }
+
+    @Test func deepgramIsBilledPerStreamMinuteUntilFallback() {
+        var b = TraceBuilder()
+        b.add(TraceType.sttEngine, at: 0, ["state": "started", "engine": "Deepgram", "mic": true, "systemAudio": true])
+        b.add(TraceType.sttEngine, at: 600, ["state": "fallback", "from": "Deepgram", "engine": "On-device"])
+        b.add(TraceType.sessionStop, at: 1200, [:])
+        let cost = SessionCost(events: b.events, prices: PriceBook())
+        #expect(abs(cost.speechMinutes - 20) < 1e-9) // 10 minutes × 2 streams
+        #expect(abs(cost.speech - 20 * 0.0077) < 1e-9)
+    }
+
+    @Test func liveSessionsCountSpeechUntilNow() {
+        var b = TraceBuilder()
+        b.add(TraceType.sttEngine, at: 0, ["state": "started", "engine": "Deepgram", "mic": true, "systemAudio": false])
+        let cost = SessionCost(events: b.events, prices: PriceBook(), now: b.at(300))
+        #expect(abs(cost.speechMinutes - 5) < 1e-9)
+    }
+
+    @Test func onDeviceSpeechIsFree() {
+        var b = TraceBuilder()
+        b.add(TraceType.sttEngine, at: 0, ["state": "started", "engine": "On-device", "mic": true, "systemAudio": true])
+        b.add(TraceType.sessionStop, at: 600, [:])
+        #expect(SessionCost(events: b.events, prices: PriceBook()).speech == 0)
+    }
+
+    @Test func tracerKeepsCostEventsForTheLiveEstimate() throws {
+        let tracer = tempTracer()
+        tracer.log(TraceType.llmCall, ["call": "x", "provider": "anthropic", "model": "claude-sonnet-5-5",
+                                       "purpose": "full", "system": "hash"])
+        tracer.log(TraceType.llmDone, ["call": "x", "inputTokens": 1_000_000, "outputTokens": 0, "response": "hash"])
+        tracer.log(TraceType.sttFinal, ["text": "hello"])
+        #expect(tracer.costEvents.count == 2)
+        #expect(tracer.costEvents.first?["system"] == nil)
+        #expect(abs(SessionCost(events: tracer.costEvents, prices: PriceBook()).models - 2) < 1e-9)
+    }
+
+    @Test func scopedTracerTakesOverInsideItsTask() {
+        let past = tempTracer()
+        let inside = Trace.$scoped.withValue(past) {
+            Trace.log(TraceType.llmCall, ["call": "r", "provider": "anthropic", "model": "m", "purpose": "report"])
+            return Trace.current
+        }
+        #expect(inside === past)
+        #expect(past.costEvents.count == 1)
+    }
+
+    @Test func priceOverridesSurviveOlderAndDamagedSettings() throws {
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"language":"de-DE"}"#.utf8))
+        #expect(old.priceOverrides.isEmpty)
+        #expect(old.speechPricePerMinute == nil)
+        let json = #"{"priceOverrides":{"good":{"input":1,"output":2},"bad":"nope"},"speechPricePerMinute":0.004}"#
+        let s = try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8))
+        #expect(s.priceOverrides["good"]?.output == 2)
+        #expect(s.priceOverrides["bad"] == nil)
+        #expect(s.speechPricePerMinute == 0.004)
+    }
+}

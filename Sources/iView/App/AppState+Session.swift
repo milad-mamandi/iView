@@ -70,11 +70,14 @@ extension AppState {
         let record = s.finish(ending)
         session = nil
         guard let record else { return }
+        costs.refresh(record.id)
+        let cost = SessionCost(events: s.costEvents, prices: settings.priceBook) // in memory, no disk read
+        let spent = cost.isEmpty ? "" : " It cost about \(SessionCost.format(cost.total))."
         if record.deservesReport {
             generateReport(record.id)
-            show(.info, "Session saved. Your interview report is being written. Open Session History to read it.")
+            show(.info, "Session saved.\(spent) Your interview report is being written. Open Session History to read it.")
         } else {
-            show(.info, "Session saved to Session History.")
+            show(.info, "Session saved to Session History.\(spent)")
         }
     }
 
@@ -103,7 +106,9 @@ extension AppState {
         Task {
             defer { reportsInProgress.remove(id) }
             do {
-                let report = try await gen.generate(for: session)
+                // Traced into the session, so its cost counts toward the session's.
+                let report = try await Trace.into(session: id, start: session.startedAt) { try await gen.generate(for: session) }
+                costs.refresh(id)
                 guard var s = sessions.session(id) else { return }
                 s.report = report
                 sessions.save(s)
@@ -139,7 +144,10 @@ extension AppState {
         Task {
             defer { qaInProgress.remove(id) }
             do {
-                let report = try await CopilotQA.generate(model: model, llm: llm)
+                let report = try await Trace.into(session: id, start: session.startedAt) {
+                    try await CopilotQA.generate(model: model, llm: llm)
+                }
+                costs.refresh(id)
                 sessions.update(id) { $0.qa = report }
             } catch {
                 show(.error, "Copilot QA failed: \(error.localizedDescription)")

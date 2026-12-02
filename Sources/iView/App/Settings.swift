@@ -266,6 +266,13 @@ struct AppSettings: Codable, Equatable {
     var routing = ModelRouting()
     /// Look up today's weather for the profile's city at session start (sends only the city name to Open-Meteo).
     var fetchWeather = true
+    /// Your own prices per model ID, overriding the built-in ones (Settings → Models → Prices).
+    var priceOverrides: [String: ModelPrice] = [:]
+    /// Your Deepgram price per stream-minute; nil uses the built-in rate.
+    var speechPricePerMinute: Double?
+
+    /// The prices session costs are estimated with.
+    var priceBook: PriceBook { PriceBook(overrides: priceOverrides, speechPerMinute: speechPricePerMinute) }
 
     static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
         .startStop: .cmdShift(kVK_Return),
@@ -316,6 +323,9 @@ struct AppSettings: Codable, Equatable {
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
         routing = (try? c.decode(ModelRouting.self, forKey: .routing)) ?? d.routing
         fetchWeather = (try? c.decode(Bool.self, forKey: .fetchWeather)) ?? d.fetchWeather
+        let prices = (try? c.decode([String: Lossy<ModelPrice>].self, forKey: .priceOverrides)) ?? [:]
+        priceOverrides = prices.compactMapValues(\.value)
+        speechPricePerMinute = try? c.decode(Double.self, forKey: .speechPricePerMinute)
     }
 
     static var fileURL: URL { Store.root.appendingPathComponent("settings.json") }

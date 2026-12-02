@@ -127,6 +127,9 @@ final class InterviewSession {
         }
     }
 
+    /// The cost-relevant events so far, for the live estimate.
+    var costEvents: [TraceEvent] { tracer.costEvents }
+
     private func closeTrace() {
         tracer.close()
         if Trace.current === tracer { Trace.current = nil }
