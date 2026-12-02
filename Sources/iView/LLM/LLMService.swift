@@ -61,6 +61,16 @@ extension LLMClient {
                 var first: Date?
                 var text = ""
                 func ms(_ d: Date?) -> TraceValue { .n(d.map { Int($0.timeIntervalSince(started) * 1000) }) }
+                // A call outside any session trace (prep, autofill, replays) goes to the usage log
+                // instead, so its cost still counts.
+                func logUsage(_ result: String) {
+                    guard tracer == nil, let log = UsageLog.shared else { return }
+                    let u = usage.snapshot
+                    log.record(UsageLog.Entry(purpose: purpose.rawValue, provider: ref.provider.rawValue, model: ref.model,
+                                              inputTokens: u.inputTokens, outputTokens: u.outputTokens,
+                                              cacheReadTokens: u.cacheReadTokens, cacheWriteTokens: u.cacheWriteTokens,
+                                              outcome: result))
+                }
                 func outcome() -> [String: TraceValue] {
                     let u = usage.snapshot
                     return ["call": .string(callID), "purpose": .string(purpose.rawValue), "model": .string(ref.model),
@@ -80,19 +90,23 @@ extension LLMClient {
                     }
                     if Task.isCancelled {
                         tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
+                        logUsage("cancelled")
                     } else {
                         var data = outcome()
                         if let tracer { data["response"] = .string(tracer.blob(text)) }
                         tracer?.log(TraceType.llmDone, answerID: answerID, data)
+                        logUsage("done")
                     }
                     continuation.finish()
                 } catch {
                     if Task.isCancelled || error is CancellationError {
                         tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
+                        logUsage("cancelled")
                     } else {
                         var data = outcome()
                         data["error"] = .string(error.localizedDescription)
                         tracer?.log(TraceType.llmError, answerID: answerID, data)
+                        logUsage("error")
                         Log.error(.llm, "\(purpose.rawValue) call to \(ref.provider.rawValue):\(ref.model) failed: \(error.localizedDescription)")
                     }
                     continuation.finish(throwing: error)
