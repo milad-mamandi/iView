@@ -181,3 +181,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p34-usage-log` | Calls outside sessions (prep, autofill, replays) logged to `usage.jsonl` and counted in the total so far |
 | `p37-window-polish` | ⌘V and the other edit shortcuts work (main menu); iView joins the Dock and ⌘-Tab while a window is open (not during sessions); framed text areas with aligned placeholders, padded profile sections and real empty states |
 | `p38-transcript-evals` | `iView --import-transcript`: interviews transcribed elsewhere become labeled detection cases, split into turns as live splits them; eval suites, `--limit`, parallel detection cases |
+| `p39-turn-joins` | An interviewer turn that ends mid-sentence waits 1.3 s more for the rest, live and in imports (79% of cut sentences rejoined); "Why?" and other one-word follow-ups are questions |

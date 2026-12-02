@@ -7,7 +7,7 @@ A live interview copilot. It listens to both sides of an interview, notices when
 ### Detection
 
 **Interviewer turn**:
-One finished stretch of the interviewer speaking, ending when the speech-to-text engine marks the end of their turn.
+One finished stretch of the interviewer speaking, ending when the speech-to-text engine marks the end of their turn (a little later when the stretch ends mid-sentence, so a sentence cut by a pause stays one turn).
 _Avoid_: utterance (that is any transcribed line, from either speaker), segment
 
 **Detection**:
