@@ -43,6 +43,6 @@ struct STTEngines {
 enum STTError: LocalizedError {
     case deepgramKeyMissing
     var errorDescription: String? {
-        "Deepgram is selected but no Deepgram API key is set. Add one in Settings → Providers, or switch Speech to Auto or On-device."
+        "Deepgram is selected but no Deepgram API key is set. Add one in Settings → AI Providers, or switch Speech to Auto or On-device."
     }
 }

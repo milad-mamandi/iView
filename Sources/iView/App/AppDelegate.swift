@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !UserDefaults.standard.bool(forKey: "didOnboard") {
             UserDefaults.standard.set(true, forKey: "didOnboard")
-            windows.showSettings()
+            windows.showSettings(.providers) // keys come first
         }
     }
 
@@ -96,9 +96,11 @@ final class WindowManager {
 
     init(state: AppState) { self.state = state }
 
-    func showSettings() {
+    /// Opens Settings, optionally at a given section.
+    func showSettings(_ pane: SettingsPane? = nil) {
+        if let pane { state.settingsPane = pane }
         if settingsWindow == nil {
-            settingsWindow = AppWindow(title: "iView Settings", size: NSSize(width: 720, height: 560),
+            settingsWindow = AppWindow(title: "iView Settings", size: NSSize(width: 820, height: 600),
                                        rootView: SettingsView().environment(state))
         }
         present(settingsWindow!)

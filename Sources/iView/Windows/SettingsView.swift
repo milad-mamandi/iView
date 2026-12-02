@@ -1,86 +1,270 @@
 import SwiftUI
 import AppKit
 
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            ProvidersSettings().tabItem { Label("Providers", systemImage: "key") }
-            ModelsSettings().tabItem { Label("Models", systemImage: "cpu") }
-            SpeechSettings().tabItem { Label("Speech", systemImage: "waveform") }
-            AnswerSettingsView().tabItem { Label("Answers", systemImage: "text.bubble") }
-            HotkeySettings().tabItem { Label("Hotkeys", systemImage: "keyboard") }
-            PrivacySettings().tabItem { Label("Overlay & Privacy", systemImage: "lock.shield") }
-            ConnectorSettings().tabItem { Label("Connectors", systemImage: "point.3.connected.trianglepath.dotted") }
+/// The sections of the Settings window, listed in its sidebar.
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, answers, models, providers, speech, overlay, shortcuts, privacy, flags, connectors
+    var id: String { rawValue }
+
+    enum Group: String, CaseIterable, Identifiable {
+        case copilot = "Copilot", app = "App", advanced = "Advanced"
+        var id: String { rawValue }
+    }
+
+    var group: Group {
+        switch self {
+        case .general, .answers, .models, .providers, .speech: .copilot
+        case .overlay, .shortcuts, .privacy: .app
+        case .flags, .connectors: .advanced
         }
-        .padding()
-        .frame(minWidth: 640, minHeight: 480)
+    }
+
+    var title: String {
+        switch self {
+        case .general: "General"
+        case .answers: "Answer Style"
+        case .models: "Models"
+        case .providers: "AI Providers"
+        case .speech: "Speech"
+        case .overlay: "Overlay"
+        case .shortcuts: "Shortcuts"
+        case .privacy: "Privacy & Data"
+        case .flags: "Automatic Flags"
+        case .connectors: "Connectors"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape.fill"
+        case .answers: "text.bubble.fill"
+        case .models: "cpu.fill"
+        case .providers: "key.fill"
+        case .speech: "waveform"
+        case .overlay: "macwindow"
+        case .shortcuts: "command"
+        case .privacy: "hand.raised.fill"
+        case .flags: "flag.fill"
+        case .connectors: "point.3.connected.trianglepath.dotted"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .general: .gray
+        case .answers: .blue
+        case .models: .purple
+        case .providers: .orange
+        case .speech: .pink
+        case .overlay: .teal
+        case .shortcuts: .indigo
+        case .privacy: .blue
+        case .flags: .red
+        case .connectors: .green
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .general: "The profile, language and how the copilot reacts to questions."
+        case .answers: "How scripts read: format, length, tone and how far they go beyond your resume."
+        case .models: "Which model does what, and how much thinking each question type gets."
+        case .providers: "Your API keys, stored only in your Keychain. Add just the ones you use."
+        case .speech: "How your microphone and the call's audio are transcribed."
+        case .overlay: "How the floating copilot looks, and what it can see on your screen."
+        case .shortcuts: "System-wide hotkeys that work while the call or editor has focus."
+        case .privacy: "What iView keeps on this Mac, and what it sends."
+        case .flags: "When iView marks a moment in a session as worth reviewing."
+        case .connectors: "Let Claude and other MCP clients research, prep and review with iView."
+        }
+    }
+
+    /// Extra words the sidebar search matches, so settings can be found by name.
+    var keywords: String {
+        switch self {
+        case .general: "profile language auto answer instant line early verify coding"
+        case .answers: "format length tone star creativity invented custom instructions"
+        case .models: "fast main vision routing tier balanced deep claude gpt"
+        case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
+        case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
+        case .overlay: "opacity stealth screen share hidden capture display screenshot"
+        case .shortcuts: "hotkeys keyboard keys"
+        case .privacy: "data audio record weather delete folder"
+        case .flags: "slow silent channel debrief threshold"
+        case .connectors: "mcp claude desktop code cursor json"
+        }
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty || title.lowercased().contains(q) || keywords.contains(q)
     }
 }
 
-// MARK: Providers
-
-struct ProvidersSettings: View {
+struct SettingsView: View {
     @Environment(AppState.self) private var state
-    @Local private var values: [SecretKey: String] = [:]
-    @Local private var results: [String: String] = [:]
+    @Local private var query = ""
 
     var body: some View {
-        @Bindable var state = state
-        Form {
-            Section {
-                ForEach(SecretKey.allCases) { key in
-                    HStack {
-                        SecureField(key.label, text: binding(key))
-                            .onSubmit { Keychain.set(key, values[key]) }
-                        Button("Save") { Keychain.set(key, values[key]); results[key.rawValue] = "Saved" }
-                        if let provider = provider(for: key) {
-                            Button("Test") { test(provider) }
+        NavigationSplitView {
+            List(selection: selection) {
+                ForEach(SettingsPane.Group.allCases) { group in
+                    let panes = SettingsPane.allCases.filter { $0.group == group && $0.matches(query) }
+                    if !panes.isEmpty {
+                        Section(group.rawValue) {
+                            ForEach(panes) { pane in
+                                Label { Text(pane.title) } icon: { SettingsIcon(symbol: pane.symbol, tint: pane.tint) }
+                                    .tag(pane)
+                            }
                         }
                     }
-                    if let r = results[key.rawValue] {
-                        Text(r).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    }
                 }
-            } header: {
-                Text("API keys (stored in your Keychain)")
-            } footer: {
-                Text("Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek and OpenRouter power the answers (OpenRouter gives one key for models from every vendor); Deepgram powers fast cloud transcription. You only need the ones you use.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Local models") {
-                HStack {
-                    TextField("Ollama URL", text: $state.settings.ollamaBaseURL)
-                    Button("Test") { test(.ollama) }
-                }
-                if let r = results[ProviderID.ollama.rawValue] {
-                    Text(r).font(.caption).foregroundStyle(.secondary)
-                }
+            .searchable(text: $query, placement: .sidebar, prompt: "Search")
+            .onSubmit(of: .search) {
+                if let first = SettingsPane.allCases.first(where: { $0.matches(query) }) { state.settingsPane = first }
+            }
+            .navigationSplitViewColumnWidth(min: 210, ideal: 220, max: 280)
+            .frame(minWidth: 210)
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            SettingsDetail(pane: state.settingsPane)
+                .id(state.settingsPane)
+                .navigationTitle(state.settingsPane.title)
+        }
+        .frame(minWidth: 760, minHeight: 520)
+    }
+
+    private var selection: Binding<SettingsPane?> {
+        Binding(get: { state.settingsPane }, set: { if let p = $0 { state.settingsPane = p } })
+    }
+}
+
+private struct SettingsDetail: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        Form {
+            Section { PaneHeader(symbol: pane.symbol, tint: pane.tint, title: pane.title, summary: pane.summary) }
+            switch pane {
+            case .general: GeneralSettings()
+            case .answers: AnswerStyleSettings()
+            case .models: ModelsSettings()
+            case .providers: ProvidersSettings()
+            case .speech: SpeechSettings()
+            case .overlay: OverlaySettings()
+            case .shortcuts: ShortcutSettings()
+            case .privacy: PrivacySettings()
+            case .flags: FlagSettings()
+            case .connectors: ConnectorSettings()
             }
         }
         .formStyle(.grouped)
-        .onAppear {
-            for k in SecretKey.allCases { values[k] = Keychain.get(k) ?? "" }
+    }
+}
+
+/// A toggle with a one-line explanation under its title.
+private struct DetailToggle: View {
+    let title: String
+    let detail: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Text(title)
+            Text(detail)
         }
     }
+}
 
-    private func binding(_ key: SecretKey) -> Binding<String> {
-        Binding(get: { values[key] ?? "" }, set: { values[key] = $0 })
-    }
+// MARK: General
 
-    private func provider(for key: SecretKey) -> ProviderID? { key.provider }
+private struct GeneralSettings: View {
+    @Environment(AppState.self) private var state
 
-    private func test(_ provider: ProviderID) {
-        if let key = SecretKey(rawValue: provider.rawValue) { Keychain.set(key, values[key]) }
-        results[provider.rawValue] = "Testing…"
-        let settings = state.settings
-        Task {
-            do {
-                let p = try LLMService.provider(for: provider, settings: settings)
-                let models = try await p.listModels()
-                results[provider.rawValue] = "Connected · \(models.count) models available"
-            } catch {
-                results[provider.rawValue] = "Failed: \(error.localizedDescription)"
+    var body: some View {
+        @Bindable var state = state
+        Section("Interview") {
+            Picker(selection: $state.settings.activeProfileID) {
+                Text("None").tag(UUID?.none)
+                ForEach(state.profiles.profiles) { p in
+                    Text([p.name, p.company].filter { !$0.isEmpty }.joined(separator: " · ")).tag(Optional(p.id))
+                }
+            } label: {
+                Text("Profile")
+                Text(state.isRunning ? "Stop the session to switch profiles." : "Your resume, the job and your prep.")
             }
+            .disabled(state.isRunning)
+            LabeledContent("") {
+                Button("Manage Profiles…") { state.windows?.showProfiles() }
+            }
+            Picker("Interview language", selection: $state.settings.language) {
+                ForEach(InterviewLanguage.all, id: \.code) { Text($0.name).tag($0.code) }
+            }
+            Picker("Coding language", selection: $state.settings.codingLanguage) {
+                ForEach(["auto", "Python", "Java", "JavaScript", "TypeScript", "C++", "C#", "Go", "Kotlin", "Swift", "Rust", "Ruby", "SQL"], id: \.self) {
+                    Text($0 == "auto" ? "Auto-detect" : $0).tag($0)
+                }
+            }
+        }
+        Section("When the interviewer asks a question") {
+            DetailToggle(title: "Answer automatically",
+                         detail: "Write a script as soon as a question is detected. Off: press Answer or the hotkey.",
+                         isOn: $state.settings.autoAnswer)
+            DetailToggle(title: "Instant line first",
+                         detail: "A one-line opener appears in about a second, then the full script.",
+                         isOn: $state.settings.twoStageAnswers)
+            DetailToggle(title: "Start on long questions early",
+                         detail: "Begin answering while a long question is still being asked; it updates if the question changes.",
+                         isOn: $state.settings.earlyAnswers)
+            DetailToggle(title: "Double-check answers",
+                         detail: "Compare each answer with your resume and earlier claims, and warn on conflicts.",
+                         isOn: $state.settings.verifyAnswers)
+        }
+    }
+}
+
+// MARK: Answer style
+
+private struct AnswerStyleSettings: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        @Bindable var state = state
+        Section("Style") {
+            Picker("Format", selection: $state.settings.answer.format) {
+                ForEach(AnswerFormat.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("Length", selection: $state.settings.answer.length) {
+                ForEach(AnswerLength.allCases) { Text($0.label).tag($0) }
+            }
+            Picker("Tone", selection: $state.settings.answer.tone) {
+                ForEach(AnswerTone.allCases) { Text($0.label).tag($0) }
+            }
+            DetailToggle(title: "Use STAR for behavioral questions",
+                         detail: "Situation, Task, Action, Result.",
+                         isOn: $state.settings.answer.useSTAR)
+        }
+        Section {
+            Picker("Creativity", selection: $state.settings.answer.creativity) {
+                ForEach(Creativity.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text(state.settings.answer.creativity.guidance).font(.callout).foregroundStyle(.secondary)
+        } header: {
+            Text("Going beyond the resume")
+        } footer: {
+            Text("Invented details show in orange in the overlay and are remembered for the rest of the session, so later answers stay consistent.")
+        }
+        Section {
+            TextEditor(text: $state.settings.answer.customInstructions)
+                .font(.body)
+                .frame(minHeight: 90)
+                .scrollContentBackground(.hidden)
+        } header: {
+            Text("Custom instructions")
+        } footer: {
+            Text("Added to every answer, e.g. “Mention my AWS certification where relevant.”")
         }
     }
 }
@@ -93,26 +277,82 @@ struct ModelsSettings: View {
     @Local private var loading: Set<ProviderID> = []
 
     var body: some View {
-        Form {
-            Section {
-                ForEach(ModelRole.allCases) { role in
-                    roleRow(role)
-                }
-            } header: {
-                Text("Model roles")
-            } footer: {
-                Text("Fast should be quick and cheap (it classifies every interviewer utterance and writes the instant line). Main writes full scripts. Vision must accept images.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            routingSection
+        ForEach(ModelRole.allCases) { role in
+            roleSection(role)
         }
-        .formStyle(.grouped)
+        routingSection
+    }
+
+    private func roleTitle(_ role: ModelRole) -> String {
+        switch role {
+        case .fast: "Fast model"
+        case .main: "Main model"
+        case .vision: "Vision model"
+        }
+    }
+
+    private func roleDetail(_ role: ModelRole) -> String {
+        switch role {
+        case .fast: "Classifies every interviewer utterance and writes the instant line. Pick something quick and cheap."
+        case .main: "Writes full scripts, prep and reports."
+        case .vision: "Reads the screen for coding and design questions. Must accept images."
+        }
+    }
+
+    @ViewBuilder
+    private func roleSection(_ role: ModelRole) -> some View {
+        @Bindable var state = state
+        let ref = state.settings.models[role] ?? AppSettings().models[role]!
+        Section {
+            Picker("Provider", selection: Binding(
+                get: { ref.provider },
+                set: { p in
+                    let first = available[p]?.first ?? p.suggestedModels.first ?? ""
+                    state.settings.models[role] = ModelRef(provider: p, model: first)
+                    refresh(p)
+                })) {
+                ForEach(ProviderID.allCases) { Text($0.label).tag($0) }
+            }
+            LabeledContent("Model") {
+                HStack(spacing: 6) {
+                    TextField("Model ID", text: Binding(
+                        get: { ref.model },
+                        set: { state.settings.models[role] = ModelRef(provider: ref.provider, model: $0) }))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: 260)
+                    Menu {
+                        ForEach(available[ref.provider] ?? ref.provider.suggestedModels, id: \.self) { m in
+                            Button { state.settings.models[role] = ModelRef(provider: ref.provider, model: m) } label: {
+                                if m == ref.model { Label(m, systemImage: "checkmark") } else { Text(m) }
+                            }
+                        }
+                        Divider()
+                        Button("Refresh List") { refresh(ref.provider) }
+                    } label: {
+                        if loading.contains(ref.provider) { ProgressView().controlSize(.small) } else { Image(systemName: "list.bullet") }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Choose from the provider's models")
+                }
+            }
+        } header: {
+            Text(roleTitle(role))
+        } footer: {
+            Text(roleDetail(role))
+        }
+        .onAppear { if available[ref.provider] == nil { refresh(ref.provider) } }
     }
 
     @ViewBuilder private var routingSection: some View {
         @Bindable var state = state
         Section {
-            Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)
+            DetailToggle(title: "Pick the model by question type",
+                         detail: "Each question's type is detected live, so you don't need to know the interview type in advance.",
+                         isOn: $state.settings.routing.auto)
             if state.settings.routing.auto {
                 ForEach(InterviewMode.allCases) { mode in
                     Picker(mode.label, selection: Binding(
@@ -121,50 +361,15 @@ struct ModelsSettings: View {
                         ForEach(AnswerTier.allCases) { Text($0.label).tag($0) }
                     }
                 }
-                Button("Reset to speed-first defaults") { state.settings.routing.tiers = [:] }
+                LabeledContent("") {
+                    Button("Reset to Speed-First Defaults") { state.settings.routing.tiers = [:] }
+                }
             }
         } header: {
             Text("By question type")
         } footer: {
-            Text("Each question's type is detected live, so you don't need to know the interview type in advance. Fast = the fast model with no extra thinking (quickest); Balanced = the main model with light thinking; Deep = the main model with more thinking and room for code. Speed comes first: the instant line covers the wait, a follow-up never drops below the tier of the answer it follows, and screenshots always use the vision model.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("Fast = the fast model, no extra thinking (quickest). Balanced = the main model with light thinking. Deep = the main model with more thinking and room for code. The instant line covers the wait, a follow-up never drops below the tier of the answer it follows, and screenshots always use the vision model.")
         }
-    }
-
-    @ViewBuilder
-    private func roleRow(_ role: ModelRole) -> some View {
-        @Bindable var state = state
-        let ref = state.settings.models[role] ?? AppSettings().models[role]!
-        VStack(alignment: .leading, spacing: 6) {
-            Text(role.label).font(.headline)
-            HStack {
-                Picker("Provider", selection: Binding(
-                    get: { ref.provider },
-                    set: { p in
-                        let first = available[p]?.first ?? p.suggestedModels.first ?? ""
-                        state.settings.models[role] = ModelRef(provider: p, model: first)
-                        refresh(p)
-                    })) {
-                    ForEach(ProviderID.allCases) { Text($0.label).tag($0) }
-                }
-                .frame(width: 220)
-                TextField("Model ID", text: Binding(
-                    get: { ref.model },
-                    set: { state.settings.models[role] = ModelRef(provider: ref.provider, model: $0) }))
-                Menu {
-                    ForEach(available[ref.provider] ?? ref.provider.suggestedModels, id: \.self) { m in
-                        Button(m) { state.settings.models[role] = ModelRef(provider: ref.provider, model: m) }
-                    }
-                    Divider()
-                    Button("Refresh list") { refresh(ref.provider) }
-                } label: {
-                    if loading.contains(ref.provider) { ProgressView().controlSize(.small) } else { Text("Choose") }
-                }
-                .fixedSize()
-            }
-        }
-        .padding(.vertical, 2)
-        .onAppear { if available[ref.provider] == nil { refresh(ref.provider) } }
     }
 
     private func refresh(_ provider: ProviderID) {
@@ -180,146 +385,256 @@ struct ModelsSettings: View {
     }
 }
 
+// MARK: Providers
+
+private struct ProvidersSettings: View {
+    @Environment(AppState.self) private var state
+    @Local private var values: [SecretKey: String] = [:]
+    @Local private var loaded = false
+    /// Keys typed since the last save; flushed after a pause and when the pane closes.
+    @Local private var edited: Set<SecretKey> = []
+    @Local private var results: [String: TestResult] = [:]
+
+    struct TestResult { var kind: StatusLine.Kind; var text: String }
+
+    var body: some View {
+        @Bindable var state = state
+        Section {
+            ForEach(SecretKey.allCases.filter { $0 != .deepgram }) { keyRow($0) }
+        } header: {
+            Text("Answer models")
+        } footer: {
+            Text("OpenRouter gives one key for models from every vendor. Keys save as you type.")
+        }
+        Section("Transcription") {
+            keyRow(.deepgram)
+        }
+        Section("Local models") {
+            LabeledContent {
+                HStack(spacing: 6) {
+                    TextField("Ollama URL", text: $state.settings.ollamaBaseURL)
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: 240)
+                    Button("Test") { test(.ollama) }
+                }
+            } label: {
+                Text("Ollama")
+                status(ProviderID.ollama.rawValue, placeholder: "Runs models on this Mac; no key needed.")
+            }
+        }
+        .onAppear {
+            guard !loaded else { return }
+            for k in SecretKey.allCases { values[k] = Keychain.get(k) ?? "" }
+            loaded = true
+        }
+        .onDisappear { save() }
+    }
+
+    private func keyRow(_ key: SecretKey) -> some View {
+        LabeledContent {
+            HStack(spacing: 6) {
+                SecureField("", text: binding(key), prompt: Text("Paste API key"))
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.leading)
+                    .frame(maxWidth: 240)
+                if let provider = key.provider {
+                    Button("Test") { test(provider) }
+                        .disabled((values[key] ?? "").isEmpty)
+                }
+            }
+        } label: {
+            Text(name(key))
+            status(key.rawValue, placeholder: (values[key] ?? "").isEmpty ? "Not set" : "Saved in Keychain")
+        }
+        .task(id: values[key]) {
+            // Save shortly after typing stops.
+            guard edited.contains(key) else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            save()
+        }
+    }
+
+    @ViewBuilder
+    private func status(_ id: String, placeholder: String) -> some View {
+        if let result = results[id] {
+            StatusLine(kind: result.kind, text: result.text)
+        } else {
+            Text(placeholder)
+        }
+    }
+
+    private func name(_ key: SecretKey) -> String {
+        key.provider?.label ?? key.label.replacingOccurrences(of: " API key", with: "")
+    }
+
+    private func binding(_ key: SecretKey) -> Binding<String> {
+        Binding(get: { values[key] ?? "" }, set: {
+            values[key] = $0
+            edited.insert(key)
+            results[key.rawValue] = nil
+        })
+    }
+
+    private func save() {
+        for key in edited { Keychain.set(key, values[key]) }
+        edited = []
+    }
+
+    private func test(_ provider: ProviderID) {
+        save()
+        results[provider.rawValue] = TestResult(kind: .progress, text: "Testing…")
+        let settings = state.settings
+        Task {
+            do {
+                let p = try LLMService.provider(for: provider, settings: settings)
+                let models = try await p.listModels()
+                results[provider.rawValue] = TestResult(kind: .ok, text: "Connected · \(models.count) models")
+            } catch {
+                results[provider.rawValue] = TestResult(kind: .failure, text: error.localizedDescription)
+            }
+        }
+    }
+}
+
 // MARK: Speech
 
-struct SpeechSettings: View {
+private struct SpeechSettings: View {
     @Environment(AppState.self) private var state
+
     var body: some View {
         @Bindable var state = state
-        Form {
-            Section("Transcription engine") {
-                Picker("Engine", selection: $state.settings.stt) {
-                    ForEach(STTChoice.allCases) { Text($0.label).tag($0) }
-                }
-                Picker("Interview language", selection: $state.settings.language) {
-                    ForEach(InterviewLanguage.all, id: \.code) { Text($0.name).tag($0.code) }
-                }
+        Section("Transcription") {
+            Picker("Engine", selection: $state.settings.stt) {
+                ForEach(STTChoice.allCases) { Text($0.label).tag($0) }
             }
-            Section {
-                Toggle("Echo cancellation on my microphone", isOn: $state.settings.echoCancellation)
-            } footer: {
-                Text("Your microphone is labeled “You” and the call's audio is labeled “Interviewer”. If you aren't wearing headphones, echo cancellation stops the interviewer's voice from leaking into your mic.")
-                    .font(.caption).foregroundStyle(.secondary)
+            Picker("Interview language", selection: $state.settings.language) {
+                ForEach(InterviewLanguage.all, id: \.code) { Text($0.name).tag($0.code) }
             }
         }
-        .formStyle(.grouped)
+        Section {
+            DetailToggle(title: "Echo cancellation",
+                         detail: "Without headphones, stops the interviewer's voice leaking into your microphone.",
+                         isOn: $state.settings.echoCancellation)
+        } header: {
+            Text("Microphone")
+        } footer: {
+            Text("Your microphone is labeled “You” and the call's audio “Interviewer”.")
+        }
     }
 }
 
-// MARK: Answers
+// MARK: Overlay
 
-struct AnswerSettingsView: View {
+private struct OverlaySettings: View {
     @Environment(AppState.self) private var state
+    @Local private var displays: [ScreenCapture.DisplayInfo] = []
+
     var body: some View {
         @Bindable var state = state
-        Form {
-            Section("Behavior") {
-                Toggle("Auto-answer when the interviewer asks a question", isOn: $state.settings.autoAnswer)
-                Toggle("Instant line first, then the full script", isOn: $state.settings.twoStageAnswers)
-                Toggle("Start answering long questions before they're finished", isOn: $state.settings.earlyAnswers)
-                    .help("While the interviewer is still asking a long question, the answer starts; when they finish, it's updated if the question changed.")
-                Toggle("Double-check answers against my resume and earlier claims", isOn: $state.settings.verifyAnswers)
-            }
-            Section("Style") {
-                Picker("Format", selection: $state.settings.answer.format) {
-                    ForEach(AnswerFormat.allCases) { Text($0.label).tag($0) }
+        Section("Appearance") {
+            LabeledContent("Opacity") {
+                HStack {
+                    Slider(value: $state.settings.overlayOpacity, in: 0.35...1.0)
+                        .frame(maxWidth: 220)
+                    Text("\(Int((state.settings.overlayOpacity * 100).rounded())) %")
+                        .monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
                 }
-                Picker("Length", selection: $state.settings.answer.length) {
-                    ForEach(AnswerLength.allCases) { Text($0.label).tag($0) }
-                }
-                Picker("Tone", selection: $state.settings.answer.tone) {
-                    ForEach(AnswerTone.allCases) { Text($0.label).tag($0) }
-                }
-                Toggle("Use STAR for behavioral questions", isOn: $state.settings.answer.useSTAR)
-            }
-            Section {
-                Picker("Creativity", selection: $state.settings.answer.creativity) {
-                    ForEach(Creativity.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Text(state.settings.answer.creativity.guidance).font(.caption).foregroundStyle(.secondary)
-            } header: {
-                Text("Going beyond the resume")
-            } footer: {
-                Text("Invented details are shown in orange in the overlay and remembered for the rest of the session, so later answers stay consistent.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Custom instructions") {
-                TextEditor(text: $state.settings.answer.customInstructions)
-                    .font(.body).frame(minHeight: 80)
-            }
-            Section("Coding") {
-                Picker("Coding language", selection: $state.settings.codingLanguage) {
-                    ForEach(["auto", "Python", "Java", "JavaScript", "TypeScript", "C++", "C#", "Go", "Kotlin", "Swift", "Rust", "Ruby", "SQL"], id: \.self) {
-                        Text($0 == "auto" ? "Auto-detect" : $0).tag($0)
-                    }
-                }
-            }
-            Section {
-                Stepper(value: $state.settings.autoFlags.slowFirstLineSeconds, in: 0.5...10, step: 0.5) {
-                    Text("Slow first line: over \(seconds(state.settings.autoFlags.slowFirstLineSeconds))")
-                }
-                Stepper(value: $state.settings.autoFlags.slowAnswerSeconds, in: 1...30, step: 0.5) {
-                    Text("Slow answer: over \(seconds(state.settings.autoFlags.slowAnswerSeconds))")
-                }
-                Stepper(value: $state.settings.autoFlags.slowHeavyAnswerSeconds, in: 1...60, step: 1) {
-                    Text("Slow coding / system design answer: over \(seconds(state.settings.autoFlags.slowHeavyAnswerSeconds))")
-                }
-                Stepper(value: $state.settings.autoFlags.silentChannelSeconds, in: 15...600, step: 15) {
-                    Text("Silent channel: over \(seconds(state.settings.autoFlags.silentChannelSeconds))")
-                }
-                Stepper(value: $state.settings.autoFlags.silentChannelOtherTurns, in: 0...10) {
-                    Text(state.settings.autoFlags.silentChannelOtherTurns == 0
-                         ? "…flag any silence that long"
-                         : "…while the other side takes at least \(state.settings.autoFlags.silentChannelOtherTurns) turn\(state.settings.autoFlags.silentChannelOtherTurns == 1 ? "" : "s")")
-                }
-                Button("Reset to defaults") { state.settings.autoFlags = AutoFlagSettings() }
-            } header: {
-                Text("Automatic flags")
-            } footer: {
-                Text("After each session, iView flags moments that look wrong so you can review them in the Debrief. Coding and system-design answers think longer by design, and the interviewer is often quiet while you give a long answer, so raise these if a rule flags too often. A channel that never picks up any sound is always flagged.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        Section {
+            LabeledContent {
+                Button(state.stealthChecking ? "Checking…" : "Verify Now") { state.runStealthCheck() }
+                    .disabled(state.stealthChecking)
+            } label: {
+                Text("Hidden from screen sharing")
+                stealthStatus
+            }
+        } header: {
+            Text("Stealth")
+        } footer: {
+            Text("The overlay and every iView window are excluded from screen sharing, screenshots and recordings. Verify takes a real capture to prove it.")
+        }
+        Section {
+            Picker("Display to capture", selection: Binding(
+                get: { state.settings.captureDisplayID ?? 0 },
+                set: { state.settings.captureDisplayID = $0 == 0 ? nil : $0 })) {
+                Text("The display the overlay is on").tag(UInt32(0))
+                ForEach(displays) { Text($0.name).tag($0.id) }
+            }
+        } header: {
+            Text("Screen analysis")
+        } footer: {
+            Text("iView's own windows are left out of every screenshot. Screenshots stay in memory and are never saved.")
+        }
+        .task { displays = await ScreenCapture.displays() }
     }
 
-    private func seconds(_ v: Double) -> String {
-        v.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(v)) s" : String(format: "%.1f s", v)
+    @ViewBuilder private var stealthStatus: some View {
+        switch state.stealth {
+        case .hidden: StatusLine(kind: .ok, text: "Verified hidden")
+        case .visible: StatusLine(kind: .failure, text: "Screen capture can see the overlay")
+        case .unavailable(let why): StatusLine(kind: .warning, text: why)
+        case nil: StatusLine(kind: .neutral, text: "Not verified yet")
+        }
     }
 }
 
-// MARK: Hotkeys
+// MARK: Shortcuts
 
-struct HotkeySettings: View {
+private struct ShortcutSettings: View {
     @Environment(AppState.self) private var state
     @Local private var recording: HotkeyAction?
     @Local private var monitor: Any?
 
+    private static let groups: [(String, [HotkeyAction])] = [
+        ("Session", [.startStop, .flag, .toggleHidden, .toggleClickThrough]),
+        ("Answers", [.answer, .recap, .followUps, .readyAnswers]),
+        ("Navigation", [.previous, .next, .scrollUp, .scrollDown]),
+        ("Screen", [.analyzeScreen, .addScreenshot]),
+    ]
+
     var body: some View {
-        Form {
-            Section {
-                ForEach(HotkeyAction.allCases) { action in
-                    HStack {
-                        Text(action.label)
-                        Spacer()
-                        Button(recording == action ? "Press keys…" : (state.settings.hotkeys[action]?.display ?? "—")) {
-                            startRecording(action)
-                        }
-                        .frame(minWidth: 110)
-                    }
-                }
-            } footer: {
-                HStack {
-                    Text("Hotkeys work system-wide, even while the call or editor is focused. Include ⌘, ⌃ or ⌥.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Reset to defaults") { state.settings.hotkeys = AppSettings.defaultHotkeys }
-                }
+        ForEach(Self.groups, id: \.0) { title, actions in
+            Section(title) {
+                ForEach(actions) { row($0) }
             }
         }
-        .formStyle(.grouped)
+        Section {
+            LabeledContent("") {
+                Button("Restore Defaults") { state.settings.hotkeys = AppSettings.defaultHotkeys }
+            }
+        } footer: {
+            Text("Click a shortcut, then press the new keys. Include ⌘, ⌃ or ⌥. Esc cancels.")
+        }
         .onDisappear { stopRecording() }
+    }
+
+    private func row(_ action: HotkeyAction) -> some View {
+        LabeledContent(action.label) {
+            Button { recording == action ? stopRecording() : startRecording(action) } label: {
+                Group {
+                    if recording == action {
+                        Text("Press keys…").foregroundStyle(Color.accentColor)
+                    } else if let combo = state.settings.hotkeys[action] {
+                        Text(combo.display).kerning(1.5)
+                    } else {
+                        Text("None").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(.body, design: .rounded).weight(.medium))
+                .frame(minWidth: 84, minHeight: 22)
+                .padding(.horizontal, 8)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary.opacity(0.7)))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(recording == action ? Color.accentColor : .clear, lineWidth: 1.5))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func startRecording(_ action: HotkeyAction) {
@@ -344,55 +659,50 @@ struct HotkeySettings: View {
     }
 }
 
-// MARK: Privacy
+// MARK: Privacy & data
 
-struct PrivacySettings: View {
+private struct PrivacySettings: View {
     @Environment(AppState.self) private var state
     @Local private var confirmDelete = false
-    @Local private var displays: [ScreenCapture.DisplayInfo] = []
 
     var body: some View {
         @Bindable var state = state
-        Form {
-            Section("Overlay") {
+        Section {
+            DetailToggle(title: "Record interview audio",
+                         detail: state.settings.recordAudio
+                            ? "Both sides are saved next to each session, so you can replay a flagged moment."
+                            : "Audio is never written to disk.",
+                         isOn: $state.settings.recordAudio)
+            DetailToggle(title: "Look up today's weather",
+                         detail: "For small talk. Only your profile's city is sent to Open-Meteo (free, no account).",
+                         isOn: $state.settings.fetchWeather)
+        } header: {
+            Text("Recording")
+        } footer: {
+            Text("Every session saves its transcript, suggested answers, flags and a trace of what the copilot did. Screenshots are never saved.")
+        }
+        Section("Storage") {
+            LabeledContent("Data folder") {
                 HStack {
-                    Text("Opacity")
-                    Slider(value: $state.settings.overlayOpacity, in: 0.35...1.0)
+                    Text(Store.root.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Button("Show in Finder") { NSWorkspace.shared.open(Store.root) }
                 }
-                Text("The overlay and all iView windows are excluded from screen sharing, screenshots and recordings.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Screen analysis") {
-                Picker("Display to capture", selection: Binding(
-                    get: { state.settings.captureDisplayID ?? 0 },
-                    set: { state.settings.captureDisplayID = $0 == 0 ? nil : $0 })) {
-                    Text("The display the overlay is on").tag(UInt32(0))
-                    ForEach(displays) { Text($0.name).tag($0.id) }
-                }
-                Text("iView's own windows are left out of every screenshot. Screenshots stay in memory and are never saved.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Data") {
-                Text("Every session is saved: transcript, suggested answers, flags, and a trace of what the copilot did and how long it took. Delete any session from Session History.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Look up today's weather for my city", isOn: $state.settings.fetchWeather)
-                Text("For small talk. At session start, only your profile's city name is sent to Open-Meteo (free, no account) to get the forecast.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Record interview audio", isOn: $state.settings.recordAudio)
-                Text(state.settings.recordAudio
-                     ? "Both sides are saved as audio files next to each session, so you can replay a flagged moment. Screenshots are never saved."
-                     : "Audio and screenshots are never written to disk.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Saved data lives in ~/Library/Application Support/iView.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Open data folder") { NSWorkspace.shared.open(Store.root) }
-                Button("Delete all data…", role: .destructive) { confirmDelete = true }
+            LabeledContent("Sessions") {
+                Button("Open Session History…") { state.windows?.showHistory() }
             }
         }
-        .formStyle(.grouped)
-        .task { displays = await ScreenCapture.displays() }
+        Section {
+            LabeledContent {
+                Button("Delete All Data…", role: .destructive) { confirmDelete = true }
+            } label: {
+                Text("Delete everything")
+                Text("Profiles, sessions, settings and API keys.")
+            }
+        }
         .confirmationDialog("Delete all iView data?", isPresented: $confirmDelete) {
-            Button("Delete profiles, sessions, settings and API keys", role: .destructive) {
+            Button("Delete Profiles, Sessions, Settings and API Keys", role: .destructive) {
                 Store.deleteAll()
                 SecretKey.allCases.forEach { Keychain.set($0, nil) }
                 state.settings = AppSettings()
@@ -404,39 +714,77 @@ struct PrivacySettings: View {
     }
 }
 
+// MARK: Automatic flags
+
+private struct FlagSettings: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        @Bindable var state = state
+        Section {
+            stepper("Slow first line", "No instant line within", $state.settings.autoFlags.slowFirstLineSeconds, 0.5...10, 0.5)
+            stepper("Slow answer", "No full script within", $state.settings.autoFlags.slowAnswerSeconds, 1...30, 0.5)
+            stepper("Slow coding or design answer", "These think longer by design", $state.settings.autoFlags.slowHeavyAnswerSeconds, 1...60, 1)
+        } header: {
+            Text("Latency")
+        }
+        Section {
+            stepper("Silent channel", "A side that says nothing for", $state.settings.autoFlags.silentChannelSeconds, 15...600, 15)
+            Stepper(value: $state.settings.autoFlags.silentChannelOtherTurns, in: 0...10) {
+                Text("Only while the other side talks")
+                Text(state.settings.autoFlags.silentChannelOtherTurns == 0
+                     ? "Flag any silence that long"
+                     : "At least \(state.settings.autoFlags.silentChannelOtherTurns) turn\(state.settings.autoFlags.silentChannelOtherTurns == 1 ? "" : "s") from the other side")
+            }
+        } header: {
+            Text("Audio")
+        } footer: {
+            Text("After each session these moments show up in the Debrief. The interviewer is often quiet during a long answer, so raise these if a rule flags too often. A channel that never picks up any sound is always flagged.")
+        }
+        Section {
+            LabeledContent("") {
+                Button("Restore Defaults") { state.settings.autoFlags = AutoFlagSettings() }
+            }
+        }
+    }
+
+    private func stepper(_ title: String, _ detail: String, _ value: Binding<Double>,
+                         _ range: ClosedRange<Double>, _ step: Double) -> some View {
+        Stepper(value: value, in: range, step: step) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(seconds(value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func seconds(_ v: Double) -> String {
+        v.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(v)) s" : String(format: "%.1f s", v)
+    }
+}
+
 // MARK: Connectors
 
-struct ConnectorSettings: View {
+private struct ConnectorSettings: View {
     @Local private var status = ConnectorInstaller.claudeDesktopStatus()
     @Local private var message: String?
     @Local private var copied: String?
 
     var body: some View {
-        Form {
+        if ConnectorInstaller.pathLooksTemporary {
             Section {
-                Text("Let Claude (or any MCP client) work with iView: research a company and save notes, stories and prepared answers into your profile, import your resume, or review past interview reports. Changes show up in iView immediately.")
-                    .font(.callout)
-                if ConnectorInstaller.pathLooksTemporary {
-                    Label("iView is running from a build folder. Move iView.app to /Applications first so the connector keeps working after rebuilds.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange).font(.caption)
-                }
-                LabeledContent("Server command") {
-                    Text("\(ConnectorInstaller.executablePath) --mcp")
-                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled).lineLimit(2)
-                }
-            } header: {
-                Text("MCP connector")
+                Label("iView is running from a build folder. Move iView.app to /Applications first so the connector keeps working after rebuilds.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
             }
-
-            Section("Claude Desktop") {
+        }
+        Section {
+            LabeledContent {
                 HStack {
-                    switch status {
-                    case .current: Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    case .outdated: Label("Points to an old copy of iView", systemImage: "exclamationmark.circle").foregroundStyle(.orange)
-                    case .notInstalled: Label("Not added", systemImage: "circle").foregroundStyle(.secondary)
-                    }
-                    Spacer()
                     if status != .notInstalled {
                         Button("Remove") { run { try ConnectorInstaller.uninstallFromClaudeDesktop() } }
                     }
@@ -445,41 +793,51 @@ struct ConnectorSettings: View {
                     }
                     .disabled(!ConnectorInstaller.claudeDesktopInstalled)
                 }
-                Text(ConnectorInstaller.claudeDesktopInstalled
-                     ? "Adds an “iview” entry to claude_desktop_config.json (other entries are kept; a .bak copy is saved). Restart Claude Desktop afterwards."
-                     : "Claude Desktop doesn't appear to be installed.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            } label: {
+                Text("Claude Desktop")
+                switch status {
+                case .current: StatusLine(kind: .ok, text: "Connected")
+                case .outdated: StatusLine(kind: .warning, text: "Points to an old copy of iView")
+                case .notInstalled:
+                    StatusLine(kind: .neutral, text: ConnectorInstaller.claudeDesktopInstalled ? "Not added" : "Not installed")
+                }
             }
-
-            Section("Claude Code, Cursor, VS Code and other clients") {
-                copyRow("Claude Code command", ConnectorInstaller.claudeCodeCommand)
-                copyRow("JSON config (mcpServers)", ConnectorInstaller.jsonSnippet)
-            }
-
-            Section("Try it") {
-                Text("In Claude, run the “prepare_interview” prompt from the iView connector, or just ask: “Research Globex and load notes and likely questions into my iView profile.”")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
+        } header: {
+            Text("One click")
+        } footer: {
+            Text("Adds an “iview” entry to claude_desktop_config.json; other entries are kept and a .bak copy is saved. Restart Claude Desktop afterwards.")
         }
-        .formStyle(.grouped)
+
+        Section {
+            copyRow("Claude Code command", ConnectorInstaller.claudeCodeCommand)
+            copyRow("JSON config (mcpServers)", ConnectorInstaller.jsonSnippet)
+            copyRow("Server command", "\(ConnectorInstaller.executablePath) --mcp")
+        } header: {
+            Text("Claude Code, Cursor, VS Code and other clients")
+        } footer: {
+            Text("Then, in Claude, run the “prepare_interview” prompt, or ask: “Research Globex and load notes and likely questions into my iView profile.”")
+        }
         .onAppear { status = ConnectorInstaller.claudeDesktopStatus() }
     }
 
     private func copyRow(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(label)
                 Spacer()
-                Button(copied == label ? "Copied" : "Copy") {
+                Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(value, forType: .string)
                     copied = label
+                } label: {
+                    Label(copied == label ? "Copied" : "Copy", systemImage: copied == label ? "checkmark" : "doc.on.doc")
                 }
+                .controlSize(.small)
             }
             Text(value).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary.opacity(0.6)))
         }
     }
 

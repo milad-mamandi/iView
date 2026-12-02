@@ -260,7 +260,7 @@ struct AppSettings: Codable, Equatable {
     var activeProfileID: UUID?
     /// Display to capture for screen analysis; nil = the display the overlay is on.
     var captureDisplayID: UInt32?
-    /// When problems are flagged automatically after a session (Settings → Answers → Automatic flags).
+    /// When problems are flagged automatically after a session (Settings → Automatic Flags).
     var autoFlags = AutoFlagSettings()
     /// Which model writes each kind of answer (Settings → Models → By question type).
     var routing = ModelRouting()

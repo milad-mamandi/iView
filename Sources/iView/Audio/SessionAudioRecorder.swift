@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Optional (Settings → Overlay & Privacy → Record interview audio, off by default): saves each
+/// Optional (Settings → Privacy & Data → Record interview audio, off by default): saves each
 /// side of the call as 16 kHz mono AAC next to the session's trace, so a flagged moment can be
 /// replayed and transcription problems re-checked later. Each file's start time is traced
 /// (`audio.start`) to line playback up with the timeline.

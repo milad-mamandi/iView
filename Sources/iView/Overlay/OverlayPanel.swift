@@ -54,7 +54,7 @@ final class OverlayPanel: NSPanel {
 final class AppWindow: NSWindow {
     convenience init<Content: View>(title: String, size: NSSize, rootView: Content) {
         self.init(contentRect: NSRect(origin: .zero, size: size),
-                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                   backing: .buffered, defer: false)
         self.title = title
         sharingType = debugVisibleToCapture ? .readOnly : .none
