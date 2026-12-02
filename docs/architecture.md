@@ -34,7 +34,7 @@ All four read and write the same data folder ([data-and-privacy.md](data-and-pri
 | `Tuning/` | Improving the copilot from recorded sessions | `Replayer`, `AnswerJudge`, `EvalCase`, `EvalStore`, `EvalRunner`, `Insights`, `CLI`, `RunReport` / `runBlocking` (`RunSupport.swift`) |
 | `Extras/` | Mock interviews | `MockInterviewer` |
 | `MCP/` | MCP server and client setup | `MCPServer`, `MCPTools`, `MCPPrompts`, `ConnectorInstaller` |
-| `Storage/` | Files, Keychain, file watching | `Store`, `Keychain`, `DataWatcher` |
+| `Storage/` | Files, API keys, file watching | `Store`, `Secrets`, `DataWatcher` |
 
 ## State
 

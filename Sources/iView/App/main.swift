@@ -4,6 +4,9 @@ import AppKit
 // Turned on for every mode of the binary: the app, the CLI and the MCP server. Tests leave it off.
 UsageLog.shared = UsageLog()
 
+// Keys saved by earlier versions move from the Keychain to secrets.json once, whichever mode runs first.
+Secrets.importFromKeychainOnce()
+
 // `iView --mcp` runs as a Model Context Protocol server over stdio for Claude and other clients.
 if CommandLine.arguments.contains("--mcp") {
     MainActor.assumeIsolated { MCPServer.runStdio() }

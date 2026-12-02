@@ -69,7 +69,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "The profile, language and how the copilot reacts to questions."
         case .answers: "How scripts read: format, length, tone and how far they go beyond your resume."
         case .models: "Which model does what, and how much thinking each question type gets."
-        case .providers: "Your API keys, stored only in your Keychain. Add just the ones you use."
+        case .providers: "Your API keys, stored only on this Mac (secrets.json in the data folder). Add just the ones you use."
         case .speech: "How your microphone and the call's audio are transcribed."
         case .overlay: "How the floating copilot looks, and what it can see on your screen."
         case .shortcuts: "System-wide hotkeys that work while the call or editor has focus."
@@ -491,7 +491,7 @@ private struct ProvidersSettings: View {
         }
         .onAppear {
             guard !loaded else { return }
-            for k in SecretKey.allCases { values[k] = Keychain.get(k) ?? "" }
+            for k in SecretKey.allCases { values[k] = Secrets.get(k) ?? "" }
             loaded = true
         }
         .onDisappear { save() }
@@ -512,7 +512,7 @@ private struct ProvidersSettings: View {
             }
         } label: {
             Text(name(key))
-            status(key.rawValue, placeholder: (values[key] ?? "").isEmpty ? "Not set" : "Saved in Keychain")
+            status(key.rawValue, placeholder: (values[key] ?? "").isEmpty ? "Not set" : "Saved on this Mac")
         }
         .task(id: values[key]) {
             // Save shortly after typing stops.
@@ -545,7 +545,7 @@ private struct ProvidersSettings: View {
     }
 
     private func save() {
-        for key in edited { Keychain.set(key, values[key]) }
+        for key in edited { Secrets.set(key, values[key]) }
         edited = []
     }
 
@@ -811,7 +811,7 @@ private struct PrivacySettings: View {
         .confirmationDialog("Delete all iView data?", isPresented: $confirmDelete) {
             Button("Delete Profiles, Sessions, Settings and API Keys", role: .destructive) {
                 Store.deleteAll()
-                SecretKey.allCases.forEach { Keychain.set($0, nil) }
+                Secrets.removeAll()
                 state.settings = AppSettings()
                 state.dataWasReset()
             }

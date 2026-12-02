@@ -63,7 +63,7 @@ Capture also restarts when the **default output or input device changes** (`Defa
 - **At start:** with Speech = Auto, if Deepgram can't connect, it shows a notice and switches both streams to on-device (`stt.engine state=fallback`).
 - **Mid-session:** if the Deepgram connection drops with Speech = Auto, it stops both Deepgram engines and restarts on-device (`state=lost`, then `state=fallback`). With Deepgram only, it shows an error and transcription stops (`state=error`).
 
-Both fallbacks go through one path (`fallBackToOnDevice`). Engines come from `LiveTranscriber.engines`, an `STTEngines` factory: `STTEngines.live` makes Deepgram or on-device engines with the Keychain's key, and tests pass fakes (`FakeSTTEngine` in `TranscriberTests`) with `useAudioDevices = false` (engines run, no microphone or system tap) to exercise start failures, fallbacks and transcription.
+Both fallbacks go through one path (`fallBackToOnDevice`). Engines come from `LiveTranscriber.engines`, an `STTEngines` factory: `STTEngines.live` makes Deepgram or on-device engines with the saved key, and tests pass fakes (`FakeSTTEngine` in `TranscriberTests`) with `useAudioDevices = false` (engines run, no microphone or system tap) to exercise start failures, fallbacks and transcription.
 - **Deepgram selected without a key:** `STTError.deepgramKeyMissing` is raised at start.
 
 ## The transcript

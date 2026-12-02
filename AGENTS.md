@@ -58,7 +58,7 @@ swift build                    # debug build
 | `MCP/` | `MCPServer` (JSON-RPC stdio), `MCPTools` (tools, resources, prompts), `ConnectorInstaller` |
 | `Overlay/`, `Windows/` | SwiftUI views: overlay panel (`OverlayStyle` holds its tokens and button styles), settings (sidebar of `SettingsPane`s), profiles, history, debrief, insights; shared pieces in `Windows/Components` |
 | `Extras/` | Mock interviewer |
-| `Storage/` | `Store` (JSON files, `IVIEW_DATA_DIR`), `Keychain`, `DataWatcher` |
+| `Storage/` | `Store` (JSON files, `IVIEW_DATA_DIR`), `Secrets` (API keys in `secrets.json`, mode 0600), `DataWatcher` |
 | `Tests/iViewTests/` | swift-testing tests |
 | `scripts/` | `bundle`, `run`, `test`, `replay`, `eval`, `make-signing-cert` |
 
@@ -73,7 +73,7 @@ Architecture and data flow: [docs/architecture.md](docs/architecture.md).
 - **Logging.** Use `Log.info` / `warning` / `error(.category, …)`. **Never** log transcript, prompt or response text or API keys; that content belongs only in the local trace. No `NSLog`; `print` only in the CLI.
 - **Persistence.** Every persisted type, nested ones included (`AppSettings`, `AnswerSettings`, `Profile`, `SessionRecord`, `CopilotAnswer`, `Utterance`, `EvalCase`…), decodes tolerantly: `CodingKeys` in the type, `init(from:)` in an extension with `try?` and defaults, `Lossy<T>` for entry-by-entry collections. New fields must not break old files. Add a decoding test (see `CompatibilityTests`).
 - **Concurrency.** UI, `AppState`, `Copilot`, `Transcript` and the stores are `@MainActor`. Code used by the CLI, the replayer, MCP replay or audio threads must stay nonisolated. Audio callbacks reach engines only through lock-protected slots.
-- **Privacy.** API keys go only in the Keychain. Screenshots are never written to disk, and audio only when `recordAudio` is on. Nothing is sent anywhere except the user's chosen providers.
+- **Privacy.** API keys go only in `secrets.json` through `Secrets` (never in settings, logs or traces). Screenshots are never written to disk, and audio only when `recordAudio` is on. Nothing is sent anywhere except the user's chosen providers.
 - **Stealth.** Every window keeps `sharingType = .none` (except under `IVIEW_DEBUG_VISIBLE=1`).
 
 ## Writing tests
