@@ -44,6 +44,21 @@ final class LiveTranscriber {
     @ObservationIgnored private var levelTimer: Timer?
     @ObservationIgnored private let levelLock = NSLock()
     @ObservationIgnored private nonisolated(unsafe) var rawLevels: [Speaker: Float] = [:]
+    /// Buffers received, and whether any wasn't digital silence, per channel since capture started
+    /// (under `levelLock`). Real microphones and playing calls are never exactly zero.
+    @ObservationIgnored private nonisolated(unsafe) var buffersSeen: [Speaker: Int] = [:]
+    @ObservationIgnored private nonisolated(unsafe) var soundSeen: Set<Speaker> = []
+    @ObservationIgnored private var deviceListener: DefaultDeviceListener?
+    @ObservationIgnored private var micObserver: NSObjectProtocol?
+    @ObservationIgnored private var healthTask: Task<Void, Never>?
+    @ObservationIgnored private var restartTask: [Speaker: Task<Void, Never>] = [:]
+    /// Recent capture restarts per channel, to stop a device that keeps changing from looping.
+    @ObservationIgnored private var restarts: [Speaker: [Date]] = [:]
+    @ObservationIgnored private var micStartedAt = Date.distantPast
+    /// Problems found while starting, shown with the "Listening" notice (see `takeStartWarnings`).
+    @ObservationIgnored private var startWarnings: [(kind: NoticeKind, text: String)] = []
+    /// Problems already reported this session (each is said once).
+    @ObservationIgnored private var reported: Set<String> = []
     @ObservationIgnored private let recorderSlot = RecorderSlot()
 
     /// Set before `start` to also save the audio (see `SessionAudioRecorder`).
@@ -76,7 +91,7 @@ final class LiveTranscriber {
             guard await MicCapture.requestPermission() else { throw AudioError.micDenied }
         }
         try await startEngines(useDeepgram: wantsDeepgram)
-        if useAudioDevices { try startCapture() }
+        if useAudioDevices { try await startCapture() }
         Trace.log(TraceType.sttEngine, ["state": "started", "engine": .string(engineName), "mic": .bool(micOK),
                                         "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue)])
         Log.info(.stt, "Transcription started with \(engineName)")
@@ -89,8 +104,27 @@ final class LiveTranscriber {
         running = true
     }
 
-    private func startCapture() throws {
-        let mic = MicCapture(echoCancellation: settings.echoCancellation)
+    private func startCapture() async throws {
+        reported = []
+        startWarnings = []
+        levelLock.withLock { buffersSeen = [:]; soundSeen = [] }
+        try startMic(voiceProcessing: settings.echoCancellation)
+        await startSystemAudio()
+        deviceListener = DefaultDeviceListener(
+            output: { [weak self] in self?.scheduleRestart(.interviewer, reason: "output device changed") },
+            input: { [weak self] in self?.scheduleRestart(.me, reason: "input device changed") })
+        healthTask = Task { [weak self] in
+            // Early and then every few seconds until both channels have carried sound.
+            for wait in [4, 4] + Array(repeating: 8, count: 40) {
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, self.running, !Task.isCancelled else { return }
+                if self.checkHealth() { return }
+            }
+        }
+    }
+
+    private func startMic(voiceProcessing: Bool) throws {
+        let mic = MicCapture(echoCancellation: voiceProcessing)
         mic.onBuffer = { [weak self, slot = slots[.me]!, rec = recorderSlot] buffer in
             slot.engine?.append(buffer)
             rec.recorder?.append(buffer, from: .me)
@@ -99,7 +133,37 @@ final class LiveTranscriber {
         try mic.start()
         self.mic = mic
         micOK = true
+        micStartedAt = Date()
+        // The engine stops itself when the input device or its format changes: start it again.
+        micObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: mic.engine,
+                                                             queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Starting voice processing reconfigures the engine once: not a device change.
+                guard let self, Date().timeIntervalSince(self.micStartedAt) > 2 else { return }
+                self.scheduleRestart(.me, reason: "audio configuration changed")
+            }
+        }
+    }
 
+    private func stopMic() {
+        if let micObserver { NotificationCenter.default.removeObserver(micObserver) }
+        micObserver = nil
+        mic?.stop()
+        mic = nil
+        micOK = false
+    }
+
+    private func startSystemAudio() async {
+        switch SystemAudioPermission.status {
+        case .denied:
+            report("systemAudioDenied", .error, "iView isn't allowed to record system audio, so it can't hear the interviewer. \(SystemAudioPermission.howToAllow)")
+        case .unknown:
+            if !(await SystemAudioPermission.request()), SystemAudioPermission.status == .denied {
+                report("systemAudioDenied", .error, "iView isn't allowed to record system audio, so it can't hear the interviewer. \(SystemAudioPermission.howToAllow)")
+            }
+        case .authorized:
+            break
+        }
         let system = SystemAudioTap()
         system.onBuffer = { [weak self, slot = slots[.interviewer]!, rec = recorderSlot] buffer in
             slot.engine?.append(buffer)
@@ -114,22 +178,114 @@ final class LiveTranscriber {
             systemAudioOK = false
             Trace.log(TraceType.sttEngine, ["state": "systemAudioFailed", "error": .string(error.localizedDescription)])
             Log.error(.audio, "System audio tap failed: \(error.localizedDescription)")
-            onNotice?(.warning, error.localizedDescription)
+            notify(.warning, error.localizedDescription)
         }
+    }
+
+    private func stopSystemAudio() {
+        system?.stop()
+        system = nil
+        systemAudioOK = false
+    }
+
+    /// Restarts one channel's capture shortly after a device change (changes come in bursts).
+    private func scheduleRestart(_ speaker: Speaker, reason: String) {
+        guard running, useAudioDevices else { return }
+        restartTask[speaker]?.cancel()
+        restartTask[speaker] = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard let self, self.running, !Task.isCancelled else { return }
+            await self.restart(speaker, reason: reason)
+        }
+    }
+
+    private func restart(_ speaker: Speaker, reason: String, voiceProcessing: Bool? = nil) async {
+        let now = Date()
+        let recent = (restarts[speaker] ?? []).filter { now.timeIntervalSince($0) < 60 }
+        guard recent.count < 5 else {
+            report("restartLoop.\(speaker.traceName)", .warning, "The \(speaker == .me ? "microphone" : "system audio device") keeps changing; stopped restarting its capture.")
+            return
+        }
+        restarts[speaker] = recent + [now]
+        Trace.log(TraceType.sttEngine, ["state": "captureRestarted", "speaker": .string(speaker.traceName), "reason": .string(reason)])
+        Log.info(.audio, "Restarting \(speaker.traceName) capture: \(reason)")
+        switch speaker {
+        case .me:
+            let vp = voiceProcessing ?? mic?.echoCancellation ?? settings.echoCancellation
+            stopMic()
+            do { try startMic(voiceProcessing: vp) } catch {
+                report("micRestart", .error, "Lost the microphone (\(error.localizedDescription)). Stop and start the session again.")
+            }
+        case .interviewer:
+            stopSystemAudio()
+            await startSystemAudio()
+        }
+    }
+
+    /// Looks for channels that carry nothing, says why and fixes what it can. True once both have
+    /// carried sound (nothing left to watch).
+    private func checkHealth() -> Bool {
+        let (counts, sound) = levelLock.withLock { (buffersSeen, soundSeen) }
+        if mic != nil, !sound.contains(.me) {
+            if mic?.echoCancellation == true, !reported.contains("micVoiceProcessing") {
+                // Voice processing sometimes yields silence (some Bluetooth headsets, another app holding the mic).
+                reported.insert("micVoiceProcessing")
+                levelLock.withLock { buffersSeen[.me] = 0 }
+                notify(.warning, "Your microphone was silent with echo cancellation on. Turned it off for this session.")
+                Task { await restart(.me, reason: "silent with voice processing", voiceProcessing: false) }
+            } else if reported.contains("micVoiceProcessing") || mic?.echoCancellation == false {
+                report("micSilent", .error, counts[.me, default: 0] == 0
+                       ? "No audio from your microphone. Check the input device in System Settings → Sound."
+                       : "Your microphone is sending only silence. Check it isn't muted, and that iView is allowed in System Settings → Privacy & Security → Microphone.")
+            }
+        }
+        if system != nil, !sound.contains(.interviewer) {
+            if counts[.interviewer, default: 0] == 0 {
+                if !reported.contains("tapRestarted") {
+                    reported.insert("tapRestarted")
+                    Task { await restart(.interviewer, reason: "no buffers") }
+                } else {
+                    report("tapDead", .error, "System audio capture isn't delivering any audio, so the interviewer can't be heard. Stop and start the session; if it persists, restart the Mac's audio (or the Mac).")
+                }
+            } else if SystemAudioTap.otherProcessIsPlaying() {
+                // Audio is playing but the tap hears exact zeros: the permission is missing.
+                report("systemAudioSilent", .error, "Your call is playing but iView hears only silence: it doesn't have permission to record system audio. \(SystemAudioPermission.howToAllow)")
+            }
+        }
+        return sound.contains(.me) && sound.contains(.interviewer)
+    }
+
+    private func report(_ key: String, _ kind: NoticeKind, _ text: String) {
+        guard reported.insert(key).inserted else { return }
+        Trace.log(TraceType.sttEngine, ["state": "audioProblem", "problem": .string(key)])
+        Log.warning(.audio, "Audio problem: \(key)")
+        notify(kind, text)
+    }
+
+    private func notify(_ kind: NoticeKind, _ text: String) {
+        if running { onNotice?(kind, text) } else { startWarnings.append((kind, text)) }
+    }
+
+    /// What went wrong while starting (once): the caller shows it with its "Listening" notice.
+    func takeStartWarnings() -> [(kind: NoticeKind, text: String)] {
+        defer { startWarnings = [] }
+        return startWarnings
     }
 
     func stop() async {
         if running { Trace.log(TraceType.sttEngine, ["state": "stopped", "engine": .string(engineName)]) }
         levelTimer?.invalidate()
         levelTimer = nil
-        mic?.stop()
-        system?.stop()
-        mic = nil
-        system = nil
+        healthTask?.cancel()
+        healthTask = nil
+        restartTask.values.forEach { $0.cancel() }
+        restartTask = [:]
+        deviceListener?.cancel()
+        deviceListener = nil
+        stopMic()
+        stopSystemAudio()
         await stopEngines()
         running = false
-        micOK = false
-        systemAudioOK = false
         levels = [.me: 0, .interviewer: 0]
     }
 
@@ -187,7 +343,7 @@ final class LiveTranscriber {
             } catch {
                 await engine.stop()
                 guard kind != .onDevice, settings.stt == .auto else { throw error }
-                onNotice?(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
+                notify(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
                 Log.warning(.stt, "Deepgram unavailable, falling back to on-device: \(error.localizedDescription)")
                 try await fallBackToOnDevice(after: error)
                 return
@@ -232,7 +388,11 @@ final class LiveTranscriber {
 
     private nonisolated func recordLevel(_ buffer: AVAudioPCMBuffer, _ speaker: Speaker) {
         let rms = Self.rms(buffer)
-        levelLock.withLock { rawLevels[speaker] = max(rawLevels[speaker] ?? 0, rms) }
+        levelLock.withLock {
+            rawLevels[speaker] = max(rawLevels[speaker] ?? 0, rms)
+            buffersSeen[speaker, default: 0] += 1
+            if rms > 0 { soundSeen.insert(speaker) }
+        }
     }
 
     private func publishLevels() {
@@ -261,6 +421,9 @@ final class LiveTranscriber {
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "silent",
                                               "since": .string(Tracer.timestamp.string(from: since)), "neverHeard": .bool(neverHeard)])
             Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(silence.reportAfter)) s")
+            if speaker == .interviewer, neverHeard, useAudioDevices { // not a pause while you answer
+                report("interviewerQuiet", .warning, "No interviewer audio yet (\(Int(silence.reportAfter)) s). Is the call's sound playing on this Mac (not muted, not on another device)?")
+            }
         case .resumed(let speaker, let seconds)?:
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "resumed", "seconds": .n(seconds)])
         case nil:

@@ -32,7 +32,7 @@ struct NoticeBanner: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: icon)
-            Text(notice.text).lineLimit(3).textSelection(.enabled)
+            Text(notice.text).lineLimit(8).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { state.notice = nil } label: { Image(systemName: "xmark") }
                 .buttonStyle(.plain).foregroundStyle(OV.dim).tip("Dismiss")

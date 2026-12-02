@@ -21,11 +21,15 @@ extension AppState {
             return .init(utterances: transcript.utterances, answers: copilot.answers, ledger: copilot.ledger,
                          profile: activeProfile, settings: effectiveSettings)
         }
-        sessionWillStart()
+        var warnings = sessionWillStart()
         Task {
             do {
                 try await transcriber.start(settings: effectiveSettings)
-                show(.info, "Listening · \(transcriber.engineName) · \(InterviewLanguage.name(settings.language))")
+                warnings = transcriber.takeStartWarnings() + warnings
+                // One notice, so start-up problems aren't replaced by "Listening" a moment later.
+                let listening = "Listening · \(transcriber.engineName) · \(InterviewLanguage.name(settings.language))"
+                show(warnings.contains { $0.kind == .error } ? .error : warnings.isEmpty ? .info : .warning,
+                     ([listening] + warnings.map(\.text)).joined(separator: "\n"))
                 if !stealthCheckedThisLaunch {
                     stealthCheckedThisLaunch = true
                     try? await Task.sleep(for: .seconds(2))
@@ -52,12 +56,32 @@ extension AppState {
         }
     }
 
-    func sessionWillStart() {
+    /// Resets the copilot for a new session; returns what to warn about once listening starts.
+    func sessionWillStart() -> [(kind: Notice.Kind, text: String)] {
         copilot.reset(context: sessionContext)
         refreshLocalFacts()
+        var warnings: [(kind: Notice.Kind, text: String)] = []
         if activeProfile == nil {
-            show(.warning, "No active profile: answers won't be tailored. Add your resume and JD in Profiles & Prep.")
+            warnings.append((.warning, "No active profile: answers won't be tailored. Add your resume and JD in Profiles & Prep."))
         }
+        if let w = modelKeyWarning() { warnings.append(w) }
+        return warnings
+    }
+
+    /// When the chosen models can't run as set: a substitute provider stands in, or no key works at all.
+    func modelKeyWarning() -> (kind: Notice.Kind, text: String)? {
+        guard llmOverride == nil, llm is LLMService else { return nil } // tests and the scripted model
+        let subs = ModelFallback.substitutions(effectiveSettings, hasKey: LLMService.hasKey)
+        guard !subs.isEmpty else { return nil }
+        var missing: [String] = []
+        for s in subs where !missing.contains(s.from.provider.label) { missing.append(s.from.provider.label) }
+        let usable = subs.filter { LLMService.hasKey($0.to.provider) }
+        guard let to = usable.first?.to else {
+            return (.error, "No API key for \(missing.joined(separator: ", ")): questions won't be answered. Add a key in Settings → AI Providers.")
+        }
+        var models: [String] = []
+        for s in usable where !models.contains(s.to.model) { models.append(s.to.model) }
+        return (.warning, "No API key for \(missing.joined(separator: ", ")): using \(to.provider.label) (\(models.joined(separator: ", "))) instead.")
     }
 
     /// The one way a session ends, whether it stopped or never started: the copilot and the mock
