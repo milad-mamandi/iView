@@ -68,7 +68,7 @@ final class AppState {
     let transcriber: LiveTranscriber
     let profiles = ProfileStore()
     let sessions = SessionStore()
-    /// Estimated costs of saved sessions (Session History).
+    /// Estimated costs of saved sessions and of calls outside them (Session History).
     let costs = SessionCosts()
     var reportsInProgress: Set<UUID> = []
     var qaInProgress: Set<UUID> = []
@@ -130,6 +130,8 @@ final class AppState {
     /// Called once the overlay exists.
     func didLaunch() {
         Log.prune()
+        // Keep Session History's total current when prep or other out-of-session work spends.
+        UsageLog.shared?.didRecord = { [weak costs] in Task { @MainActor in costs?.refreshOutside() } }
         Log.info(.app, "Launched \(BuildInfo.version) (\(BuildInfo.gitCommit))")
         let recovered = SessionRecovery.run(sessions: sessions)
         if recovered > 0 {

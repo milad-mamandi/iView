@@ -5,7 +5,10 @@ import Foundation
 @MainActor @Observable
 final class SessionCosts {
     private(set) var costs: [UUID: SessionCost] = [:]
+    /// Model calls made outside sessions (profile prep, ready answers, replays…), from the usage log.
+    private(set) var outside: SessionCost?
     @ObservationIgnored private var loading: Set<UUID> = []
+    @ObservationIgnored private var loadingOutside = false
     @ObservationIgnored private var prices = PriceBook()
 
     func cost(_ id: UUID) -> SessionCost? { costs[id] }
@@ -15,7 +18,9 @@ final class SessionCosts {
         if prices != self.prices {
             self.prices = prices
             costs = [:]
+            outside = nil
         }
+        if outside == nil { refreshOutside() }
         let missing = ids.filter { costs[$0] == nil && !loading.contains($0) }
         guard !missing.isEmpty else { return }
         loading.formUnion(missing)
@@ -35,10 +40,28 @@ final class SessionCosts {
         ensure([id], prices: prices)
     }
 
-    /// Sum over the given sessions that have been computed.
-    func total(_ ids: [UUID]) -> (dollars: Double, sessions: Int) {
+    /// Re-reads the usage log (after a call outside a session was logged).
+    func refreshOutside() {
+        guard !loadingOutside, let log = UsageLog.shared else { return }
+        loadingOutside = true
+        let url = log.url
+        Task.detached(priority: .utility) { [prices] in
+            let cost = UsageLog.cost(url, prices: prices)
+            await MainActor.run {
+                self.outside = cost
+                self.loadingOutside = false
+            }
+        }
+    }
+
+    /// Everything spent so far: the given sessions that have been computed, plus calls outside sessions.
+    func total(_ ids: [UUID]) -> (all: SessionCost, sessions: SessionCost, computed: Int) {
+        var sessions = SessionCost()
         let known = ids.compactMap { costs[$0] }
-        return (known.reduce(0) { $0 + $1.total }, known.count)
+        known.forEach { sessions.add($0) }
+        var all = sessions
+        if let outside { all.add(outside) }
+        return (all, sessions, known.count)
     }
 }
 

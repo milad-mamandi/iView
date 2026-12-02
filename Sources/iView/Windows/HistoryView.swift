@@ -73,21 +73,27 @@ private struct CostTotal: View {
     var body: some View {
         let ids = state.sessions.sessions.map(\.id)
         let total = state.costs.total(ids)
-        if !ids.isEmpty {
+        let outside = state.costs.outside ?? SessionCost()
+        if !ids.isEmpty || !outside.isEmpty {
             VStack(spacing: 0) {
                 Divider()
                 HStack {
                     Text("Total so far")
                     Spacer()
-                    if total.sessions < ids.count {
+                    if total.computed < ids.count || state.costs.outside == nil {
                         ProgressView().controlSize(.mini)
                     }
-                    Text(SessionCost.format(total.dollars)).monospacedDigit().fontWeight(.semibold)
+                    Text(SessionCost.format(total.all.total) + (total.all.unpricedCalls > 0 ? "+" : ""))
+                        .monospacedDigit().fontWeight(.semibold)
                 }
                 .font(.callout)
                 .sidebarText()
                 .padding(.horizontal, 14).padding(.vertical, 9)
-                .help("Estimated cost of all \(ids.count) saved sessions, their reports included, from token counts and list prices. Profile prep isn't included.")
+                .help("""
+                    Sessions: \(SessionCost.format(total.sessions.total)) across \(ids.count) saved session\(ids.count == 1 ? "" : "s"), their reports included.
+                    Outside sessions: \(SessionCost.format(outside.total)) for \(SessionCost.count(outside.calls, "call")) (profile prep, ready answers, autofill, asking about past sessions, replays).
+                    \(total.all.unpricedCalls > 0 ? "\(SessionCost.count(total.all.unpricedCalls, "call")) with no known price aren't included.\n" : "")An estimate from token counts and list prices.
+                    """)
             }
             .background(.bar)
         }

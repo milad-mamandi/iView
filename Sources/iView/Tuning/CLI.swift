@@ -123,7 +123,13 @@ enum CLI {
                 + "\(date) · \(max(1, Int(s.duration / 60))) min · \(s.title)"
             print(line + (Tracer.exists(s.id) ? "" : " (no trace: not costed)"))
         }
-        print("\nTotal: \(SessionCost.format(total.total)) across \(sessions.count) sessions")
+        let outside = UsageLog.shared.map { UsageLog.cost($0.url, prices: prices) } ?? SessionCost()
+        print("Outside sessions: \(SessionCost.format(outside.total)) for \(SessionCost.count(outside.calls, "call")) "
+              + "(profile prep, ready answers, autofill, asking about past sessions, replays)")
+        let sessionsTotal = total.total
+        total.add(outside)
+        print("\nTotal: \(SessionCost.format(total.total)) (sessions \(SessionCost.format(sessionsTotal)) across "
+              + "\(SessionCost.count(sessions.count, "session")), outside sessions \(SessionCost.format(outside.total)))")
         print(total.breakdown.split(separator: "\n").dropFirst().map { "  \($0)" }.joined(separator: "\n"))
         return 0
     }
