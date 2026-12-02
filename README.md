@@ -180,3 +180,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p33-review-fixes` | Fixes from the two-axis review: test isolation, purpose labels, full CLI totals, unpriced calls marked in the live cost |
 | `p34-usage-log` | Calls outside sessions (prep, autofill, replays) logged to `usage.jsonl` and counted in the total so far |
 | `p37-window-polish` | ⌘V and the other edit shortcuts work (main menu); iView joins the Dock and ⌘-Tab while a window is open (not during sessions); framed text areas with aligned placeholders, padded profile sections and real empty states |
+| `p38-transcript-evals` | `iView --import-transcript`: interviews transcribed elsewhere become labeled detection cases, split into turns as live splits them; eval suites, `--limit`, parallel detection cases |

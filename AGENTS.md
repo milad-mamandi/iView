@@ -26,7 +26,7 @@ swift build                    # debug build
 - Run tests with the sandbox **disabled**. They use temp folders and localhost listeners.
 - All tests must pass before a merge. There are about 100, and they take under a second once built.
 - For key-free runs, use `IVIEW_FAKE_LLM=1` (scripted model), `IVIEW_NO_AUDIO=1` (typed input only) and `IVIEW_DATA_DIR=<tmp>` (scratch data). Launch the binary directly (`build/iView.app/Contents/MacOS/iView`), because `open` drops environment variables.
-- The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …`, `--eval …` and `--costs` ([docs/tuning.md](docs/tuning.md)), plus `--extract <file>` (what a resume imports as) and `--audio-check [--play]` ([docs/development.md](docs/development.md#scripts)).
+- The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …`, `--eval …`, `--import-transcript …` and `--costs` ([docs/tuning.md](docs/tuning.md)), plus `--extract <file>` (what a resume imports as) and `--audio-check [--play]` ([docs/development.md](docs/development.md#scripts)).
 - You can't see the screen unless the user grants screen recording. To check UI changes, run with `IVIEW_SNAPSHOT_DIR=<tmp>` (plus the variables above) and read the PNGs it writes ([docs/development.md](docs/development.md#looking-at-the-ui-without-screen-recording)). Verify behavior through tests, the CLI, `--mcp` over stdio, and the data folder.
 
 ## Toolchain gotchas (Command Line Tools, no Xcode)
@@ -53,14 +53,14 @@ swift build                    # debug build
 | `Context/` | `Profile`, `ProfileStore`, document import (`DocumentImporter`, `DocxReader`, `PDFText`), `ResumeFacts` (header basics without a model), `TimeZoneResolver`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswers`, `LocalFacts`/`WeatherService` |
 | `History/` | `SessionRecord`/`SessionStore`, `InterviewSession` (running), `RecordedSession` (past: record + trace, one merge rule), flags and ratings, reports, recovery, `DebriefModel`, `CopilotQA` |
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |
-| `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `Insights`, `CLI` |
+| `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `TranscriptImport` (outside transcripts → detection cases), `Insights`, `CLI` |
 | `Cost/` | `PriceBook` (built-in prices + overrides), `SessionCost` (cost of a trace's model calls and Deepgram time), `SessionCosts` (cached per session for History), `UsageLog` (`usage.jsonl`: calls made outside any session) |
 | `MCP/` | `MCPServer` (JSON-RPC stdio), `MCPTools` (tools, resources, prompts), `ConnectorInstaller` |
 | `Overlay/`, `Windows/` | SwiftUI views: overlay panel (`OverlayStyle` holds its tokens and button styles), settings (sidebar of `SettingsPane`s), profiles, history, debrief, insights; shared pieces in `Windows/Components` |
 | `Extras/` | Mock interviewer |
 | `Storage/` | `Store` (JSON files, `IVIEW_DATA_DIR`), `Secrets` (API keys in `secrets.json`, mode 0600), `DataWatcher` |
 | `Tests/iViewTests/` | swift-testing tests |
-| `scripts/` | `bundle`, `run`, `test`, `replay`, `eval`, `make-signing-cert` |
+| `scripts/` | `bundle`, `run`, `test`, `replay`, `eval`, `import-transcripts`, `make-signing-cert` |
 
 Architecture and data flow: [docs/architecture.md](docs/architecture.md).
 
@@ -113,5 +113,6 @@ When asked to make the copilot better, start from evidence, not guesses:
 4. **Prove it on the real moments:**
    - `scripts/replay.sh all --flagged` (detection, cheap);
    - `scripts/replay.sh <id> --flagged --stage answer` (two model calls per answer, so tell the user the count first);
-   - `scripts/eval.sh`.
+   - `scripts/eval.sh`;
+   - for detection changes, the imported interviews: `scripts/import-transcripts.sh transcripts/` then `scripts/eval.sh --suite transcript --kind detection --yes` (one fast-model call per case not skipped free, about 2,000 for the current set, so tell the user the count first).
 5. **Report** fixed, regressed and still-wrong counts.

@@ -21,7 +21,7 @@
 | `scripts/run.sh` | Quits the running app, bundles, opens it |
 | `scripts/install.sh` | Quits the running app, bundles, replaces `/Applications/iView.app` with the new build, opens it |
 | `scripts/test.sh` | `swift test` with the TestingMacros retry; passes arguments through (e.g. `--filter TraceTests`) |
-| `scripts/replay.sh`, `scripts/eval.sh` | Bundle, then `iView --replay` / `--eval` ([tuning.md](tuning.md)). `SKIP_BUILD=1` skips the build. |
+| `scripts/replay.sh`, `scripts/eval.sh`, `scripts/import-transcripts.sh` | Bundle, then `iView --replay` / `--eval` / `--import-transcript` ([tuning.md](tuning.md)). `SKIP_BUILD=1` skips the build. |
 
 Two diagnostic modes of the binary (`Tuning/Diagnostics.swift`) help with field reports:
 
