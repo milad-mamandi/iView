@@ -55,12 +55,14 @@ struct TranscriptImportTests {
             + say("c", answer, at: 9)                                                // a real answer
             + say("i", "Mm-hmm.", at: 11)                                            // said while the candidate talks
             + say("i", "Okay, so if you had to add a fourth processor to it,", at: 16)  // a sentence cut by a pause…
-            + say("i", "what is the first thing you would look at?", at: 21)       // …finished after it
+            + say("i", "what is the first thing you would look at?", at: 21)       // …finished 1.45 s later
             + say("c", answer, at: 24)
             + say("i", "Does that sound good?", at: 30) + say("c", "Yeah.", at: 31.5)
         let turns = TranscriptImport.turns(words, candidate: "c")
         let labels = turns.indices.filter { turns[$0].speaker == .interviewer }.map { TranscriptImport.label($0, in: turns).shouldAnswer }
-        #expect(labels == [false, true, false, false, true, nil])
+        // The sentence cut by a 1.45 s pause is one turn again (TurnJoin), and it's answered.
+        #expect(turns.contains { $0.text == "Okay, so if you had to add a fourth processor to it, what is the first thing you would look at?" })
+        #expect(labels == [false, true, false, true, nil])
     }
 
     @Test func theReplyDecidesWhenTheCandidateOnlyBackchanneled() {
