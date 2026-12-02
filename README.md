@@ -183,3 +183,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p38-transcript-evals` | `iView --import-transcript`: interviews transcribed elsewhere become labeled detection cases, split into turns as live splits them; eval suites, `--limit`, parallel detection cases |
 | `p39-turn-joins` | An interviewer turn that ends mid-sentence waits 1.3 s more for the rest, live and in imports (79% of cut sentences rejoined); one-word questions like "Why?" are answered |
 | `p40-early-check-budget` | A turn still in progress is re-checked only when the new speech sounds like a question, at most 8 times (75% fewer early checks on 72 interviews; the first check after a question comes as often and sooner) |
+| `p41-multi-part-questions` | A question that asks several things keeps every part and is answered part by part, in order; "What else?" is never skipped as a repeat and gets only new points |
