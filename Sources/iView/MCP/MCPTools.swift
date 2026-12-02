@@ -21,6 +21,24 @@ final class MCPTools {
     private static let profileID: [String: Any] = ["type": "string", "description": "Profile id from list_profiles. Defaults to the active profile."]
     private static let str: [String: Any] = ["type": "string"]
     private static func str(_ d: String) -> [String: Any] { ["type": "string", "description": d] }
+    /// The screening facts a profile tool can set (`ScreeningFacts`).
+    private static let screeningFields: [String: [String: Any]] = {
+        var out: [String: [String: Any]] = [
+            "salary_expectation": str("The expected salary as the candidate would say it, e.g. '70–80k base'"),
+            "salary_currency": str("Currency of the salary expectation, e.g. 'EUR'"),
+            "salary_period": ["type": "string", "enum": PayPeriod.allCases.map(\.rawValue)],
+            "salary_basis": ["type": "string", "enum": PayBasis.allCases.map(\.rawValue)],
+        ]
+        for f in ScreeningFacts.fields { out[f.key] = str(f.help) }
+        return out
+    }()
+
+    /// `fields` with `extra` added.
+    private static func with(_ fields: [String: [String: Any]], _ extra: [String: [String: Any]]) -> [String: [String: Any]] {
+        fields.merging(extra) { a, _ in a }
+    }
+
+    private static let logisticsHelp = "Logistics without a field of their own: location, remote or relocation, visa"
     private static let stageEnum: [String: Any] = ["type": "string", "enum": InterviewStage.allCases.map(\.rawValue),
                                                    "description": "Interview stage"]
     private static let readOnly: [String: Any] = ["readOnlyHint": true, "openWorldHint": false]
@@ -36,25 +54,25 @@ final class MCPTools {
          "inputSchema": schema(["profile_id": profileID]), "annotations": readOnly],
         ["name": "create_profile", "title": "Create a profile",
          "description": "Create a new interview profile. Provide as much as is known; everything can be updated later.",
-         "inputSchema": schema([
+         "inputSchema": schema(with([
              "name": str("Short profile name, e.g. 'Stripe – Senior Backend'"),
              "target_role": str, "company": str, "stage": stageEnum, "candidate_name": str,
              "resume_text": str("Full resume as plain text"),
              "job_description": str("Full job description text"),
              "company_notes": str("Mission, products, values, recent news, interviewers"),
-             "salary_expectation": str, "logistics": str("Availability, location, visa, notice period"),
+             "logistics": str(logisticsHelp),
              "set_active": ["type": "boolean", "description": "Make it the profile used for live interviews (default true)"],
-         ], required: ["name"]), "annotations": additive],
+         ], screeningFields), required: ["name"]), "annotations": additive],
         ["name": "update_profile", "title": "Update a profile",
          "description": "Replace fields of a profile. Only the fields you pass are changed.",
-         "inputSchema": schema([
+         "inputSchema": schema(with([
              "profile_id": profileID, "name": str, "target_role": str, "company": str, "stage": stageEnum,
              "candidate_name": str, "resume_text": str, "job_description": str, "jd_source_url": str,
-             "company_notes": str, "salary_expectation": str, "logistics": str, "why_leaving": str,
+             "company_notes": str, "logistics": str(logisticsHelp), "why_leaving": str,
              "custom_instructions": str("Standing instructions for how answers should sound"),
              "city": str, "region": str("State or region"), "country": str,
              "time_zone": str("IANA time zone, e.g. 'Europe/Bucharest'; empty to work it out from the place"),
-         ]), "annotations": editing],
+         ], screeningFields)), "annotations": editing],
         ["name": "set_active_profile", "title": "Set the active profile",
          "description": "Choose which profile the live overlay uses.",
          "inputSchema": schema(["profile_id": str], required: ["profile_id"]), "annotations": editing],
@@ -252,9 +270,13 @@ final class MCPTools {
         if let v = a["job_description"] as? String { p.jobDescription = v }
         if let v = a["jd_source_url"] as? String { p.jdSourceURL = v }
         if let v = a["company_notes"] as? String { p.companyNotes = v }
-        if let v = a["salary_expectation"] as? String { p.salaryExpectation = v }
         if let v = a["logistics"] as? String { p.logistics = v }
         if let v = a["why_leaving"] as? String { p.whyLeaving = v }
+        if let v = a["salary_expectation"] as? String { p.screening.salary = v }
+        if let v = a["salary_currency"] as? String { p.screening.salaryCurrency = v }
+        if let v = a["salary_period"] as? String { p.screening.salaryPeriod = try Self.choice(PayPeriod.self, v, "salary_period") }
+        if let v = a["salary_basis"] as? String { p.screening.salaryBasis = try Self.choice(PayBasis.self, v, "salary_basis") }
+        for f in ScreeningFacts.fields { if let v = a[f.key] as? String { p.screening[keyPath: f.path] = v } }
         if let v = a["custom_instructions"] as? String { p.customInstructions = v }
         if let v = a["city"] as? String { p.city = v }
         if let v = a["region"] as? String { p.region = v }
@@ -266,12 +288,16 @@ final class MCPTools {
             }
             p.timeZone = id
         }
-        if let v = a["stage"] as? String {
-            guard let stage = InterviewStage(rawValue: v) else {
-                throw MCPToolError("Unknown stage “\(v)”. Use one of: \(InterviewStage.allCases.map(\.rawValue).joined(separator: ", ")).")
-            }
-            p.stage = stage
+        if let v = a["stage"] as? String { p.stage = try Self.choice(InterviewStage.self, v, "stage") }
+    }
+
+    /// One of a fixed set of values, by its raw name.
+    private static func choice<T: RawRepresentable & CaseIterable>(_ type: T.Type, _ value: String, _ field: String) throws -> T
+    where T.RawValue == String {
+        guard let v = T(rawValue: value) else {
+            throw MCPToolError("Unknown \(field) “\(value)”. Use one of: \(T.allCases.map(\.rawValue).joined(separator: ", ")).")
         }
+        return v
     }
 
     private func createProfile(_ a: [String: Any]) throws -> String {

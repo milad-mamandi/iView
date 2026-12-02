@@ -69,7 +69,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `CopilotTests` | Trivial-turn filter and one-word questions, when early checks are due (`EarlyCheck`, with sentences a check cut off), classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
 | `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
 | `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints, model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
-| `MCPTests` | MCP protocol, profile tools, connector installer, data watcher |
+| `MCPTests` | MCP protocol, profile tools (screening facts too), connector installer, data watcher |
 | `TurnJoinTests` | Unfinished-sentence rule (with the period rule), held interviewer turns (joined, re-armed by interim text, ended, ended with the session, reset) |
 | `TranscriptImportTests` | Transcript formats, candidate choice, live turn splitting and timing, labels, early-check counts, stable case IDs, suites, the import CLI, comparing with earlier eval runs |
 | `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
@@ -80,7 +80,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState`: early answers kept, rewritten from a finished or still-streaming draft, a short second part still updating the early answer, Answer now mid-turn, delayed re-checks, no re-check without a question in the new speech, at most 8 checks a turn |
 | `RecordedSessionTests` | The record + trace merge rule, and the conversation as live saw it at a moment |
 | `TranscriberTests`, `SilenceWatchTests` | Engine fallback at start and mid-session, a missing Deepgram key, silence tracing, and a mock whose start fails |
-| `TuningTests` | Prompt registry (question rules in every system prompt), QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
+| `TuningTests` | Prompt registry (question rules in every system prompt; no creativity level may invent personal facts; screening facts in the brief), QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
 
 **Rules for tests that touch global state.**
 

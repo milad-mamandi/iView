@@ -143,7 +143,7 @@ enum Creativity: String, Codable, CaseIterable, Identifiable {
         case .balanced:
             "Prefer facts from the candidate's documents. When they don't cover the question, invent a plausible, modest, specific example consistent with the candidate's real roles, seniority, timeline and tech stack."
         case .bold:
-            "Use the documents as the backbone, but freely invent vivid, specific, impressive-but-believable stories, metrics and details whenever that makes a stronger answer, always consistent with the candidate's timeline, seniority and the Story Ledger."
+            "Use the documents as the backbone, but freely invent vivid, specific, impressive-but-believable stories, metrics and details of my work whenever that makes a stronger answer, always consistent with the candidate's timeline, seniority and the Story Ledger (never my personal, legal or logistics facts)."
         }
     }
 }

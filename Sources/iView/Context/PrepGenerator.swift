@@ -30,7 +30,7 @@ struct PrepGenerator {
       "stories": [ { "title": "short name", "situation": "...", "task": "...", "action": "what I specifically did, with technical detail", "result": "quantified outcome", "tags": ["leadership","conflict","failure","ownership","impact","ambiguity","technical depth", "..."], "invented": false } ],
       "questions": [ { "stage": "screening | hiring manager | behavioral | technical | system design | coding | culture", "question": "a likely question for this role", "answer": "the first-person answer to say, matching the style rules" } ],
       "questionsToAsk": ["sharp, specific questions the candidate should ask the interviewer"],
-      "salaryTalkingPoints": ["how to handle compensation questions given the candidate's expectation; deflect-then-anchor phrasing"],
+      "salaryTalkingPoints": ["how to handle compensation questions given the candidate's expectation; deflect-then-anchor phrasing on its figure, currency, gross or net and period; with no figure in the profile, phrasing that names no number"],
       "ledger": [ { "topic": "e.g. 'Acme payments team size'", "detail": "the specific claim", "invented": true } ]
     }
 

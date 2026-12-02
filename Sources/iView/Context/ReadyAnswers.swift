@@ -89,6 +89,8 @@ enum ReadyAnswers {
     You prepare a job candidate for the questions that come up in almost every interview, and the ones that catch people off \
     guard. Write what the candidate would say: first person, natural spoken language, one to four short sentences, specific to \
     this candidate's resume, location and the job. No preambles.
+
+    \(PromptLibrary.factRules)
     """
 
     static let outputSpec = """
@@ -98,7 +100,9 @@ enum ReadyAnswers {
     - opening: how are you / how's your day or week going; what do you like about where you live; something you did recently (light, personal, safe).
     - introduction: tell me about yourself (30–45 s); walk me through your resume; your current role in one sentence.
     - background: one highlight per recent role; biggest achievement; a project you're proud of; why you're leaving; why this company and role.
-    - logistics: notice period and start date; remote, hybrid or relocation; work authorization or visa; salary expectations (deflect, then anchor); time-zone overlap.
+    - logistics: notice period and start date; remote, hybrid or relocation; work authorization or visa; salary expectations (deflect, then anchor on the \
+    profile's figure in its currency, gross or net and period; with no figure, name no number); contract types and B2B rate; working hours and time-zone \
+    overlap; planned time off; other interview processes. Every figure, date and term comes from the profile, never made up.
     - curveballs: greatest weakness; a failure; gaps in the resume; why should we hire you; where you see yourself in five years; what you know about us; \
     a disagreement with a manager; something not on your resume; hobbies outside work; something you learned recently; questions you can't answer about your current employer.
     - closing: smart questions for them; a 15-second closing pitch; thank you and next steps.

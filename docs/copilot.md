@@ -51,7 +51,7 @@ The third column shows which interview type in the original request each mode se
 | Mode | Playbook in brief | Interview type in the request or plan |
 |---|---|---|
 | `smallTalk` | One or two warm sentences; fast model; no instant line | Small talk (a short reply only) |
-| `screening` | A 45–60 s present→past→future pitch; logistics straight from the profile; positive about leaving | Recruiter screening |
+| `screening` | A 45–60 s present→past→future pitch; logistics straight from the profile, with its exact figures and terms; positive about leaving | Recruiter screening |
 | `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it | Hiring manager ("why this company", goals, strengths and weaknesses) |
 | `behavioral` | STAR (configurable): pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
 | `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
@@ -61,7 +61,7 @@ The third column shows which interview type in the original request each mode se
 | `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance | SQL and data |
 | `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math | Product and case |
 | `assessment` | Correct answer first in bold, one or two lines of justification; no instant line | Online assessments and quizzes |
-| `salary` | Enthusiasm → defer → anchor at the top of your stated range as total compensation | Salary negotiation |
+| `salary` | Enthusiasm → defer → anchor at the top of your stated range (its currency, gross or net and period) as total compensation; with no range, no number: ask the role's range | Salary negotiation |
 | `culture` | Company values plus one specific example | Culture fit |
 | `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation | Reverse questions |
 | `general` | Direct and concise | The fallback when classification fails or a question fits no other mode |
@@ -75,7 +75,7 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 **System prompt** (`AnswerPrompt.system()`). It is stable across a session, so Anthropic caches it. It contains:
 
 1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI.
-2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
+2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers (the salary expectation with its currency, gross or net and period, or "no figure set" when only the terms are; then each screening fact that's set, and other logistics) and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
 3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), question rules (`copilot.questionRules`: answer every part of a question that asks several things, in order; give only new points when asked for more), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
 
 **User prompt** (`AnswerPrompt.user(...)`) contains:
@@ -123,6 +123,8 @@ The creativity setting controls invention:
 - **Bold:** invent freely, but stay believable.
 
 Invented details must fit your real employers, dates, seniority and stack, and the ledger.
+
+At every level, including Bold, your personal, legal and logistics facts are never invented (`PromptLibrary.factRules`, part of each `creativity.<level>` prompt, so of live answers, instant lines, rewrites and the prep pack, and of the ready-answer prompt `ready.system`): salary or rate figures and their currency, period or gross/net; notice period, start date, working hours, time off; where you live or can work, work authorization; contract terms; other interview processes. Answers state them only as your profile gives them (the screening answers, `ScreeningFacts`). With one missing, the answer names no figure, date or term and offers to confirm and follow up. Ready answers made before this rule don't carry it: regenerate them (Profiles → Ready Answers) to have their logistics answers follow your screening answers.
 
 ## Story Ledger
 

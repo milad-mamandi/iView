@@ -168,9 +168,11 @@ struct Profile: Codable, Hashable, Identifiable {
     var resumeFileName: String?
     var jobDescription: String = ""
     var jdSourceURL: String = ""
-    var salaryExpectation: String = ""
+    /// Logistics with no field of their own: location, remote or relocation, visa.
     var logistics: String = ""
     var whyLeaving: String = ""
+    /// The salary expectation and the rest of what a recruiter screen asks.
+    var screening = ScreeningFacts()
     var customInstructions: String = ""
     var extraDocs: [ContextDoc] = []
     var stories: [Story] = []
@@ -201,9 +203,13 @@ struct Profile: Codable, Hashable, Identifiable {
         resumeFileName = try? c.decode(String.self, forKey: .resumeFileName)
         jobDescription = (try? c.decode(String.self, forKey: .jobDescription)) ?? ""
         jdSourceURL = (try? c.decode(String.self, forKey: .jdSourceURL)) ?? ""
-        salaryExpectation = (try? c.decode(String.self, forKey: .salaryExpectation)) ?? ""
         logistics = (try? c.decode(String.self, forKey: .logistics)) ?? ""
         whyLeaving = (try? c.decode(String.self, forKey: .whyLeaving)) ?? ""
+        screening = (try? c.decode(ScreeningFacts.self, forKey: .screening)) ?? ScreeningFacts()
+        // Profiles from before screening facts kept the salary expectation at the top level.
+        if screening.salary.isEmpty, let old = try? decoder.container(keyedBy: LegacyKeys.self).decode(String.self, forKey: .salaryExpectation) {
+            screening.salary = old
+        }
         customInstructions = (try? c.decode(String.self, forKey: .customInstructions)) ?? ""
         extraDocs = (try? c.decode([ContextDoc].self, forKey: .extraDocs)) ?? []
         stories = (try? c.decode([Story].self, forKey: .stories)) ?? []
@@ -218,9 +224,11 @@ struct Profile: Codable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, candidateName, targetRole, company, stage, companyNotes, resumeText, resumeFileName
-        case jobDescription, jdSourceURL, salaryExpectation, logistics, whyLeaving, customInstructions
+        case jobDescription, jdSourceURL, logistics, whyLeaving, screening, customInstructions
         case extraDocs, stories, prep, updatedAt, city, region, country, timeZone, readyAnswers
     }
+
+    private enum LegacyKeys: String, CodingKey { case salaryExpectation }
 
     var isEmpty: Bool { resumeText.isEmpty && jobDescription.isEmpty }
 
@@ -236,8 +244,8 @@ struct Profile: Codable, Hashable, Identifiable {
             s += "Time zone: \(zone.identifier)\n"
         }
         s += "Interview stage: \(stage.label)\n"
-        if !salaryExpectation.isEmpty { s += "Salary expectation: \(salaryExpectation)\n" }
-        if !logistics.isEmpty { s += "Availability / location / visa / notice: \(logistics)\n" }
+        for line in screening.briefLines { s += line + "\n" }
+        if !logistics.isEmpty { s += "Other logistics (location, remote or relocation, visa): \(logistics)\n" }
         if !whyLeaving.isEmpty { s += "Why looking / leaving: \(whyLeaving)\n" }
         s += "\n### RESUME\n\(resumeText.isEmpty ? "(not provided)" : String(resumeText.prefix(maxResumeChars)))\n"
         s += "\n### JOB DESCRIPTION\n\(jobDescription.isEmpty ? "(not provided)" : String(jobDescription.prefix(maxJDChars)))\n"

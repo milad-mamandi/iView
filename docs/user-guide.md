@@ -34,7 +34,7 @@ Click **Create profile**. It becomes active immediately; in the background iView
 
 | Tab | Contents |
 |---|---|
-| Basics | Profile name, your name, target role, company, interview stage, **where you are** (city, state or region, country, and time zone: automatic from the place, or pick one), screening answers (salary expectation, logistics such as notice period and visa, why you're leaving), and custom instructions for this profile |
+| Basics | Profile name, your name, target role, company, interview stage, **where you are** (city, state or region, country, and time zone: automatic from the place, or pick one), screening answers (salary expectation with its currency, gross or net and period; B2B or contractor rate; contract types; notice period; earliest start; working hours; planned time off; other interview processes; other logistics such as location, remote or relocation, and visa; why you're leaving: the copilot states these exactly and never makes them up, and with one left empty it names no figure or date. Regenerate ready answers after filling them in, so their logistics answers use them), and custom instructions for this profile |
 | Resume | Import a file (PDF, DOCX, DOC, RTF, RTFD, ODT, HTML, TXT, Markdown) or paste text. Only the extracted text is stored. |
 | Job & Company | The job description (paste, import, or fetch from a URL) and company notes |
 | Story Bank | STAR stories (situation, task, action, result, tags). Mark made-up ones as Invented. |

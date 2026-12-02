@@ -192,10 +192,25 @@ private struct BasicsTab: View {
                 Text("For small talk: \"where are you based?\", the time there, today's weather. The time zone follows the place unless you pick one. Weather is looked up for this city when a session starts (Settings → Privacy & Data).")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Screening answers") {
-                TextField("Salary expectation", text: $profile.salaryExpectation, prompt: Text("e.g. $180–200k base, flexible on equity"))
-                TextField("Logistics", text: $profile.logistics, prompt: Text("Availability, location, visa, notice period"))
+            Section {
+                TextField("Salary expectation", text: $profile.screening.salary, prompt: Text("e.g. 70–80k base, flexible on equity"))
+                TextField("Currency", text: $profile.screening.salaryCurrency, prompt: Text("e.g. EUR"))
+                Picker("Gross or net", selection: $profile.screening.salaryBasis) {
+                    ForEach(PayBasis.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Salary period", selection: $profile.screening.salaryPeriod) {
+                    ForEach(PayPeriod.allCases) { Text($0.label).tag($0) }
+                }
+                ForEach(ScreeningFacts.fields, id: \.key) { f in
+                    TextField(f.label, text: $profile.screening[dynamicMember: f.path], prompt: Text("e.g. \(f.example)"))
+                }
+                TextField("Other logistics", text: $profile.logistics, prompt: Text("Location, remote or relocation, visa"))
                 TextField("Why you're looking", text: $profile.whyLeaving, prompt: Text("What you're after next, and why now"), axis: .vertical)
+            } header: {
+                Text("Screening answers")
+            } footer: {
+                Text("The copilot states these exactly as written and never makes them up: with one left empty, it answers without naming a figure or date.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Instructions for this profile") {
                 TextEditor(text: $profile.customInstructions).frame(minHeight: 70)
