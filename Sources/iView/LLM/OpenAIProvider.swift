@@ -14,13 +14,15 @@ struct OpenAIProvider: LLMProvider {
         var reasoningEffort = false
         /// OpenAI's model list mixes in embeddings, audio, image models… that need filtering.
         var filterChatModels = false
+        /// Takes OpenRouter's `reasoning` object, which reaches every vendor's models (see `openRouterReasoning`).
+        var reasoningObject = false
 
         static let openai = Flavor(base: URL(string: "https://api.openai.com/v1")!, maxTokensKey: "max_completion_tokens",
                                    streamUsage: true, reasoningEffort: true, filterChatModels: true)
         static let xai = Flavor(base: URL(string: "https://api.x.ai/v1")!, streamUsage: true)
         static let mistral = Flavor(base: URL(string: "https://api.mistral.ai/v1")!)
         static let deepseek = Flavor(base: URL(string: "https://api.deepseek.com/v1")!, streamUsage: true)
-        static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!)
+        static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!, reasoningObject: true)
         static func ollama(_ root: URL) -> Flavor { Flavor(base: root.appendingPathComponent("v1")) }
     }
 
@@ -53,7 +55,22 @@ struct OpenAIProvider: LLMProvider {
         if flavor.reasoningEffort, model.hasPrefix("o") || model.contains("gpt-5") || model.contains("gpt-6") {
             body["reasoning_effort"] = request.minimalLatency ? "minimal" : request.effort.rawValue
         }
+        if flavor.reasoningObject, let reasoning = Self.openRouterReasoning(model: model, request: request) {
+            body["reasoning"] = reasoning
+        }
         return body
+    }
+
+    /// OpenRouter's reasoning setting for a request that must be fast (question detection, instant lines),
+    /// matching what the direct providers send. Claude Haiku thinks by default there: in 1,690 detections it
+    /// averaged 290 output tokens for a 50-token reply, and 1% spent the whole budget thinking and came back
+    /// empty. Off, as `AnthropicProvider` turns it off; OpenAI reasoning models get "minimal", as the OpenAI
+    /// flavor sends them. Other models, and requests that aren't latency-bound, keep their default.
+    static func openRouterReasoning(model: String, request: LLMRequest) -> [String: Any]? {
+        guard request.minimalLatency else { return nil }
+        if model.contains("claude-haiku") { return ["enabled": false] }
+        if model.hasPrefix("openai/o") || model.contains("gpt-5") || model.contains("gpt-6") { return ["effort": "minimal"] }
+        return nil
     }
 
     static func parse(_ payload: String, usage: LLMUsage? = nil) throws -> String? {

@@ -17,6 +17,19 @@ struct ProviderFlavorTests {
         #expect(xai["max_tokens"] as? Int == 123 && xai["stream_options"] != nil && xai["reasoning_effort"] == nil)
     }
 
+    @Test func fastRequestsTurnReasoningDownOnOpenRouter() {
+        let router = OpenAIProvider(apiKey: "k", flavor: .openrouter)
+        // Claude Haiku would think through a detection's whole budget: off, as the Anthropic provider sends it.
+        #expect(router.body(for: request, model: "anthropic/claude-haiku-5.5")["reasoning"] as? [String: Bool] == ["enabled": false])
+        #expect(router.body(for: request, model: "openai/gpt-5-mini")["reasoning"] as? [String: String] == ["effort": "minimal"])
+        #expect(router.body(for: request, model: "google/gemini-3-flash")["reasoning"] == nil)
+        // A full answer keeps the model's own reasoning, and other vendors never get the object.
+        var full = request
+        full.minimalLatency = false
+        #expect(router.body(for: full, model: "anthropic/claude-haiku-5.5")["reasoning"] == nil)
+        #expect(OpenAIProvider(apiKey: "k", flavor: .mistral).body(for: request, model: "claude-haiku")["reasoning"] == nil)
+    }
+
     @Test func endpointsAndKeys() {
         #expect(OpenAIProvider.Flavor.openrouter.base.appendingPathComponent("chat/completions").absoluteString
                 == "https://openrouter.ai/api/v1/chat/completions")

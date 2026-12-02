@@ -129,7 +129,7 @@ extension LLMClient {
                                     purpose: LLMPurpose = .other, answerID: UUID? = nil) async throws -> T {
         let text = try await complete(role, request, purpose: purpose, answerID: answerID)
         guard let json = JSONExtract.firstObject(in: text), let data = json.data(using: .utf8) else {
-            throw LLMError.badResponse(text)
+            throw LLMError.badResponse(text.isEmpty ? "an empty reply (the model may have spent its whole output budget thinking)" : text)
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
