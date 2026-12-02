@@ -17,23 +17,36 @@ struct LocalFacts: Codable, Equatable, Sendable {
     var city: String
     var region: String
     var country: String
-    /// IANA identifier (from the geocoder, else this Mac's).
+    /// IANA identifier: the profile's own, else resolved from its place (`TimeZoneResolver`), else
+    /// the geocoder's. This Mac's zone only when the profile has no place at all; empty when the
+    /// place is known but its zone isn't (then no local time is stated, rather than a wrong one).
     var timeZone: String = TimeZone.current.identifier
+    /// True when `timeZone` is a multi-zone country's main zone, picked without the city.
+    var timeZoneIsGuess = false
     var weather: Weather?
 
     var place: String { [city, region, country].filter { !$0.isEmpty }.joined(separator: ", ") }
     var isEmpty: Bool { city.isEmpty && region.isEmpty && country.isEmpty }
-    var zone: TimeZone { TimeZone(identifier: timeZone) ?? .current }
+    var zone: TimeZone? { timeZone.isEmpty ? nil : TimeZone(identifier: timeZone) }
 
     init(city: String, region: String, country: String, timeZone: String = TimeZone.current.identifier, weather: Weather? = nil) {
         self.city = city; self.region = region; self.country = country; self.timeZone = timeZone; self.weather = weather
     }
 
-    init(profile: Profile) {
+    init(profile: Profile, here: TimeZone = .current) {
         self.init(city: profile.city, region: profile.region, country: profile.country)
+        if let explicit = TimeZone(identifier: profile.timeZone.trimmingCharacters(in: .whitespaces)) {
+            timeZone = explicit.identifier
+        } else if let r = TimeZoneResolver.resolve(city: city, region: region, country: country) {
+            timeZone = r.identifier
+            timeZoneIsGuess = !r.exact
+        } else {
+            timeZone = isEmpty ? here.identifier : ""
+        }
     }
 
     func localTime(_ now: Date = Date()) -> String {
+        guard let zone else { return "" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US")
         f.timeZone = zone
@@ -42,6 +55,7 @@ struct LocalFacts: Codable, Equatable, Sendable {
     }
 
     func timeZoneDescription(_ now: Date = Date()) -> String {
+        guard let zone else { return "" }
         let name = zone.localizedName(for: zone.isDaylightSavingTime(for: now) ? .daylightSaving : .standard, locale: Locale(identifier: "en_US"))
             ?? zone.identifier
         let hours = Double(zone.secondsFromGMT(for: now)) / 3600
@@ -58,10 +72,25 @@ struct LocalFacts: Codable, Equatable, Sendable {
 
     /// The facts block for prompts.
     func promptBlock(_ now: Date = Date()) -> String {
-        var lines = ["Local time: \(localTime(now)) · \(timeZoneDescription(now))"]
+        var lines: [String] = []
+        if zone != nil { lines.append("Local time: \(localTime(now)) · \(timeZoneDescription(now))") }
         if !place.isEmpty { lines.insert("Based in: \(place)", at: 0) }
         if let w = weatherSentence() { lines.append("Weather today: \(w)") }
         return lines.joined(separator: "\n")
+    }
+}
+
+extension LocalFacts {
+    private enum CodingKeys: String, CodingKey { case city, region, country, timeZone, timeZoneIsGuess, weather }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(city: (try? c.decode(String.self, forKey: .city)) ?? "",
+                  region: (try? c.decode(String.self, forKey: .region)) ?? "",
+                  country: (try? c.decode(String.self, forKey: .country)) ?? "",
+                  timeZone: (try? c.decode(String.self, forKey: .timeZone)) ?? "",
+                  weather: try? c.decode(Weather.self, forKey: .weather))
+        timeZoneIsGuess = (try? c.decode(Bool.self, forKey: .timeZoneIsGuess)) ?? false
     }
 }
 
@@ -92,7 +121,11 @@ enum WeatherService {
         if fahrenheit { forecast.queryItems?.append(.init(name: "temperature_unit", value: "fahrenheit")) }
         let (data, _) = try await session.data(from: forecast.url!)
         var out = facts
-        if let tz = place.timeZone { out.timeZone = tz }
+        // The geocoder knows the city's zone; it only replaces one we had to guess.
+        if let tz = place.timeZone, out.zone == nil || out.timeZoneIsGuess {
+            out.timeZone = tz
+            out.timeZoneIsGuess = false
+        }
         out.weather = parseForecast(data, unit: fahrenheit ? "°F" : "°C")
         return out
     }
