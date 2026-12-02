@@ -61,7 +61,7 @@ private struct ChipBody<Label: View>: View {
             .background(Capsule(style: .continuous).fill(fill))
             .contentShape(Capsule(style: .continuous))
             .opacity(enabled ? 1 : 0.4)
-            .onHover { hovering = $0 }
+            .onHoverAlways { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 
@@ -96,7 +96,7 @@ private struct IconBody<Label: View>: View {
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(fill))
             .contentShape(Rectangle())
             .opacity(enabled ? 1 : 0.35)
-            .onHover { hovering = $0 }
+            .onHoverAlways { hovering = $0 }
             .animation(.easeOut(duration: 0.12), value: hovering)
     }
 

@@ -78,6 +78,6 @@ struct LevelMeter: View {
             .animation(.easeOut(duration: 0.1), value: level)
             Text(label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(ok ? OV.text.opacity(0.75) : OV.dim)
         }
-        .help(ok ? "\(label) audio is coming in" : "\(label) audio isn't available yet")
+        .tip(ok ? "\(label) audio is coming in" : "\(label) audio isn't available yet")
     }
 }

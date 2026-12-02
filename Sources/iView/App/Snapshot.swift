@@ -39,6 +39,17 @@ enum Snapshot {
             await settle()
             capture(overlay, "overlay-narrow", backdrop: true)
             overlay.setFrame(frame, display: true)
+            await settle()
+            // Tooltips: one at the top-right toolbar (kept inside the panel), one at the input (flips above).
+            let size = overlay.frame.size
+            OverlayTips.shared.show("Settings", at: CGRect(x: size.width - 48, y: 12, width: 26, height: 24))
+            await settle()
+            capture(overlay, "overlay-tip-top", backdrop: true)
+            OverlayTips.shared.show("Switch between asking a new question and refining the current answer",
+                                    at: CGRect(x: 18, y: size.height - 38, width: 60, height: 24))
+            await settle()
+            capture(overlay, "overlay-tip-bottom", backdrop: true)
+            OverlayTips.shared.exit()
             if scratch {
                 state.stopSession()
                 try? await Task.sleep(for: .seconds(2))

@@ -13,7 +13,7 @@ struct ProfilesRootView: View {
                 ForEach(state.profiles.profiles) { p in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
-                            Text(p.name).font(.headline)
+                            Text(p.name).font(.headline).sidebarText()
                             if state.setupInProgress.contains(p.id) || state.readyInProgress.contains(p.id) {
                                 ProgressView().controlSize(.small).help("Filling in details and ready answers…")
                             }
@@ -22,7 +22,7 @@ struct ProfilesRootView: View {
                             }
                         }
                         Text([p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).sidebarText(secondary: true)
                     }
                     .tag(p.id)
                     .contextMenu {

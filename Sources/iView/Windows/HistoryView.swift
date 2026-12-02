@@ -12,7 +12,7 @@ struct HistoryRootView: View {
             List(selection: $selection) {
                 ForEach(state.sessions.sessions) { s in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(s.title).font(.headline).lineLimit(1)
+                        Text(s.title).font(.headline).lineLimit(1).sidebarText()
                         HStack(spacing: 6) {
                             Text(s.startedAt.formatted(date: .abbreviated, time: .shortened))
                             Text("· \(max(1, Int(s.duration / 60))) min")
@@ -22,7 +22,7 @@ struct HistoryRootView: View {
                             if s.inProgress { Text("· recording").foregroundStyle(.red) }
                             if s.endReason == .interrupted { Text("· recovered").foregroundStyle(.orange) }
                         }
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).sidebarText(secondary: true)
                     }
                     .tag(s.id)
                 }
