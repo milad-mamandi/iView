@@ -75,7 +75,9 @@ extension DataFolderTests {
         _ = try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_story","arguments":{"title":"Outage","situation":"s","action":"a","result":"r","tags":["ownership"],"invented":true}}}"#)
         _ = try call(s, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_company_notes","arguments":{"notes":"Makes TPS reports"}}}"#)
         _ = try call(s, #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"add_prepared_answer","arguments":{"question":"Why Initech?","answer":"Reports."}}}"#)
-        _ = try call(s, #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_profile","arguments":{"target_role":"PM"}}}"#)
+        _ = try call(s, #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_profile","arguments":{"target_role":"PM","salary_expectation":"70–80k","salary_currency":"EUR","salary_period":"year","salary_basis":"gross","notice_period":"One month"}}}"#)
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"update_profile","arguments":{"salary_period":"fortnight"}}}"#))
+        #expect(isError && text.contains("salary_period") && text.contains("month"))
 
         let fresh = ProfileStore()
         let saved = try #require(fresh.profile(p.id))
@@ -83,6 +85,8 @@ extension DataFolderTests {
         #expect(saved.companyNotes.contains("TPS reports"))
         #expect(saved.prep?.questions.first?.question == "Why Initech?")
         #expect(saved.targetRole == "PM")
+        #expect(saved.screening.salaryPeriod == .year && saved.screening.salaryBasis == .gross && saved.screening.noticePeriod == "One month")
+        #expect(saved.screening.salary == "70–80k")
 
         (text, _) = toolText(try call(s, #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_profile","arguments":{}}}"#))
         #expect(text.contains("Outage"))

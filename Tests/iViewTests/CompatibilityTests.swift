@@ -59,6 +59,20 @@ struct CompatibilityTests {
         #expect(p.pitch == "Hi, I'm…" && p.questionsToAsk.count == 1 && p.questions.isEmpty)
     }
 
+    @Test func screeningFactsLoadFromOlderAndDamagedProfiles() throws {
+        let old = try decode(Profile.self, #"{"name":"P","salaryExpectation":"70k","logistics":"Remote"}"#)
+        // A salary expectation saved before screening facts moves into them.
+        #expect(old.screening.salary == "70k" && old.logistics == "Remote" && old.screening.salaryCurrency.isEmpty)
+        let damaged = try decode(Profile.self,
+            #"{"name":"P","screening":{"salaryCurrency":"EUR","salaryPeriod":"fortnight","salaryBasis":"net","noticePeriod":"One month"}}"#)
+        #expect(damaged.screening.salaryCurrency == "EUR" && damaged.screening.salaryPeriod == .unspecified)
+        #expect(damaged.screening.salaryBasis == .net && damaged.screening.noticePeriod == "One month")
+        var p = Profile()
+        p.screening.otherProcesses = "Two others"
+        p.screening.salary = "70k"
+        #expect(try Store.decoder.decode(Profile.self, from: Store.encoder.encode(p)).screening == p.screening)
+    }
+
     @Test func roundTripsAreUnchanged() throws {
         var a = CopilotAnswer(kind: .recap, question: "Recap", mode: .general)
         a.full = "text"; a.status = .failed; a.error = "x"
