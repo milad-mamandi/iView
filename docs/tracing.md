@@ -39,6 +39,10 @@ Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(text), "
 
 `Trace.current` is set at Start and cleared at Stop. Between sessions, calls do nothing.
 
+Work done for a past session (its coaching report, Copilot QA) runs inside `Trace.into(session:start:)`, which reopens that session's trace and makes it `Trace.current` for that task only (a `@TaskLocal`). Its model calls land in the right session, so they count toward its cost, even while another session is running.
+
+**Live cost.** `Tracer` also keeps the cost-relevant events (`session.*`, `stt.engine`, `llm.*`, without prompt and response hashes) in memory; `InterviewSession.costEvents` feeds them to `SessionCost` for the overlay's running estimate.
+
 ## Event reference
 
 | Type | Fields | Written by |

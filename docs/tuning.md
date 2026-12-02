@@ -109,7 +109,10 @@ These run from the app binary; the scripts build the app first unless `SKIP_BUIL
 iView --replay <session-id|prefix|last|all> [--stage detect|answer|all] [--flagged] [--limit N]
                [--model role=provider:model]... [--out DIR] [--yes]
 iView --eval [--kind detection|answer] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes]
+iView --costs
 ```
+
+`--costs` prints every saved session's estimated cost and the total, from the traces and your prices (Settings → Models → Prices). It makes no model calls. The calculation is `SessionCost` (`Sources/iView/Cost/`); see [user-guide.md](user-guide.md#what-a-session-costs) for what it counts.
 
 | Option | Meaning |
 |---|---|
