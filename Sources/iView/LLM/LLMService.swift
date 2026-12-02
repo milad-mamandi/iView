@@ -3,6 +3,25 @@ import Foundation
 /// Why a model call was made; recorded in traces so latency and cost can be broken down.
 enum LLMPurpose: String, Codable, CaseIterable, Sendable {
     case instant, full, refine, update, verify, detect, report, qa, prep, mock, ask, judge, other
+
+    /// What the call was for, in words (cost breakdowns).
+    var label: String {
+        switch self {
+        case .full: "answers"
+        case .instant: "first lines"
+        case .detect: "question detection"
+        case .refine: "refinements"
+        case .update: "answer updates"
+        case .verify: "answer checks"
+        case .report: "report"
+        case .qa: "Copilot QA"
+        case .mock: "mock interviewer"
+        case .ask: "questions"
+        case .judge: "judging"
+        case .prep: "prep"
+        case .other: "other"
+        }
+    }
 }
 
 /// Anything that can stream text for a model role. `LLMService` talks to real providers;

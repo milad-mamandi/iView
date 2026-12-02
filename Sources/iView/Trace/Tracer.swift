@@ -75,11 +75,8 @@ final class Tracer: @unchecked Sendable {
     /// Appends an event. `at` defaults to now.
     func log(_ type: String, answerID: UUID? = nil, at: Date = Date(), _ data: [String: TraceValue] = [:]) {
         let event = TraceEvent(t: at, ms: Int(at.timeIntervalSince(start) * 1000), type: type, answerID: answerID, data: data)
-        if SessionCost.relevantTypes.contains(type) {
-            // Without the (large) prompt and response hashes; costing needs only ids, models and tokens.
-            var light = event
-            light.data = data.filter { !["system", "messages", "response", "settings", "prompts", "profile"].contains($0.key) }
-            costLock.withLock { costLog.append(light) }
+        if let costEvent = SessionCost.costEvent(event) {
+            costLock.withLock { costLog.append(costEvent) }
         }
         queue.async { [self] in
             guard !closed, let handle, var line = try? Self.encoder.encode(event) else { return }
