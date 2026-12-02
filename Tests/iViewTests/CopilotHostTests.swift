@@ -93,6 +93,22 @@ extension DataFolderTests {
         #expect(copilot.answers[0].instant == "Because of the mission.") // the ready answer is the first line
     }
 
+    @Test func aReadyAnswerNeverComesBeforeAQuizAnswer() async throws {
+        let host = TestHost()
+        var profile = Profile()
+        profile.readyAnswers = [ReadyAnswer(phase: .background, prompt: "What does ACID stand for?", answer: "Prepared: atomicity and the rest.")]
+        host.sessionContext.profile = profile
+        let copilot = host.copilot()
+        copilot.modeLock = .technical
+        copilot.ask("What does ACID stand for?")
+        try await waitUntil { copilot.answers.first?.status == .done }
+        #expect(copilot.answers[0].instant.hasPrefix("Prepared"))
+        copilot.modeLock = .assessment
+        copilot.ask("What does ACID stand for?")
+        try await waitUntil { copilot.answers.count == 2 && copilot.answers[1].status == .done }
+        #expect(copilot.answers[1].instant.isEmpty)
+    }
+
     // MARK: Early answers to long questions
 
     static let opening = "So we run a payments platform that handles a lot of traffic at peak,"

@@ -52,7 +52,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 ## What's in it
 
 - **Live copilot**:
-  - Auto-detects questions and sorts them into 15 interview modes: screening, behavioral, technical, coding, system design, SQL, product case, salary, reverse questions and more.
+  - Auto-detects questions and sorts them into 16 interview modes: screening, behavioral, technical, coding, system design, SQL, product case, salary, AI tools, reverse questions and more.
   - Each mode has its own answer playbook.
   - Shows a fast "say first" line, then the full script.
   - Points dim as you say them.
@@ -185,3 +185,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p40-early-check-budget` | A turn still in progress is re-checked only when the new speech sounds like a question, at most 8 times (75% fewer early checks on 72 interviews; the first check after a question comes as often and sooner) |
 | `p41-multi-part-questions` | A question that asks several things keeps every part and is answered part by part, in order; "What else?" is never skipped as a repeat and gets only new points |
 | `p42-screening-facts` | The profile holds screening facts (salary currency, gross or net and period; B2B rate; contract types; notice; start; working hours; time off; other processes), and no creativity level may invent personal, legal or logistics facts |
+| `p43-modern-questions` | An AI-tools mode ("how do you use AI in your work?") with its own playbook, and quiz or rapid-fire questions answered first, alone on one line |

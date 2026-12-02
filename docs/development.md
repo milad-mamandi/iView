@@ -80,7 +80,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `CopilotHostTests` | Copilot through its host port (`TestHost`), with no `AppState`: early answers kept, rewritten from a finished or still-streaming draft, a short second part still updating the early answer, Answer now mid-turn, delayed re-checks, no re-check without a question in the new speech, at most 8 checks a turn |
 | `RecordedSessionTests` | The record + trace merge rule, and the conversation as live saw it at a moment |
 | `TranscriberTests`, `SilenceWatchTests` | Engine fallback at start and mid-session, a missing Deepgram key, silence tracing, and a mock whose start fails |
-| `TuningTests` | Prompt registry (question rules in every system prompt; no creativity level may invent personal facts; screening facts in the brief), QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
+| `TuningTests` | Prompt registry (question rules in every system prompt; the AI-tools and one-line quiz playbooks; no creativity level may invent personal facts; screening facts in the brief), QA digest and report, Insights, replay, judge, evals, CLI parsing, MCP improvement tools |
 
 **Rules for tests that touch global state.**
 
@@ -129,8 +129,8 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 **Add an interview mode.**
 1. Add an `InterviewMode` case with `label`, `definition` (for the classifier) and `playbook`.
 2. It is registered automatically as `mode.<name>`.
-3. If it needs more tokens or effort, add it to the heavy set in `AnswerPrompt.fullRequest`.
-4. Decide whether it gets an instant line (`AnswerPrompt.plan`) and verification (`Copilot.didFinish`).
+3. Give it its `defaultTier` (the answer tier under automatic routing; `deep` gets more tokens and effort), and decide `getsInstantLine` (an instant line or matching ready answer while it streams) and `isDoubleChecked` (verification). All three are in `InterviewMode`; nothing else lists modes.
+4. Update the mode count and lists in README.md, AGENTS.md, docs/user-guide.md, docs/copilot.md and docs/tuning.md.
 
 **Add or change a prompt.**
 1. Keep the text in a `static let` (or a static computed property) near where it's used.

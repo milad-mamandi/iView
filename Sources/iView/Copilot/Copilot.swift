@@ -324,8 +324,8 @@ final class Copilot {
         logTeleprompter()
         adopt(host.sessionContext.profile)
         answer.screenshotCount = images.count
-        // A prepared answer that matches the question shows instantly as the first line.
-        let ready = kind == .answer ? ReadyAnswers.match(question, in: readyAnswers) : nil
+        // A prepared answer that matches the question shows instantly as the first line (not before a quiz answer).
+        let ready = kind == .answer && mode.getsInstantLine ? ReadyAnswers.match(question, in: readyAnswers) : nil
         let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
                                                    images: images, hasReadyAnswer: ready != nil)
@@ -461,8 +461,7 @@ final class Copilot {
         ])
         recordLedger(from: a)
         retrack()
-        if host.copilotSettings.verifyAnswers, a.kind == .answer,
-           ![.smallTalk, .coding, .assessment, .sqlData, .reverseQuestions].contains(a.mode) {
+        if host.copilotSettings.verifyAnswers, a.kind == .answer, a.mode.isDoubleChecked {
             verify(a)
         }
     }

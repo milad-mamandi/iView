@@ -37,6 +37,7 @@ struct ModelRoutingTests {
         var off = r
         off.auto = false
         #expect(off.tier(for: .screening) == .balanced && off.tier(for: .coding) == .deep && off.tier(for: .smallTalk) == .fast)
+        #expect(r.tier(for: .aiTools) == .balanced && r.tier(for: .assessment) == .balanced)
     }
 
     @Test func followUpsNeverDropATier() {

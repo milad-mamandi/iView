@@ -22,7 +22,7 @@ Everything else is one call, `QuestionDetector.decide(input, answerNow:)`, which
 
    The total is capped at 1. Skips are traced as `detect.skip` with the reason and score.
    `Copilot` runs this pre-check itself before cancelling a classification in flight, so an "okay" can't cancel a real question.
-2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the input's transcript and last question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It merges fragments split across turns, fixes obvious transcription errors, and picks one of the 15 modes. A turn that asks several things becomes one question that keeps every part, in the order asked, and a request for more ("What else?") becomes a question asking for more beyond what you already said, marked as a follow-up. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
+2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the input's transcript and last question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It merges fragments split across turns, fixes obvious transcription errors, and picks one of the 16 modes. A turn that asks several things becomes one question that keeps every part, in the order asked, and a request for more ("What else?") becomes a question asking for more beyond what you already said, marked as a follow-up. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
 3. **Repeat check.** For automatic triggers, a question too close to the most recent answer's question is not answered again: overlap of 0.7 or more on content tokens (`QuestionDetector.isRepeat`). A recap or other response in between doesn't reset this. A turn that asks for more (`asksForMore`) is never a repeat: it asks the last question again on purpose. Only the turn's own words count: a "what else" said in an earlier turn that the classifier merges in doesn't.
 4. **Fallback.** If the classifier fails and the turn itself looks like a question (heuristic score of 0.6 or more, `QuestionDetector.fallbackScore`), or the candidate pressed Answer now, iView answers that same turn as said, in General mode.
 
@@ -44,7 +44,7 @@ The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`EarlyOut
 
 ## Interview modes
 
-`InterviewMode` has 15 cases. Each has a one-line `definition` (for the classifier) and a `playbook` (for the answer). Playbooks are registered as `mode.<name>`.
+`InterviewMode` has 16 cases. Each has a one-line `definition` (for the classifier), a `playbook` (for the answer), and its own `defaultTier` (`ModelRouting.defaults`), `getsInstantLine` (an instant line or matching ready answer while it streams; every mode but `assessment`) and `isDoubleChecked`. Playbooks are registered as `mode.<name>`.
 
 The third column shows which interview type in the original request each mode serves. The request named screening, hiring manager, technical interview, coding challenges and system design "and…"; the plan's interview-type list added the rest.
 
@@ -60,9 +60,10 @@ The third column shows which interview type in the original request each mode se
 | `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives, Bottlenecks & trade-offs, Wrap-up | System design |
 | `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance | SQL and data |
 | `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math | Product and case |
-| `assessment` | Correct answer first in bold, one or two lines of justification; no instant line | Online assessments and quizzes |
+| `assessment` | The answer alone in bold on line 1, then at most two short sentences of why; overrides the STYLE format and length (the style rules say "unless the MODE says otherwise"), not your standing instructions; no instant line and no ready answer before it | Online assessments, quizzes and rapid-fire questions with one right answer |
 | `salary` | Enthusiasm → defer → anchor at the top of your stated range (its currency, gross or net and period) as total compensation; with no range, no number: ask the role's range | Salary negotiation |
 | `culture` | Company values plus one specific example | Culture fit |
+| `aiTools` | Which tools I use for which tasks of my role, how I check their output, keeping confidential data out of unapproved tools, where they don't help, one example; tools from the resume, JD or ledger first, others marked invented; productive, not dependent | "How do you use AI tools?" |
 | `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation | Reverse questions |
 | `general` | Direct and concise | The fallback when classification fails or a question fits no other mode |
 
@@ -89,7 +90,7 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 How an answer is produced is decided in one place, `AnswerPrompt.plan(question:mode:kind:isFollowUp:previousTier:extra:images:hasReadyAnswer:)`, which returns an `AnswerPlan`: the tier (`AnswerPrompt.tier`: by question type, never below the tier of the answer a follow-up builds on), the model role, the prompts, the instant-line request if the answer gets one, and the full request. `Copilot.startAnswer` runs the plan; `Replayer` and `EvalRunner` send its `full` request, with the same previous tier, so they test exactly what runs live.
 
-The plan has two streams for `kind == .answer` when "Instant line first" is on, except for fast-tier answers (they arrive about as quickly as the instant line would), assessments, and questions with a matching ready answer (which already is the first line):
+The plan has two streams for `kind == .answer` when "Instant line first" is on, except for fast-tier answers (they arrive about as quickly as the instant line would), assessments (`InterviewMode.getsInstantLine`: a quiz answer is its own first line, so it gets no ready answer either), and questions with a matching ready answer (which already is the first line):
 
 | Stream | Model | Request |
 |---|---|---|
@@ -142,7 +143,7 @@ It uses BM25 (k1 = 1.4, b = 0.75) over lowercase tokens longer than 2 characters
 
 ## Verification (optional)
 
-With **Double-check answers** on, each finished answer is checked by the fast model against the resume, the JD and the ledger (`copilot.verify`). Coding, assessment, SQL, small-talk and reverse-question answers are skipped. The reply is either "OK" (shown as ✓) or up to three bullets naming contradictions.
+With **Double-check answers** on, each finished answer is checked by the fast model against the resume, the JD and the ledger (`copilot.verify`). Coding, assessment, SQL, small-talk and reverse-question answers are skipped (`InterviewMode.isDoubleChecked`). The reply is either "OK" (shown as ✓) or up to three bullets naming contradictions.
 
 ## Teleprompter
 
