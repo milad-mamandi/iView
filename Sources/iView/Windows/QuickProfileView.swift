@@ -36,15 +36,7 @@ struct QuickProfileSheet: View {
 
             section("Job description", required: false) {
                 VStack(alignment: .leading, spacing: 6) {
-                    TextEditor(text: $job)
-                        .font(.system(size: 12))
-                        .frame(height: 70)
-                        .overlay(alignment: .topLeading) {
-                            if job.isEmpty {
-                                Text("Paste the job description or a link to the posting").foregroundStyle(.tertiary).padding(6).allowsHitTesting(false)
-                            }
-                        }
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+                    TextArea(text: $job, placeholder: "Paste the job description or a link to the posting", minHeight: 80, maxHeight: 80)
                     DropZone(prompt: "…or drop a file", files: jobFile.map { [$0] } ?? [], onFiles: { jobFile = $0.first },
                              onRemove: { _ in jobFile = nil }, allowsMultiple: false, compact: true, report: report)
                 }
@@ -55,8 +47,8 @@ struct QuickProfileSheet: View {
                     DropZone(prompt: "Drop notes, project write-ups, the recruiter's email…", files: extras,
                              onFiles: { extras += $0 }, onRemove: { f in extras.removeAll { $0.id == f.id } },
                              allowsMultiple: true, compact: true, report: report)
-                    TextField("Or type a note (e.g. \"second round, system design, with the team lead\")", text: $notes, axis: .vertical)
-                        .lineLimit(1...4)
+                    TextArea(text: $notes, placeholder: "Or type a note, e.g. \"second round, system design, with the team lead\"",
+                             minHeight: 44, maxHeight: 80)
                 }
             }
 

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Dev tool: `IVIEW_SNAPSHOT_DIR=<dir>` renders iView's own windows to PNGs and quits.
 /// Rendering the views directly needs no Screen Recording permission, so agents and
@@ -63,6 +64,19 @@ enum Snapshot {
             windows.showProfiles()
             await settle()
             if let w = windows.profilesWindow { capture(w, "profiles") }
+            // Screens that take a click to reach: each profile section, the new-profile sheet.
+            if let id = state.settings.activeProfileID {
+                for section in ProfileSection.allCases {
+                    await render("profile-\(section.rawValue)", NSSize(width: 760, height: 640),
+                                 ProfileEditor(id: id, section: section).environment(state))
+                }
+            }
+            await render("new-profile", NSSize(width: 560, height: 560), QuickProfileSheet(onCreate: { _ in }).environment(state))
+            // Typed text over the same words as a placeholder: the two lines should coincide.
+            await render("text-area", NSSize(width: 420, height: 200), VStack(spacing: 12) {
+                TextArea(text: .constant("Paste the job description"), minHeight: 50)
+                TextArea(text: .constant(""), placeholder: "Paste the job description", minHeight: 50)
+            }.padding())
             windows.showHistory()
             await settle()
             if let w = windows.historyWindow { capture(w, "history") }
@@ -71,6 +85,19 @@ enum Snapshot {
     }
 
     private static func settle() async { try? await Task.sleep(for: .milliseconds(700)) }
+
+    /// Shows a view in a throwaway window (no saved frame), captures it and closes it.
+    private static func render(_ name: String, _ size: NSSize, _ view: some View) async {
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentViewController = NSHostingController(rootView: view)
+        window.setContentSize(size)
+        window.orderFront(nil)
+        await settle()
+        capture(window, name)
+        window.close()
+    }
 
     /// Draws the whole window (title bar and toolbar included) into a PNG.
     static func capture(_ window: NSWindow, _ name: String, backdrop: Bool = false) {

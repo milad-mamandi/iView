@@ -179,3 +179,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p32-session-cost` | Estimated cost per session: live in the overlay, in the end notice and in Session History with a running total; prices overridable in Settings; reports traced into their session; `iView --costs` |
 | `p33-review-fixes` | Fixes from the two-axis review: test isolation, purpose labels, full CLI totals, unpriced calls marked in the live cost |
 | `p34-usage-log` | Calls outside sessions (prep, autofill, replays) logged to `usage.jsonl` and counted in the total so far |
+| `p37-window-polish` | ⌘V and the other edit shortcuts work (main menu); iView joins the Dock and ⌘-Tab while a window is open (not during sessions); framed text areas with aligned placeholders, padded profile sections and real empty states |

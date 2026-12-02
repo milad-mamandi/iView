@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.overlay = overlay
 
         setUpStatusItem()
+        setUpMainMenu()
         state.registerHotkeys()
         observeOverlayState()
         state.didLaunch()
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = state.overlayHidden
             _ = state.clickThrough
             _ = state.settings.overlayOpacity
+            _ = state.isRunning
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -52,6 +54,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.clickThrough = state.clickThrough
         overlay.alphaValue = state.settings.overlayOpacity
         if state.overlayHidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
+        windows.refreshDockPresence()
+    }
+
+    /// A menu-bar app shows no menu bar of its own, but text fields still find Cut, Copy, Paste,
+    /// Undo and Select All through the main menu's key equivalents; without it ⌘V does nothing.
+    /// It also gives the open windows a real menu bar while iView is in the Dock.
+    private func setUpMainMenu() {
+        let main = NSMenu()
+
+        let appMenu = NSMenu(title: "iView")
+        appMenu.addItem(withTitle: "About iView", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(item("Settings…", #selector(openSettings), ","))
+        appMenu.addItem(.separator())
+        appMenu.addItem(item("Quit iView", #selector(quit), "q"))
+        main.addItem(submenu(appMenu))
+
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z").keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Paste and Match Style", action: #selector(NSTextView.pasteAsPlainText(_:)), keyEquivalent: "v")
+            .keyEquivalentModifierMask = [.command, .option, .shift]
+        edit.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        main.addItem(submenu(edit))
+
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(.separator())
+        window.addItem(item("Profiles & Prep", #selector(openProfiles), ""))
+        window.addItem(item("Session History", #selector(openHistory), ""))
+        main.addItem(submenu(window))
+        NSApp.windowsMenu = window
+
+        NSApp.mainMenu = main
+    }
+
+    private func submenu(_ menu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
     }
 
     private func setUpStatusItem() {
@@ -100,36 +148,55 @@ final class WindowManager {
 
     init(state: AppState) { self.state = state }
 
+    /// While a regular window is open, iView shows in the Dock and ⌘-Tab like any app, so a window
+    /// left behind another app (a half-filled new profile, say) is easy to get back to. With none
+    /// open it's a menu-bar app again. During an interview it stays out of both, so a shared screen
+    /// never shows it.
+    func refreshDockPresence(closing: NSWindow? = nil) {
+        let open = [settingsWindow, profilesWindow, historyWindow, mockWindow]
+            .contains { $0 != nil && $0 !== closing && $0!.isVisible }
+        let policy: NSApplication.ActivationPolicy = open && !state.isRunning ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        if policy == .regular { NSApp.activate() }
+    }
+
+    /// Creates a window once and keeps the Dock presence in step with it closing.
+    private func make(_ title: String, _ size: NSSize, _ root: some View) -> AppWindow {
+        let window = AppWindow(title: title, size: size, rootView: root)
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) {
+            [weak self, weak window] _ in
+            MainActor.assumeIsolated { self?.refreshDockPresence(closing: window) }
+        }
+        return window
+    }
+
     /// Opens Settings, optionally at a given section.
     func showSettings(_ pane: SettingsPane? = nil) {
         if let pane { state.settingsPane = pane }
         if settingsWindow == nil {
-            settingsWindow = AppWindow(title: "iView Settings", size: NSSize(width: 820, height: 600),
-                                       rootView: SettingsView().environment(state))
+            settingsWindow = make("iView Settings", NSSize(width: 820, height: 600), SettingsView().environment(state))
         }
         present(settingsWindow!)
     }
 
     func showProfiles() {
         if profilesWindow == nil {
-            profilesWindow = AppWindow(title: "Profiles & Prep", size: NSSize(width: 980, height: 700),
-                                       rootView: ProfilesRootView().environment(state))
+            profilesWindow = make("Profiles & Prep", NSSize(width: 980, height: 700), ProfilesRootView().environment(state))
         }
         present(profilesWindow!)
     }
 
     func showHistory() {
         if historyWindow == nil {
-            historyWindow = AppWindow(title: "Session History", size: NSSize(width: 980, height: 680),
-                                      rootView: HistoryRootView().environment(state))
+            historyWindow = make("Session History", NSSize(width: 980, height: 680), HistoryRootView().environment(state))
         }
         present(historyWindow!)
     }
 
     func showMock() {
         if mockWindow == nil {
-            mockWindow = AppWindow(title: "Mock Interview", size: NSSize(width: 460, height: 420),
-                                   rootView: MockSetupView().environment(state))
+            mockWindow = make("Mock Interview", NSSize(width: 460, height: 420), MockSetupView().environment(state))
         }
         present(mockWindow!)
     }
@@ -137,7 +204,8 @@ final class WindowManager {
     func closeMock() { mockWindow?.close() }
 
     private func present(_ window: NSWindow) {
-        NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        refreshDockPresence()
+        NSApp.activate()
     }
 }

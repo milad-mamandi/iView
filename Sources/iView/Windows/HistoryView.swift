@@ -162,6 +162,7 @@ private struct SessionDetail: View {
                 case .notes: NotesTab(session: session)
                 }
             }
+            .padding(EdgeInsets(top: 4, leading: 20, bottom: 16, trailing: 20))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .confirmationDialog("Delete this session?", isPresented: $confirmDelete) {
@@ -288,12 +289,11 @@ private struct NotesTab: View {
     var body: some View {
         VStack(alignment: .leading) {
             Text("Your notes").font(.headline)
-            TextEditor(text: Binding(get: { state.sessions.session(session.id)?.notes ?? "" }, set: { v in
+            TextArea(text: Binding(get: { state.sessions.session(session.id)?.notes ?? "" }, set: { v in
                 guard var s = state.sessions.session(session.id) else { return }
                 s.notes = v
                 state.sessions.save(s)
-            }))
-            .frame(minHeight: 120)
+            }), placeholder: "How it went, what they asked, what to do differently next time.", minHeight: 120)
             Text("Claims made (Story Ledger)").font(.headline).padding(.top, 6)
             List(session.ledger) { f in
                 HStack(alignment: .top) {
