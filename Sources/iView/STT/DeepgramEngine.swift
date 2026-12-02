@@ -35,6 +35,8 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
 
     /// Silence that ends a turn (`utterance_end_ms`). Imported transcripts are split the same way (`TranscriptImport`).
     static let turnEndSeconds: TimeInterval = 1.2
+    /// Pause after which words are made final (`endpointing`).
+    static let endpointingSeconds: TimeInterval = 0.4
 
     static func url(language: String) -> URL {
         var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
@@ -47,7 +49,7 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
             .init(name: "interim_results", value: "true"),
             .init(name: "smart_format", value: "true"),
             .init(name: "punctuate", value: "true"),
-            .init(name: "endpointing", value: "400"),
+            .init(name: "endpointing", value: String(Int(endpointingSeconds * 1000))),
             .init(name: "utterance_end_ms", value: String(Int(turnEndSeconds * 1000))),
             .init(name: "vad_events", value: "true"),
         ]

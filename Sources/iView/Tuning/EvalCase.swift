@@ -44,7 +44,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
     /// The answer the copilot gave at the time.
     var baseline: String = ""
 
-    private enum CodingKeys: String, CodingKey {
+    fileprivate enum CodingKeys: String, CodingKey {
         case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, suite, transcript, utteranceText, lastQuestion
         case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, interviewer, conversation, profile, settings
         case ledger, wanted, mustInclude, mustAvoid, baseline
@@ -52,44 +52,31 @@ struct EvalCase: Codable, Identifiable, Equatable {
 
     init(kind: Kind, title: String) { self.kind = kind; self.title = title }
 
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
-        kind = try c.decode(Kind.self, forKey: .kind)
-        createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
-        title = (try? c.decode(String.self, forKey: .title)) ?? ""
-        note = (try? c.decode(String.self, forKey: .note)) ?? ""
-        sessionID = try? c.decode(UUID.self, forKey: .sessionID)
-        sourceID = try? c.decode(UUID.self, forKey: .sourceID)
-        sourcePromptVersion = (try? c.decode(String.self, forKey: .sourcePromptVersion)) ?? ""
-        suite = try? c.decode(String.self, forKey: .suite)
-        transcript = (try? c.decode(String.self, forKey: .transcript)) ?? ""
-        utteranceText = (try? c.decode(String.self, forKey: .utteranceText)) ?? ""
-        lastQuestion = try? c.decode(String.self, forKey: .lastQuestion)
-        shouldAnswer = try? c.decode(Bool.self, forKey: .shouldAnswer)
-        expectedMode = try? c.decode(String.self, forKey: .expectedMode)
-        expectedQuestion = try? c.decode(String.self, forKey: .expectedQuestion)
-        question = (try? c.decode(String.self, forKey: .question)) ?? ""
-        mode = (try? c.decode(String.self, forKey: .mode)) ?? ""
-        isFollowUp = (try? c.decode(Bool.self, forKey: .isFollowUp)) ?? false
-        previousTier = try? c.decode(AnswerTier.self, forKey: .previousTier)
-        interviewer = (try? c.decode(String.self, forKey: .interviewer)) ?? ""
-        conversation = (try? c.decode(String.self, forKey: .conversation)) ?? ""
-        profile = try? c.decode(Profile.self, forKey: .profile)
-        settings = try? c.decode(AppSettings.self, forKey: .settings)
-        ledger = (try? c.decode([LedgerFact].self, forKey: .ledger)) ?? []
-        wanted = (try? c.decode(String.self, forKey: .wanted)) ?? ""
-        mustInclude = (try? c.decode([String].self, forKey: .mustInclude)) ?? []
-        mustAvoid = (try? c.decode([String].self, forKey: .mustAvoid)) ?? []
-        baseline = (try? c.decode(String.self, forKey: .baseline)) ?? ""
+
+    /// The suite prefix of cases imported from a transcript (`transcript:<file name>`).
+    static let importedSuitePrefix = "transcript:"
+
+    /// The transcript file an imported case came from.
+    var importedFrom: String? {
+        guard let suite, suite.hasPrefix(Self.importedSuitePrefix) else { return nil }
+        return String(suite.dropFirst(Self.importedSuitePrefix.count))
     }
 
-    /// Whether the case belongs to the suite asked for: nil means your own cases (no suite), "all" means
-    /// every case, anything else matches suites containing it ("transcript" for every import, a file name for one).
+    /// Whether the case belongs to the suite asked for (`--suite`):
+    /// - nil: your own cases, those with no suite;
+    /// - "all": every case;
+    /// - "transcript": every imported case;
+    /// - a file name: that file's cases (case-insensitive); a trailing "*" matches names starting with the rest.
     func inSuite(_ wanted: String?) -> Bool {
         guard let wanted else { return suite == nil }
-        if wanted.lowercased() == "all" { return true }
-        return suite?.localizedCaseInsensitiveContains(wanted) ?? false
+        switch wanted.lowercased() {
+        case "all": return true
+        case "transcript": return importedFrom != nil
+        default:
+            guard let file = importedFrom?.lowercased() else { return false }
+            let w = wanted.lowercased()
+            return w.hasSuffix("*") ? file.hasPrefix(String(w.dropLast())) : file == w
+        }
     }
 
     // MARK: From recorded moments
@@ -140,5 +127,40 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var answerPrompt: AnswerPrompt {
         AnswerPrompt(profile: profile, settings: settings ?? AppSettings(), ledger: ledger, conversation: conversation,
                      lastInterviewerLine: interviewer.components(separatedBy: "\n").last ?? "", retriever: Retriever(profile: profile))
+    }
+}
+
+extension EvalCase {
+    /// Tolerant: a damaged or older case still loads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        kind = try c.decode(Kind.self, forKey: .kind)
+        createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        note = (try? c.decode(String.self, forKey: .note)) ?? ""
+        sessionID = try? c.decode(UUID.self, forKey: .sessionID)
+        sourceID = try? c.decode(UUID.self, forKey: .sourceID)
+        sourcePromptVersion = (try? c.decode(String.self, forKey: .sourcePromptVersion)) ?? ""
+        suite = try? c.decode(String.self, forKey: .suite)
+        transcript = (try? c.decode(String.self, forKey: .transcript)) ?? ""
+        utteranceText = (try? c.decode(String.self, forKey: .utteranceText)) ?? ""
+        lastQuestion = try? c.decode(String.self, forKey: .lastQuestion)
+        shouldAnswer = try? c.decode(Bool.self, forKey: .shouldAnswer)
+        expectedMode = try? c.decode(String.self, forKey: .expectedMode)
+        expectedQuestion = try? c.decode(String.self, forKey: .expectedQuestion)
+        question = (try? c.decode(String.self, forKey: .question)) ?? ""
+        mode = (try? c.decode(String.self, forKey: .mode)) ?? ""
+        isFollowUp = (try? c.decode(Bool.self, forKey: .isFollowUp)) ?? false
+        previousTier = try? c.decode(AnswerTier.self, forKey: .previousTier)
+        interviewer = (try? c.decode(String.self, forKey: .interviewer)) ?? ""
+        conversation = (try? c.decode(String.self, forKey: .conversation)) ?? ""
+        profile = try? c.decode(Profile.self, forKey: .profile)
+        settings = try? c.decode(AppSettings.self, forKey: .settings)
+        ledger = (try? c.decode([LedgerFact].self, forKey: .ledger)) ?? []
+        wanted = (try? c.decode(String.self, forKey: .wanted)) ?? ""
+        mustInclude = (try? c.decode([String].self, forKey: .mustInclude)) ?? []
+        mustAvoid = (try? c.decode([String].self, forKey: .mustAvoid)) ?? []
+        baseline = (try? c.decode(String.self, forKey: .baseline)) ?? ""
     }
 }

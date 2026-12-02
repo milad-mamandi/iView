@@ -12,12 +12,18 @@ import Foundation
 enum TranscriptImport {
     /// The silence that ends a live turn (Deepgram's `utterance_end_ms`).
     static let turnGap = DeepgramEngine.turnEndSeconds
+    /// How long after a word is said its final text reaches the transcript (Deepgram's endpointing).
+    static let finalDelay = DeepgramEngine.endpointingSeconds
     /// A candidate reply this long counts as answering, whatever the turn looked like.
     static let answerWords = 12
     /// A reply this short is no answer: "yeah", "mm-hmm", "okay sure".
     static let backchannelWords = 3
     /// The heuristic score of a turn that opens with a question starter ("if you", "can you"…).
     static let requestScore = 0.5
+    /// A reply may start this much before the turn's last word ends (people answer a question they see coming).
+    static let replyOverlap: TimeInterval = 0.3
+    /// A turn the pre-check skips, said this soon after the candidate spoke, is a backchannel to them.
+    static let backchannelWindow: TimeInterval = 1
     /// Speakers with less of the talk than this are left out of the candidate choice (a note-taker bot, a cough).
     static let minSpeakerShare = 0.05
 
@@ -51,23 +57,53 @@ enum TranscriptImport {
 
     // MARK: Reading
 
-    /// Reads the formats seen so far: ElevenLabs Scribe (`words[]` with `text`, `type`, `speaker_id`), a
+    /// The JSON shapes seen so far: ElevenLabs Scribe (`words[]` with `text`, `type`, `speaker_id`), a
     /// `words[]` list with `word` and a numeric `speaker`, and Deepgram's prerecorded response
     /// (`results.channels[0].alternatives[0].words` with `punctuated_word`).
-    static func words(from data: Data) throws -> [Word] {
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw ImportError.unreadable }
-        let deepgram = ((((root["results"] as? [String: Any])?["channels"] as? [[String: Any]])?.first?["alternatives"]
-            as? [[String: Any]])?.first?["words"]) as? [[String: Any]]
-        guard let raw = (root["words"] as? [[String: Any]]) ?? deepgram else { throw ImportError.unreadable }
-        let words: [Word] = raw.compactMap { w in
-            if let type = w["type"] as? String, type != "word" { return nil } // spacing, audio events
-            guard let text = ((w["punctuated_word"] ?? w["text"] ?? w["word"]) as? String)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
-                  let start = (w["start"] as? NSNumber)?.doubleValue, let end = (w["end"] as? NSNumber)?.doubleValue else { return nil }
-            let speaker = (w["speaker_id"] as? String) ?? (w["speaker"] as? String)
-                ?? (w["speaker"] as? NSNumber).map { "speaker_\($0.intValue)" } ?? "speaker_0"
-            return Word(text: text, start: start, end: max(start, end), speaker: speaker)
+    private struct File: Decodable {
+        var words: [RawWord]?
+        var results: Results?
+        struct Results: Decodable { var channels: [Channel] }
+        struct Channel: Decodable { var alternatives: [Alternative] }
+        struct Alternative: Decodable { var words: [RawWord] }
+
+        /// Deepgram's words, if this is a Deepgram response.
+        var deepgramWords: [RawWord]? { results?.channels.first?.alternatives.first?.words }
+    }
+
+    private struct RawWord: Decodable {
+        var text: String?
+        var start: Double?
+        var end: Double?
+        var type: String?
+        var speaker: String?
+
+        private enum CodingKeys: String, CodingKey { case text, word, punctuated_word, start, end, type, speaker_id, speaker }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            text = (try? c.decode(String.self, forKey: .punctuated_word)) ?? (try? c.decode(String.self, forKey: .text))
+                ?? (try? c.decode(String.self, forKey: .word))
+            start = try? c.decode(Double.self, forKey: .start)
+            end = try? c.decode(Double.self, forKey: .end)
+            type = try? c.decode(String.self, forKey: .type)
+            speaker = (try? c.decode(String.self, forKey: .speaker_id)) ?? (try? c.decode(String.self, forKey: .speaker))
+                ?? (try? c.decode(Int.self, forKey: .speaker)).map { "speaker_\($0)" }
         }
+
+        var word: Word? {
+            guard type == nil || type == "word", // not spacing or an audio event
+                  let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+                  let start, let end else { return nil }
+            return Word(text: text, start: start, end: max(start, end), speaker: speaker ?? "speaker_0")
+        }
+    }
+
+    static func words(from data: Data) throws -> [Word] {
+        guard let file = try? JSONDecoder().decode(File.self, from: data), let raw = file.words ?? file.deepgramWords else {
+            throw ImportError.unreadable
+        }
+        let words = raw.compactMap(\.word)
         guard !words.isEmpty else { throw ImportError.noWords }
         // Stable by start time: words of one instant keep the file's order.
         return words.enumerated().sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element)
@@ -75,14 +111,19 @@ enum TranscriptImport {
 
     // MARK: Who is the candidate
 
+    /// The speakers with enough of the talk to be the candidate or the interviewer.
+    static func speakers(in words: [Word]) -> [String: Int] {
+        var share: [String: Int] = [:]
+        for w in words { share[w.speaker, default: 0] += 1 }
+        return share.filter { Double($0.value) >= minSpeakerShare * Double(words.count) }
+    }
+
     /// The candidate is the speaker who answers other people's questions: each turn ending in "?" that
     /// another speaker answers counts for the one answering and against the one asking. Ties go to the
     /// speaker who asks fewest questions for how much they talk.
     static func candidate(in words: [Word]) throws -> String {
-        var share: [String: Int] = [:]
-        for w in words { share[w.speaker, default: 0] += 1 }
-        let speakers = share.filter { Double($0.value) >= minSpeakerShare * Double(words.count) }.keys.sorted()
-        guard speakers.count >= 2 else { throw ImportError.oneSpeaker }
+        let share = speakers(in: words)
+        guard share.count >= 2 else { throw ImportError.oneSpeaker }
         var runs: [(speaker: String, text: String)] = []
         for w in words {
             if runs.last?.speaker == w.speaker { runs[runs.count - 1].text += " " + w.text } else { runs.append((w.speaker, w.text)) }
@@ -94,11 +135,10 @@ enum TranscriptImport {
             answered[a.speaker, default: 0] -= 1
         }
         for r in runs { asked[r.speaker, default: 0] += r.text.filter { $0 == "?" }.count }
-        return speakers.max { a, b in
+        func questionRate(_ s: String) -> Double { Double(asked[s] ?? 0) / Double(share[s]!) }
+        return share.keys.sorted().max { a, b in
             let (sa, sb) = (answered[a] ?? 0, answered[b] ?? 0)
-            if sa != sb { return sa < sb }
-            // Fewer questions per word wins the tie, so it must compare as larger.
-            return Double(asked[a] ?? 0) / Double(share[a]!) > Double(asked[b] ?? 0) / Double(share[b]!)
+            return sa != sb ? sa < sb : questionRate(a) > questionRate(b) // fewer questions per word is the larger
         }!
     }
 
@@ -121,10 +161,14 @@ enum TranscriptImport {
         return turns.sorted { $0.start < $1.start }
     }
 
-    /// The conversation as the live transcript held it at `t`: turns begun by then, cut to the words said by then.
+    /// When live detection decides a turn: at the turn's end, `turnGap` after its last word.
+    static func decidedAt(_ turn: Turn) -> TimeInterval { turn.end + turnGap }
+
+    /// The conversation as the live transcript held it at `t`: turns begun by then, cut to the words whose
+    /// final text had arrived by then (`finalDelay` after they were said).
     static func conversation(_ turns: [Turn], asOf t: TimeInterval) -> [Utterance] {
         turns.compactMap { turn in
-            let said = turn.words.filter { $0.end <= t }
+            let said = turn.words.filter { $0.end + finalDelay <= t }
             guard !said.isEmpty else { return nil }
             let cut = Turn(speaker: turn.speaker, words: said)
             return Utterance(speaker: cut.speaker, text: cut.text, start: date(cut.start), end: date(cut.end))
@@ -135,45 +179,54 @@ enum TranscriptImport {
 
     // MARK: Labels
 
-    /// What the candidate did after an interviewer turn, as a label: answered it (true), let it pass
-    /// (false), or unclear (nil, left out). The reply is what the candidate said from the turn's end until
-    /// the interviewer next said something worth classifying, so an interviewer's "mm-hmm" in the middle
-    /// of an answer doesn't cut it short.
+    struct Label: Equatable {
+        /// true: answer it; false: let it pass; nil: unclear (left out).
+        var shouldAnswer: Bool?
+        /// Words the candidate said in reply.
+        var replyWords: Int
+    }
+
+    /// What the candidate did after an interviewer turn. The reply is what the candidate said from the turn's
+    /// end until the interviewer next said something worth classifying, so an interviewer's "mm-hmm" in the
+    /// middle of an answer doesn't cut it short.
+    /// - A turn without a "?" that the candidate talked through (their own turn began before it and goes on
+    ///   past it), or that the pre-check skips and came right after the candidate spoke, is a backchannel to
+    ///   the candidate: let it pass.
     /// - A reply of `answerWords` or more is an answer.
     /// - A short reply answers a turn that asked something ("?" or a strong question score), else it's unclear.
     /// - A backchannel or silence lets a statement pass; after a question ("Does that sound good?" "Yeah.") or a
-    ///   request (a question starter, `requestScore`) it's unclear.
-    /// - A turn said while the candidate was talking, with no question in it, is an interjection: let it pass.
-    static func label(_ index: Int, in turns: [Turn]) -> (shouldAnswer: Bool?, replyWords: Int) {
+    ///   request (a question starter, `requestScore`: the candidate may be typing) it's unclear.
+    static func label(_ index: Int, in turns: [Turn]) -> Label {
         let turn = turns[index]
-        guard turn.speaker == .interviewer else { return (nil, 0) }
+        guard turn.speaker == .interviewer else { return Label(shouldAnswer: nil, replyWords: 0) }
         let asked = turn.text.contains("?")
-        let mine = turns.filter { $0.speaker == .me }.flatMap(\.words)
-        let interjection = mine.contains { $0.start >= turn.start - 1 && $0.start < turn.end - 0.3 }
-        if interjection && !asked { return (false, 0) }
+        let mine = turns.filter { $0.speaker == .me }
+        if !asked {
+            let talkedThrough = mine.contains { $0.start < turn.start && $0.end > turn.end }
+            let afterMe = QuestionDetector.prefilter(turn.text) != nil
+                && mine.contains { $0.end <= turn.start && $0.end > turn.start - backchannelWindow }
+            if talkedThrough || afterMe { return Label(shouldAnswer: false, replyWords: 0) }
+        }
         let until = turns[(index + 1)...].first { $0.speaker == .interviewer && QuestionDetector.prefilter($0.text) == nil }?.start
             ?? .infinity
-        let reply = mine.filter { $0.start >= turn.end - 0.3 && $0.start < until }.count
-        if reply >= answerWords { return (true, reply) }
-        if reply >= backchannelWords {
-            return (asked || QuestionDetector.heuristicScore(turn.text) >= QuestionDetector.fallbackScore ? true : nil, reply)
-        }
-        // No spoken reply to a request ("And if you could write the SQL for this.") may be the candidate typing.
-        return (asked || QuestionDetector.heuristicScore(turn.text) >= requestScore ? nil : false, reply)
+        let reply = mine.flatMap(\.words).filter { $0.start >= turn.end - replyOverlap && $0.start < until }.count
+        let score = QuestionDetector.heuristicScore(turn.text)
+        let shouldAnswer: Bool? = if reply >= answerWords { true }
+            else if reply >= backchannelWords { asked || score >= QuestionDetector.fallbackScore ? true : nil }
+            else { asked || score >= requestScore ? nil : false }
+        return Label(shouldAnswer: shouldAnswer, replyWords: reply)
     }
 
     // MARK: Cases
 
     struct Stats: Equatable {
-        var name = ""
-        var candidate = ""
         var minutes = 0.0
         var interviewerTurns = 0
         /// Turns the free pre-check skips (no model call).
         var skippedFree = 0
         /// Interviewer turns that end without closing punctuation: often a sentence cut by a pause.
         var unfinished = 0
-        /// Early checks the turns' length allows, at most (5 s and 10 words, then every 3 s).
+        /// Early checks live would make at most (`earlyChecks(_:)`).
         var earlyChecks = 0
         var answer = 0
         var dontAnswer = 0
@@ -190,39 +243,68 @@ enum TranscriptImport {
         }
     }
 
+    /// One imported interview.
+    struct Imported {
+        var name: String
+        var candidate: String
+        var cases: [EvalCase]
+        var stats: Stats
+    }
+
     /// The suite an imported file's cases belong to.
-    static func suite(_ name: String) -> String { "transcript:\(name)" }
+    static func suite(_ name: String) -> String { EvalCase.importedSuitePrefix + name }
+
+    /// Early checks live would make on a turn, at most (as if none found a question): the first once the turn
+    /// has run `Copilot.earlyAfterSeconds` with `Copilot.earlyAfterWords` said and the speech so far passes the
+    /// pre-check, then one each `Copilot.defaultEarlyRecheckSeconds` while that still holds, until the turn ends.
+    static func earlyChecks(_ turn: Turn) -> Int {
+        var checks = 0
+        var t = turn.start + Copilot.earlyAfterSeconds
+        while t < turn.end {
+            let said = turn.words.filter { $0.end <= t }
+            if said.count >= Copilot.earlyAfterWords, QuestionDetector.prefilter(Turn(speaker: .interviewer, words: said).text) == nil {
+                checks += 1
+                t += Copilot.defaultEarlyRecheckSeconds
+            } else if let next = turn.words.first(where: { $0.end > t }) {
+                t = next.end // wait for more speech
+            } else { break }
+        }
+        return checks
+    }
 
     /// One detection case per labeled interviewer turn. Case IDs come from the file name and the turn's
-    /// start, so a re-import keeps the IDs of unchanged turns and eval runs can say what changed.
-    static func cases(name: String, words: [Word], candidate: String) -> (cases: [EvalCase], stats: Stats) {
+    /// start, so a re-import keeps the IDs of unchanged turns and eval runs can say what changed. The last
+    /// question is the most recent earlier turn the candidate answered, standing in for live's last answer.
+    static func cases(name: String, words: [Word], candidate: String) -> Imported {
         let turns = turns(words, candidate: candidate)
-        var stats = Stats(name: name, candidate: candidate, minutes: ((words.last?.end ?? 0) - (words.first?.start ?? 0)) / 60)
+        var stats = Stats(minutes: ((words.last?.end ?? 0) - (words.first?.start ?? 0)) / 60)
         var cases: [EvalCase] = []
+        var lastAnswered: String?
         for (i, turn) in turns.enumerated() where turn.speaker == .interviewer {
             stats.interviewerTurns += 1
             let text = turn.text
             if QuestionDetector.prefilter(text) != nil { stats.skippedFree += 1 }
             if let last = text.last, !".?!".contains(last) { stats.unfinished += 1 }
-            let length = turn.end - turn.start
-            if length >= Copilot.earlyAfterSeconds, turn.words.count >= Copilot.earlyAfterWords {
-                stats.earlyChecks += 1 + Int((length - Copilot.earlyAfterSeconds) / 3)
-            }
-            let (label, reply) = label(i, in: turns)
-            guard let shouldAnswer = label else { stats.unclear += 1; continue }
+            stats.earlyChecks += earlyChecks(turn)
+            let label = label(i, in: turns)
+            defer { if label.shouldAnswer == true { lastAnswered = text } }
+            guard let shouldAnswer = label.shouldAnswer else { stats.unclear += 1; continue }
             if shouldAnswer { stats.answer += 1 } else { stats.dontAnswer += 1 }
             let utterance = Utterance(speaker: .interviewer, text: text, start: date(turn.start), end: date(turn.end))
-            let input = QuestionDetector.input(turn: utterance, conversation: conversation(turns, asOf: turn.end), answers: [])
+            var input = QuestionDetector.input(turn: utterance, conversation: conversation(turns, asOf: decidedAt(turn)), answers: [])
+            input.lastQuestion = lastAnswered
             var c = EvalCase(kind: .detection, title: "\(shouldAnswer ? "Answer" : "Don't answer"): “\(text.prefix(80))”")
             c.id = caseID(name: name, start: turn.start)
             c.suite = suite(name)
-            c.note = "Imported from \(name) at \(clock(turn.start)); the candidate replied with \(reply) word\(reply == 1 ? "" : "s")."
+            c.note = "Imported from \(name) at \(clock(turn.start)); the candidate replied with \(label.replyWords) "
+                + "word\(label.replyWords == 1 ? "" : "s")."
             c.transcript = input.transcript
             c.utteranceText = input.turn
+            c.lastQuestion = input.lastQuestion
             c.shouldAnswer = shouldAnswer
             cases.append(c)
         }
-        return (cases, stats)
+        return Imported(name: name, candidate: candidate, cases: cases, stats: stats)
     }
 
     static func caseID(name: String, start: TimeInterval) -> UUID {
@@ -249,16 +331,20 @@ enum TranscriptImport {
         }
     }
 
+    /// A file's name, which is also its suite: two files with one name are one interview to the importer.
+    static func name(of url: URL) -> String { url.deletingPathExtension().lastPathComponent }
+
     /// Reads one file and builds its cases. `candidate` names the candidate's speaker label; nil picks it.
-    static func load(_ url: URL, candidate: String? = nil) throws -> (cases: [EvalCase], stats: Stats) {
+    static func load(_ url: URL, candidate: String? = nil) throws -> Imported {
         let words = try words(from: Data(contentsOf: url))
         let who: String
         if let candidate {
             guard words.contains(where: { $0.speaker == candidate }) else { throw ImportError.unknownSpeaker(candidate) }
+            guard speakers(in: words).count >= 2 else { throw ImportError.oneSpeaker }
             who = candidate
         } else {
             who = try self.candidate(in: words)
         }
-        return cases(name: url.deletingPathExtension().lastPathComponent, words: words, candidate: who)
+        return cases(name: name(of: url), words: words, candidate: who)
     }
 }

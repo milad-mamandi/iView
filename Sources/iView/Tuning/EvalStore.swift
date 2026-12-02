@@ -55,13 +55,17 @@ enum EvalStore {
         return added
     }
 
-    /// Pass/fail of each case in the most recent eval run, for showing what changed.
+    /// Pass/fail of each case the last time it ran, for showing what changed. Runs cover different
+    /// suites and limits, so each case's result comes from the newest run that included it.
     static func lastRun() -> [UUID: Bool] {
         let runs = ((try? FileManager.default.contentsOfDirectory(at: runsDir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.lastPathComponent.hasSuffix("-eval") }.sorted { $0.lastPathComponent > $1.lastPathComponent }
-        guard let latest = runs.first,
-              let data = try? Data(contentsOf: latest.appendingPathComponent("results.json")),
-              let results = try? JSONDecoder().decode([EvalRunner.Result].self, from: data) else { return [:] }
-        return Dictionary(results.map { ($0.caseID, $0.pass) }, uniquingKeysWith: { a, _ in a })
+        var last: [UUID: Bool] = [:]
+        for run in runs {
+            guard let data = try? Data(contentsOf: run.appendingPathComponent("results.json")),
+                  let results = try? JSONDecoder().decode([EvalRunner.Result].self, from: data) else { continue }
+            for r in results where last[r.caseID] == nil { last[r.caseID] = r.pass }
+        }
+        return last
     }
 }

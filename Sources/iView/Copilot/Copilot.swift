@@ -103,7 +103,8 @@ final class Copilot {
     nonisolated static let earlyAfterSeconds: TimeInterval = 5
     nonisolated static let earlyAfterWords = 10
     /// …and is checked again at most this often while the interviewer keeps talking.
-    @ObservationIgnored var earlyRecheckSeconds: TimeInterval = 3
+    @ObservationIgnored var earlyRecheckSeconds = Copilot.defaultEarlyRecheckSeconds
+    nonisolated static let defaultEarlyRecheckSeconds: TimeInterval = 3
 
     init(host: any CopilotHost) { self.host = host }
 

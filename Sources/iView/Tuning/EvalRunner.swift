@@ -21,13 +21,15 @@ struct EvalRunner {
         let detection = cases.indices.filter { cases[$0].kind == .detection }
         var next = detection.makeIterator()
         await withTaskGroup(of: (Int, Result).self) { group in
-            for _ in 0..<max(1, jobs) {
-                guard let i = next.next() else { break }
+            func startNext() -> Bool {
+                guard let i = next.next() else { return false }
                 group.addTask { (i, await run(cases[i])) }
+                return true
             }
+            for _ in 0..<max(1, jobs) where !startNext() { break }
             for await (i, r) in group {
                 results[i] = r
-                if let j = next.next() { group.addTask { (j, await run(cases[j])) } }
+                _ = startNext()
             }
         }
         for i in cases.indices where cases[i].kind == .answer { results[i] = await run(cases[i]) }

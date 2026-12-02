@@ -40,10 +40,16 @@ enum CLI {
         var models: [ModelRole: ModelRef] = [:]
         var out: URL?
         var yes = false
-        var importPaths: [String] = []
+        var suite: String?
+        var importing = ImportOptions()
+    }
+
+    /// What `--import-transcript` reads.
+    struct ImportOptions: Equatable {
+        var paths: [String] = []
+        /// The candidate's speaker label in every file; picked per file when nil.
         var candidate: String?
         var dryRun = false
-        var suite: String?
     }
 
     /// Detection cases an eval runs without `--yes` (each is a fast-model call).
@@ -71,10 +77,10 @@ enum CLI {
                 if i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.target = try value(a) } else { o.target = "last" }
             case "--eval", "--costs": break
             case "--import-transcript":
-                while i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.importPaths.append(try value(a)) }
-                guard !o.importPaths.isEmpty else { throw UsageError(description: "--import-transcript needs a file or folder") }
-            case "--candidate": o.candidate = try value(a)
-            case "--dry-run": o.dryRun = true
+                while i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.importing.paths.append(try value(a)) }
+                guard !o.importing.paths.isEmpty else { throw UsageError(description: "--import-transcript needs a file or folder") }
+            case "--candidate": o.importing.candidate = try value(a)
+            case "--dry-run": o.importing.dryRun = true
             case "--suite": o.suite = try value(a)
             case "--stage":
                 o.stage = try value(a)
@@ -116,7 +122,7 @@ enum CLI {
             FileHandle.standardError.write(Data(((msg.isEmpty ? "" : "error: \(msg)\n\n") + usage + "\n").utf8))
             return msg.isEmpty ? 0 : 64
         }
-        if !o.importPaths.isEmpty { return importTranscripts(o) }
+        if !o.importing.paths.isEmpty { return importTranscripts(o.importing) }
         var settings = AppSettings.load()
         if args.contains("--costs") { return costs(prices: settings.priceBook) }
         for (role, ref) in o.models { settings.models[role] = ref }
@@ -157,37 +163,51 @@ enum CLI {
     }
 
     /// Imports transcribed interviews as detection cases (replacing each file's earlier import) and prints
-    /// what each gives. Makes no model calls.
-    static func importTranscripts(_ o: Options) -> Int32 {
-        let files = TranscriptImport.files(o.importPaths)
+    /// what each gives. Makes no model calls. A file's name is its suite, so a second file with a name already
+    /// imported in this run is skipped rather than overwriting the first.
+    static func importTranscripts(_ o: ImportOptions) -> Int32 {
+        let files = TranscriptImport.files(o.paths)
         guard !files.isEmpty else {
-            FileHandle.standardError.write(Data("error: no transcripts found in \(o.importPaths.joined(separator: ", "))\n".utf8))
+            FileHandle.standardError.write(Data("error: no transcripts found in \(o.paths.joined(separator: ", "))\n".utf8))
             return 1
         }
         print("Data: \(Store.root.path)\(o.dryRun ? " (dry run: nothing saved)" : "")")
         var total = TranscriptImport.Stats()
-        var imported = 0
+        var names: Set<String> = []
         var failed = 0
         for url in files {
-            let name = url.deletingPathExtension().lastPathComponent
+            let name = TranscriptImport.name(of: url)
+            guard names.insert(name).inserted else {
+                print("\(url.path): skipped, another file named “\(name)” was imported in this run")
+                failed += 1
+                continue
+            }
             do {
-                let (cases, stats) = try TranscriptImport.load(url, candidate: o.candidate)
-                if !o.dryRun { EvalStore.replace(suite: TranscriptImport.suite(name), with: cases) }
-                print("\(name) [candidate \(stats.candidate)]: \(stats.line)")
-                total.add(stats)
-                imported += 1
+                let imported = try TranscriptImport.load(url, candidate: o.candidate)
+                if !o.dryRun { EvalStore.replace(suite: TranscriptImport.suite(name), with: imported.cases) }
+                print("\(name) [candidate \(imported.candidate)]: \(imported.stats.line)")
+                total.add(imported.stats)
             } catch {
                 print("\(name): skipped, \(error.localizedDescription)")
+                names.remove(name)
                 failed += 1
             }
         }
+        let imported = files.count - failed
         print("\nTotal for \(imported) interview\(imported == 1 ? "" : "s")\(failed > 0 ? " (\(failed) skipped)" : ""): \(total.line)")
         if !o.dryRun, imported > 0 {
             let n = total.answer + total.dontAnswer
             print("Saved \(n) detection cases. Run them with: scripts/eval.sh --suite transcript --kind detection --yes "
-                  + "(about \(n - total.skippedFree) fast-model calls; turns skipped free cost nothing). Add --limit N to sample.")
+                  + "(at most \(n) fast-model calls; turns the pre-check skips cost nothing). Add --limit N to sample.")
         }
-        return failed > 0 && imported == 0 ? 1 : 0
+        return imported == 0 ? 1 : 0
+    }
+
+    /// Whether `count` model-backed items need `--yes` first (never for the fake model); says why when they do.
+    static func needsConfirmation(_ count: Int, over limit: Int, _ o: Options, _ llm: any LLMClient, _ message: String) -> Bool {
+        guard count > limit, !o.yes, !(llm is FakeLLM) else { return false }
+        print(message)
+        return true
     }
 
     static func loadSessions() -> [SessionRecord] {
@@ -231,8 +251,8 @@ enum CLI {
         }
         let calls = Replayer.detectionCalls(detection) + answers.count * 2
         print("Replaying \(detection.count) interviewer turns and \(answers.count) answers from \(used.count) session(s): about \(calls) model calls.")
-        if answers.count > 10 && !o.yes && !(llm is FakeLLM) {
-            print("That's \(answers.count * 2) calls for answers. Re-run with --yes to confirm, or narrow it with --flagged / --limit.")
+        if needsConfirmation(answers.count, over: 10, o, llm,
+                             "That's \(answers.count * 2) calls for answers. Re-run with --yes to confirm, or narrow it with --flagged / --limit.") {
             return 2
         }
         var report = Replayer.Report(sessions: used)
@@ -271,14 +291,11 @@ enum CLI {
             return 0
         }
         let answerCount = cases.filter { $0.kind == .answer }.count
-        print("Running \(cases.count) case(s): \(cases.count - answerCount) detection, \(answerCount) answer (≈\(cases.count - answerCount + answerCount * 2) model calls).")
-        if answerCount > 10 && !o.yes && !(llm is FakeLLM) {
-            print("That's \(answerCount * 2) calls for answer cases. Re-run with --yes, or use --kind detection.")
-            return 2
-        }
         let detectionCount = cases.count - answerCount
-        if detectionCount > detectionCasesWithoutConfirm && !o.yes && !(llm is FakeLLM) {
-            print("That's up to \(detectionCount) fast-model calls for detection cases. Re-run with --yes, or sample with --limit N.")
+        print("Running \(cases.count) case(s): \(cases.count - answerCount) detection, \(answerCount) answer (≈\(cases.count - answerCount + answerCount * 2) model calls).")
+        if needsConfirmation(answerCount, over: 10, o, llm, "That's \(answerCount * 2) calls for answer cases. Re-run with --yes, or use --kind detection.")
+            || needsConfirmation(detectionCount, over: detectionCasesWithoutConfirm, o, llm,
+                                 "That's up to \(detectionCount) fast-model calls for detection cases. Re-run with --yes, or sample with --limit N.") {
             return 2
         }
         let previous = EvalStore.lastRun()
