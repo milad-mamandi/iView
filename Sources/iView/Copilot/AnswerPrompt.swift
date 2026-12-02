@@ -22,6 +22,13 @@ struct AnswerPrompt {
     Never add preambles like "Here's an answer", never refer to yourself or to "the candidate", never mention AI.
     """
 
+    /// How to take the question itself, whatever the mode.
+    static let questionRules = """
+    ANSWERING THE QUESTION:
+    - If it asks several things, answer every part, in the order asked, with a short spoken bridge between them ("And on the second part…"). Never stop after the first.
+    - If it asks for more on something I've already answered ("What else?", "Any other examples?"), give only new points: nothing I've already said in this conversation.
+    """
+
     func system() -> String {
         var out = Self.preamble + "\n\n"
         if let p = profile {
@@ -34,6 +41,7 @@ struct AnswerPrompt {
         }
         out += "\n" + PromptLibrary.creativityRules(settings.answer.creativity)
         out += "\n\n" + PromptLibrary.markerRules
+        out += "\n\n" + Self.questionRules
         out += "\n\n" + PromptLibrary.styleRules(settings.answer)
         let lang = PromptLibrary.languageRule(settings.language)
         if !lang.isEmpty { out += "\n" + lang }
@@ -101,7 +109,7 @@ struct AnswerPrompt {
     static let instantInstruction = """
     INSTANT MODE: the candidate needs something to say within one second. Output exactly:
     Line 1: the first sentence to say aloud right now: natural, confident, on-topic (it may buy a moment, e.g. "Great question. At Acme I…").
-    Then three bullets of at most eight words each: the key points to hit, in order.
+    Then three bullets of at most eight words each: the key points to hit, in order (for a question with several parts, covering every part).
     No headers, no preamble, no markers.
     """
 
@@ -229,6 +237,7 @@ enum PromptRegistry {
         let answer = "Sources/iView/Copilot/AnswerPrompt.swift"
         var out: [Entry] = [
             Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
+            Entry(name: "copilot.questions", text: AnswerPrompt.questionRules, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
             Entry(name: "copilot.refine", text: AnswerPrompt.refineMessage("{instruction}"), file: answer),
             Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateMessage("{question}"), file: answer),

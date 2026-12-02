@@ -30,6 +30,19 @@ import Foundation
         #expect(await decide(Self.clear, last: "How did you scale the payments service", answerNow: true, reply: Self.reply) == answered)
     }
 
+    @Test func askingForMoreIsNeverSkippedAsARepeat() async {
+        let last = "What challenges did you face scaling the payments service?"
+        let more = #"{"needsAnswer": true, "question": "What other challenges did you face scaling the payments service?", "mode": "behavioral", "isFollowUp": true}"#
+        let answered = Detection.answered(question: "What other challenges did you face scaling the payments service?", mode: .behavioral, isFollowUp: true)
+        #expect(await decide("What else?", last: last, reply: more) == answered)
+        #expect(await decide("Anything else", last: last, reply: more) == answered) // no "?", short: still classified
+        #expect(await decide("Any other challenges there", last: last, reply: more) == answered)
+        // The same question asked again is still a repeat.
+        #expect(await decide("So what challenges did you face scaling it", last: last, reply: more)
+            == .repeatQuestion(question: "What other challenges did you face scaling the payments service?"))
+        #expect(!QuestionDetector.asksForMore("We'll get back to you else we'd lose time"))
+    }
+
     @Test func aFailedModelStillAnswersAClearQuestion() async {
         // The turn itself is scored and answered: not the transcript's last line.
         guard case .fallback(let q, _) = await decide(Self.clear, transcript: "INTERVIEWER: \(Self.clear)\nCANDIDATE: Sure",
