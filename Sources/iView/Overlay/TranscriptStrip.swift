@@ -91,13 +91,15 @@ private struct LiveCost: View {
         TimelineView(.periodic(from: .now, by: 2)) { context in
             if let session = state.session {
                 let cost = SessionCost(events: session.costEvents, prices: state.settings.priceBook, now: context.date)
+                // "+" and orange: some calls have no known price, so the real cost is higher.
+                let partial = cost.unpricedCalls > 0
                 HStack(spacing: 3) {
                     Image(systemName: "dollarsign.circle")
-                    Text(SessionCost.format(cost.total).replacingOccurrences(of: "$", with: "")).monospacedDigit()
+                    Text(SessionCost.format(cost.total, symbol: false) + (partial ? "+" : "")).monospacedDigit()
                 }
                 .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(OV.dim)
-                .tip(cost.breakdown + "\nAn estimate from your token counts and list prices.")
+                .foregroundStyle(partial ? OV.invented : OV.dim)
+                .tip(cost.tooltip)
             }
         }
     }

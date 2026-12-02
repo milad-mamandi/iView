@@ -130,7 +130,7 @@ private struct SessionDetail: View {
                         if let cost = state.costs.cost(session.id), !cost.isEmpty {
                             Text(" · \(SessionCost.format(cost.total))")
                             Image(systemName: "info.circle").font(.caption).padding(.leading, 3)
-                                .help(cost.breakdown + "\nAn estimate from token counts and list prices.")
+                                .help(cost.tooltip)
                         }
                     }
                     .foregroundStyle(.secondary)
