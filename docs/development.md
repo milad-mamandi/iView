@@ -26,7 +26,7 @@
 Two diagnostic modes of the binary (`Tuning/Diagnostics.swift`) help with field reports:
 
 - `iView --extract [--full] <file>…` prints what importing each file gives: the text, and the name, headline, place and time zone read from it. Nothing is saved. Use it on a resume that imports badly.
-- `iView --audio-check [--play] [seconds]` reports what the microphone and the system audio tap deliver (`AudioCheck`). Run from a terminal, permission is the terminal's; the in-app **Check audio** button runs it as iView.
+- `iView --audio-check [--play] [seconds]` reports what the microphone and the system audio tap deliver (the tap uses its own aggregate device with no physical input channels) (`AudioCheck`). Run from a terminal, permission is the terminal's; the in-app **Check audio** button runs it as iView.
 
 ## Environment variables
 

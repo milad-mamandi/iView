@@ -18,7 +18,6 @@ protocol AudioSource: AnyObject {
 enum AudioError: LocalizedError {
     case micDenied
     case coreAudio(String, OSStatus)
-    case noOutputDevice
 
     var errorDescription: String? {
         switch self {
@@ -26,8 +25,6 @@ enum AudioError: LocalizedError {
             "Microphone access is off. Turn on iView in System Settings → Privacy & Security → Microphone."
         case .coreAudio(let what, let status):
             "Couldn't \(what) (\(status)). Allow iView under System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only."
-        case .noOutputDevice:
-            "No audio output device found."
         }
     }
 }
@@ -117,15 +114,14 @@ final class SystemAudioTap: AudioSource {
         }
         format = fmt
 
-        guard let outputUID = Self.defaultOutputUID() else { stop(); throw AudioError.noOutputDevice }
+        // A tap-only aggregate exposes just the interviewer stream, even when the
+        // output device also has microphone inputs or changes profile during a call.
         let aggDesc: [String: Any] = [
             kAudioAggregateDeviceNameKey: "iView Tap",
             kAudioAggregateDeviceUIDKey: "com.local.iview.tap.\(UUID().uuidString)",
-            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
             kAudioAggregateDeviceTapAutoStartKey: true,
-            kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outputUID]],
             kAudioAggregateDeviceTapListKey: [[
                 kAudioSubTapDriftCompensationKey: true,
                 kAudioSubTapUIDKey: desc.uuid.uuidString,
@@ -172,22 +168,6 @@ final class SystemAudioTap: AudioSource {
         let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr,
                                                 UInt32(MemoryLayout<pid_t>.size), &pid, &size, &object)
         return status == noErr && object != kAudioObjectUnknown ? object : nil
-    }
-
-    private static func defaultOutputUID() -> String? {
-        // The output device sounds play on (not the alert-sound device), so the tap runs on its clock.
-        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                              mScope: kAudioObjectPropertyScopeGlobal,
-                                              mElement: kAudioObjectPropertyElementMain)
-        var device = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &device) == noErr
-        else { return nil }
-        addr.mSelector = kAudioDevicePropertyDeviceUID
-        var uid: Unmanaged<CFString>?
-        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &uid) == noErr, let uid else { return nil }
-        return uid.takeRetainedValue() as String
     }
 }
 
