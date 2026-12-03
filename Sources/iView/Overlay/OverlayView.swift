@@ -22,8 +22,6 @@ struct OverlayView: View {
         .overlay(RoundedRectangle(cornerRadius: OV.panelRadius, style: .continuous)
             .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
         .ignoresSafeArea() // the title bar is hidden; use the whole panel
-        .coordinateSpace(.named(OverlayTips.space))
-        .overlay { TipLayer() } // tips drawn in the panel: native ones open behind it
         .environment(\.colorScheme, .dark)
         .foregroundStyle(OV.text)
     }
