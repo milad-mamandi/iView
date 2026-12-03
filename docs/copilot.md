@@ -88,13 +88,17 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 ## Two-stage answers
 
-How an answer is produced is decided in one place, `AnswerPrompt.plan(question:mode:kind:isFollowUp:previousTier:extra:images:hasReadyAnswer:)`, which returns an `AnswerPlan`: the tier (`AnswerPrompt.tier`: by question type, never below the tier of the answer a follow-up builds on), the model role, the prompts, the instant-line request if the answer gets one, and the full request. `Copilot.startAnswer` runs the plan; `Replayer` and `EvalRunner` send its `full` request, with the same previous tier, so they test exactly what runs live.
+When an automatic follow-up arrives while a script is visible, the overlay keeps the current script and section on screen. Select **Latest** to read the new answer directly.
 
-The plan has two streams for `kind == .answer` when "Instant line first" is on, except for fast-tier answers (they arrive about as quickly as the instant line would), assessments (`InterviewMode.getsInstantLine`: a quiz answer is its own first line, so it gets no ready answer either), and questions with a matching ready answer (which already is the first line):
+A visible opener also keeps its place while the full script streams. Replay rebuilds the story ledger from the answer completions recorded before each new question, including when two scripts stream concurrently. Multi-part résumé probes keep the main model under default routing.
+
+How an answer is produced is decided in one place, `AnswerPrompt.plan(question:mode:kind:isFollowUp:previousTier:extra:images:hasReadyAnswer:)`, which returns an `AnswerPlan`: the tier (`AnswerPrompt.tier`: by question type, automatic short factual résumé follow-ups use the fast role unless overridden, and other follow-ups inherit at least the previous tier), the model role, the prompts, the instant-line request if the answer gets one, and the full request. `Copilot.startAnswer` runs the plan; `Replayer` and `EvalRunner` send its `full` request, with the same previous tier, so they test exactly what runs live.
+
+The plan has two streams for `kind == .answer` when "Instant line first" is on, except for follow-ups, fast-tier answers (they arrive about as quickly as the instant line would), assessments (`InterviewMode.getsInstantLine`: a quiz answer is its own first line, so it gets no ready answer either), and questions with a matching ready answer (which already is the first line):
 
 | Stream | Model | Request |
 |---|---|---|
-| Instant line | Fast | The same prompts plus `copilot.instant`: one sentence to say now plus three short bullets. 300 tokens, minimal latency. |
+| Instant line | Fast | The same prompts plus `copilot.instant`: one optional opening sentence. 120 tokens, minimal latency. |
 | Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, system design, SQL, product and screenshots |
 
 Starting a new answer cancels any answer still streaming. A cut-off answer keeps its text but stays `cancelled`: it isn't added to the Story Ledger, replay skips it, and session Markdown marks it "cut off by the next question". Answers are kept in a history you step through with ⇧⌘← / ⇧⌘→.

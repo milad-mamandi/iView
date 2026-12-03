@@ -85,6 +85,39 @@ struct TraceTimeline {
 
     // MARK: Answers
 
+    /// Completed versions available when each answer began. Event order disambiguates equal timestamps.
+    func completedAnswersAtStart() -> [UUID: [CopilotAnswer]] {
+        var snapshots: [UUID: [CopilotAnswer]] = [:]
+        var started: [UUID: CopilotAnswer] = [:]
+        var completed: [CopilotAnswer] = []
+        for event in events {
+            guard let id = event.answerID else { continue }
+            switch event.type {
+            case TraceType.answerStart:
+                snapshots[id] = completed
+                var answer = CopilotAnswer(kind: event["kind"]?.string.flatMap(CopilotAnswer.Kind.init(rawValue:)) ?? .answer,
+                                           question: event["question"]?.string ?? "",
+                                           mode: event["mode"]?.string.flatMap(InterviewMode.init(rawValue:)) ?? .general)
+                answer.id = id
+                answer.createdAt = event.t
+                started[id] = answer
+            case TraceType.answerUpdate:
+                if let question = event["question"]?.string { started[id]?.question = question }
+            case TraceType.answerDone:
+                guard var answer = started[id], let full = text(event["full"]) else { continue }
+                answer.full = full
+                answer.status = .done
+                if let index = completed.firstIndex(where: { $0.id == id }) {
+                    completed[index] = answer
+                } else {
+                    completed.append(answer)
+                }
+            default: break
+            }
+        }
+        return snapshots
+    }
+
     /// Answers rebuilt from their lifecycle events (text comes from blobs).
     var answers: [CopilotAnswer] {
         var order: [UUID] = []

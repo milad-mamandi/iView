@@ -31,7 +31,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var question: String = ""
     var mode: String = ""
     var isFollowUp = false
-    /// The tier of the answer this one followed up on (a follow-up never drops below it).
+    /// The tier of the answer this one followed up on.
     var previousTier: AnswerTier?
     var interviewer: String = ""
     var conversation: String = ""
