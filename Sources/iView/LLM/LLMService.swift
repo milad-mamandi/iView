@@ -127,11 +127,7 @@ extension LLMClient {
     /// Asks for JSON and decodes it, tolerating code fences or prose around the object.
     func completeJSON<T: Decodable>(_ role: ModelRole, _ request: LLMRequest, as type: T.Type,
                                     purpose: LLMPurpose = .other, answerID: UUID? = nil) async throws -> T {
-        let text = try await complete(role, request, purpose: purpose, answerID: answerID)
-        guard let json = JSONExtract.firstObject(in: text), let data = json.data(using: .utf8) else {
-            throw LLMError.badResponse(text)
-        }
-        return try JSONDecoder().decode(T.self, from: data)
+        try JSONExtract.decode(T.self, from: try await complete(role, request, purpose: purpose, answerID: answerID))
     }
 }
 
@@ -293,6 +289,15 @@ struct FakeLLM: LLMClient {
 }
 
 enum JSONExtract {
+    /// The first JSON object in a model's reply, decoded. A reply without one is `badResponse`, and an empty
+    /// one says so (a reasoning model can spend its whole output budget thinking and write nothing).
+    static func decode<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
+        guard let json = firstObject(in: text), let data = json.data(using: .utf8) else {
+            throw LLMError.badResponse(text.isEmpty ? "an empty reply (the model may have spent its whole output budget thinking)" : text)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
     /// Returns the first balanced `{...}` or `[...]` in `text`, skipping braces inside strings.
     static func firstObject(in text: String) -> String? {
         let chars = Array(text)

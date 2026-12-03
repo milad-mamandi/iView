@@ -14,13 +14,15 @@ struct OpenAIProvider: LLMProvider {
         var reasoningEffort = false
         /// OpenAI's model list mixes in embeddings, audio, image models… that need filtering.
         var filterChatModels = false
+        /// Sends OpenRouter's `reasoning` setting, which reaches every vendor's models (see `openRouterReasoning`).
+        var sendsOpenRouterReasoning = false
 
         static let openai = Flavor(base: URL(string: "https://api.openai.com/v1")!, maxTokensKey: "max_completion_tokens",
                                    streamUsage: true, reasoningEffort: true, filterChatModels: true)
         static let xai = Flavor(base: URL(string: "https://api.x.ai/v1")!, streamUsage: true)
         static let mistral = Flavor(base: URL(string: "https://api.mistral.ai/v1")!)
         static let deepseek = Flavor(base: URL(string: "https://api.deepseek.com/v1")!, streamUsage: true)
-        static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!)
+        static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!, sendsOpenRouterReasoning: true)
         static func ollama(_ root: URL) -> Flavor { Flavor(base: root.appendingPathComponent("v1")) }
     }
 
@@ -53,7 +55,21 @@ struct OpenAIProvider: LLMProvider {
         if flavor.reasoningEffort, model.hasPrefix("o") || model.contains("gpt-5") || model.contains("gpt-6") {
             body["reasoning_effort"] = request.minimalLatency ? "minimal" : request.effort.rawValue
         }
+        if flavor.sendsOpenRouterReasoning, let reasoning = Self.openRouterReasoning(model: model, request: request) {
+            body["reasoning"] = reasoning
+        }
         return body
+    }
+
+    /// OpenRouter's reasoning setting for a request that must be fast (question detection, instant lines).
+    /// Claude Haiku thinks by default there: in an eval's 1,690 detection calls it wrote a median of 271
+    /// output tokens (mean 292) for a reply of about 50; 58 calls reached the 600-token cap, and 19 of them
+    /// came back with no reply at all. So it's turned off, as `AnthropicProvider` turns it off. Other models
+    /// keep their default: the right setting differs by model (some reject being turned off), and none is
+    /// verified yet. Requests that aren't latency-bound keep their default too.
+    static func openRouterReasoning(model: String, request: LLMRequest) -> [String: Any]? {
+        guard request.minimalLatency, model.lowercased().contains("claude-haiku") else { return nil }
+        return ["enabled": false]
     }
 
     static func parse(_ payload: String, usage: LLMUsage? = nil) throws -> String? {

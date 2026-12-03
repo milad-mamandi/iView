@@ -9,7 +9,7 @@
 ### Command Line Tools quirks
 
 1. **`@State` doesn't compile.** In the macOS 27 SDK it is a macro whose plugin ships only with Xcode. Use `@Local` (`App/Local.swift`) instead; it behaves the same. `@Observable`, `@Bindable`, `@Environment` and `@FocusState` work.
-2. **The swift-testing macro plugin sometimes fails to load** ("plugin for module 'TestingMacros' not found") when the test target recompiles. `scripts/test.sh` retries on exactly that error. Always run tests through it.
+2. **The swift-testing macro plugin sometimes fails to load** ("plugin for module 'TestingMacros' not found") when the test target recompiles. `scripts/test.sh` loads the plugin explicitly when it is installed in the Command Line Tools testing subdirectory, and retries on that error. Always run tests through it.
 3. **Tests need the sandbox off** when run by an agent. They write to temp folders and start local network listeners.
 
 ## Scripts
@@ -68,7 +68,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 | `ResumeImportTests` | DOCX headers, text boxes and tables (an in-memory ZIP, and one made by `textutil`), PDF ligature repair, resume header facts, time zones from places, model fallback when a key is missing |
 | `CopilotTests` | Trivial-turn filter and one-word questions, when early checks are due (`EarlyCheck`, with sentences a check cut off), classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
 | `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
-| `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints, model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
+| `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints (OpenRouter's reasoning setting for fast requests), model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
 | `MCPTests` | MCP protocol, profile tools (screening facts too), connector installer, data watcher |
 | `TurnJoinTests` | Unfinished-sentence rule (with the period rule), held interviewer turns (joined, re-armed by interim text, ended, ended with the session, reset) |
 | `TranscriptImportTests` | Transcript formats, candidate choice, live turn splitting and timing, labels, early-check counts, stable case IDs, suites, the import CLI, comparing with earlier eval runs |
@@ -119,7 +119,7 @@ There are about 160 swift-testing tests in `Tests/iViewTests/`:
 ## How to…
 
 **Add an LLM provider.**
-- If it speaks the OpenAI chat API, add an `OpenAIProvider.Flavor` (base URL, max-tokens key, whether it accepts `stream_options` and `reasoning_effort`) plus a `ProviderID` and `SecretKey` case, and map it in `LLMService.provider(for:)`.
+- If it speaks the OpenAI chat API, add an `OpenAIProvider.Flavor` (base URL, max-tokens key, whether it accepts `stream_options` and `reasoning_effort`, and whether it takes OpenRouter's `reasoning` object) plus a `ProviderID` and `SecretKey` case, and map it in `LLMService.provider(for:)`.
 - Otherwise:
 1. Implement `LLMProvider` (`stream`, `listModels`) with a static `parse(_:usage:)` for its SSE payloads.
 2. Add a `ProviderID` case and a `SecretKey` if it needs a key.

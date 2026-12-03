@@ -73,10 +73,7 @@ struct PrepGenerator {
             let n = text.count
             await progress(n)
         }
-        guard let json = JSONExtract.firstObject(in: text), let data = json.data(using: .utf8) else {
-            throw LLMError.badResponse(text)
-        }
-        let out = try JSONDecoder().decode(Output.self, from: data)
+        let out = try JSONExtract.decode(Output.self, from: text)
         let pack = PrepPack(pitch: out.pitch ?? "", gapAnalysis: out.gapAnalysis ?? [], questions: out.questions ?? [],
                             questionsToAsk: out.questionsToAsk ?? [], salaryTalkingPoints: out.salaryTalkingPoints ?? [],
                             ledger: out.ledger ?? [])
