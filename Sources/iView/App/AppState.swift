@@ -38,6 +38,7 @@ final class AppState {
     var isRunning = false
     /// True from Stop until the stopped session is fully saved; Start waits for it.
     var stopping = false
+    @ObservationIgnored var startupTask: Task<Void, Never>?
     var notice: Notice?
     /// The interview being recorded (created at Start, finished and cleared at Stop).
     /// Set only by `startSession` and `endSession`.
@@ -135,8 +136,8 @@ final class AppState {
         Log.info(.app, "Launched \(BuildInfo.version) (\(BuildInfo.gitCommit))")
         let recovered = SessionRecovery.run(sessions: sessions)
         if recovered > 0 {
-            show(.warning, recovered == 1 ? "Recovered an interrupted session. It's in Session History."
-                                          : "Recovered \(recovered) interrupted sessions. They're in Session History.")
+            show(.warning, recovered == 1 ? "Recovered a session. It's in Session History."
+                                          : "Recovered \(recovered) sessions. They're in Session History.")
         }
         startWatchingData()
     }
@@ -226,7 +227,7 @@ final class AppState {
     func show(_ kind: Notice.Kind, _ text: String) {
         let level: String = switch kind { case .info: "info"; case .warning: "warning"; case .error: "error" }
         Trace.log(TraceType.notice, ["kind": .string(level), "text": .string(text)])
-        if kind != .info { Log.write(kind == .error ? .error : .warning, .app, text) }
+        if kind != .info { Log.write(kind == .error ? .error : .warning, .app, "Displayed a \(level) notice") }
         let n = Notice(kind: kind, text: text)
         notice = n
         guard kind != .error else { return } // errors stay until dismissed or replaced

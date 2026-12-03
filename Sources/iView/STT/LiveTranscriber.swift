@@ -74,6 +74,10 @@ final class LiveTranscriber {
     /// Whether to open the microphone and the system audio tap. `audioEnabled` turns transcription off
     /// altogether; this one only skips the devices (tests drive fake engines with it off).
     @ObservationIgnored var useAudioDevices = true
+    @ObservationIgnored var microphonePermission = MicCapture.requestPermission
+    @ObservationIgnored private var captureID = UUID()
+    // Accept final words while the engines drain on Stop.
+    @ObservationIgnored private var transcriptID: UUID?
     @ObservationIgnored var engines = STTEngines.live
     /// Whether the running engines are Deepgram (on-device is the fallback).
     @ObservationIgnored private var onDeepgram = false
@@ -82,6 +86,12 @@ final class LiveTranscriber {
     init(transcript: Transcript) { self.transcript = transcript }
 
     func start(settings: AppSettings) async throws {
+        try Task.checkCancellation()
+        let id = UUID()
+        captureID = id
+        transcriptID = id
+        switchingToLocal = false
+        startWarnings = []
         self.settings = settings
         guard audioEnabled else {
             engineName = "No audio"
@@ -90,10 +100,12 @@ final class LiveTranscriber {
             return
         }
         if useAudioDevices {
-            guard await MicCapture.requestPermission() else { throw AudioError.micDenied }
+            guard await microphonePermission() else { throw AudioError.micDenied }
         }
-        try await startEngines(useDeepgram: wantsDeepgram)
-        if useAudioDevices { try await startCapture() }
+        try await startEngines(useDeepgram: wantsDeepgram, id: id)
+        try Task.checkCancellation()
+        if useAudioDevices { try await startCapture(id: id) }
+        try checkCapture(id)
         Trace.log(TraceType.sttEngine, ["state": "started", "engine": .string(engineName), "mic": .bool(micOK),
                                         "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue)])
         Log.info(.stt, "Transcription started with \(engineName)")
@@ -106,13 +118,18 @@ final class LiveTranscriber {
         running = true
     }
 
-    private func startCapture() async throws {
+    private func checkCapture(_ id: UUID) throws {
+        try Task.checkCancellation()
+        guard id == captureID else { throw CancellationError() }
+    }
+
+    private func startCapture(id: UUID) async throws {
         reported = []
-        startWarnings = []
         silentWhilePlaying = 0
         levelLock.withLock { buffersSeen = [:]; soundSeen = [] }
         try startMic(voiceProcessing: settings.echoCancellation)
         await startSystemAudio()
+        try checkCapture(id)
         deviceListener = DefaultDeviceListener(
             output: { [weak self] in self?.scheduleRestart(.interviewer, reason: "output device changed") },
             input: { [weak self] in self?.scheduleRestart(.me, reason: "input device changed") })
@@ -157,16 +174,20 @@ final class LiveTranscriber {
     }
 
     private func startSystemAudio() async {
+        let id = captureID
         switch SystemAudioPermission.status {
         case .denied:
             report("systemAudioDenied", .error, "iView isn't allowed to record system audio, so it can't hear the interviewer. \(SystemAudioPermission.howToAllow)")
         case .unknown:
-            if !(await SystemAudioPermission.request()), SystemAudioPermission.status == .denied {
+            let granted = await SystemAudioPermission.request()
+            guard id == captureID, !Task.isCancelled else { return }
+            if !granted, SystemAudioPermission.status == .denied {
                 report("systemAudioDenied", .error, "iView isn't allowed to record system audio, so it can't hear the interviewer. \(SystemAudioPermission.howToAllow)")
             }
         case .authorized:
             break
         }
+        guard !Task.isCancelled else { return }
         let system = SystemAudioTap()
         system.onBuffer = { [weak self, slot = slots[.interviewer]!, rec = recorderSlot] buffer in
             slot.engine?.append(buffer)
@@ -203,6 +224,7 @@ final class LiveTranscriber {
     }
 
     private func restart(_ speaker: Speaker, reason: String, voiceProcessing: Bool? = nil) async {
+        guard running, !Task.isCancelled else { return }
         let now = Date()
         let recent = (restarts[speaker] ?? []).filter { now.timeIntervalSince($0) < 60 }
         guard recent.count < 5 else {
@@ -284,6 +306,9 @@ final class LiveTranscriber {
 
     func stop() async {
         if running { Trace.log(TraceType.sttEngine, ["state": "stopped", "engine": .string(engineName)]) }
+        let stoppedID = UUID()
+        captureID = stoppedID
+        running = false
         levelTimer?.invalidate()
         levelTimer = nil
         healthTask?.cancel()
@@ -295,7 +320,8 @@ final class LiveTranscriber {
         stopMic()
         stopSystemAudio()
         await stopEngines()
-        running = false
+        guard captureID == stoppedID else { return }
+        transcriptID = nil
         levels = [.me: 0, .interviewer: 0]
     }
 
@@ -305,16 +331,18 @@ final class LiveTranscriber {
             self.settings = settings
             return
         }
+        let id = captureID
         let keepDeepgram = onDeepgram
         self.settings = settings
         switchingToLocal = true // blocks fallback handling while engines restart
-        defer { switchingToLocal = false }
+        defer { if id == captureID { switchingToLocal = false } }
         await stopEngines()
         do {
-            try await startEngines(useDeepgram: keepDeepgram)
+            try await startEngines(useDeepgram: keepDeepgram, id: id)
             Trace.log(TraceType.sttEngine, ["state": "languageChanged", "engine": .string(engineName), "language": .string(settings.language)])
             Log.info(.stt, "Transcription language changed to \(settings.language)")
         } catch {
+            guard id == captureID else { return }
             Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
             onNotice?(.error, "Couldn't switch transcription language: \(error.localizedDescription)")
         }
@@ -328,34 +356,41 @@ final class LiveTranscriber {
     }
 
     private func stopEngines() async {
-        for slot in slots.values {
-            let engine = slot.engine
-            slot.engine = nil
-            await engine?.stop()
-        }
+        let previous = slots.values.compactMap(\.engine)
+        for slot in slots.values { slot.engine = nil }
+        for engine in previous { await engine.stop() }
     }
 
     /// Starts one engine per speaker. With Auto, a Deepgram engine that can't start falls back to on-device.
-    private func startEngines(useDeepgram: Bool) async throws {
+    private func startEngines(useDeepgram: Bool, id: UUID) async throws {
+        try checkCapture(id)
         let key = engines.deepgramKey()
         if settings.stt == .deepgram && key == nil { throw STTError.deepgramKeyMissing }
         let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0) } ?? .onDevice : .onDevice
         for speaker in [Speaker.me, .interviewer] {
             let engine = engines.make(kind, settings.language)
             engine.onEvent = { [weak self] event in
-                Task { @MainActor in self?.transcript.apply(event, from: speaker) }
+                Task { @MainActor in
+                    guard let self, self.transcriptID == id else { return }
+                    self.transcript.apply(event, from: speaker)
+                }
             }
             engine.onError = { [weak self] error in
-                Task { @MainActor in self?.engineFailed(error) }
+                Task { @MainActor in
+                    guard let self, self.captureID == id else { return }
+                    self.engineFailed(error)
+                }
             }
             do {
                 try await engine.start()
+                try checkCapture(id)
             } catch {
                 await engine.stop()
+                try checkCapture(id)
                 guard kind != .onDevice, settings.stt == .auto else { throw error }
                 notify(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
                 Log.warning(.stt, "Deepgram unavailable, falling back to on-device: \(error.localizedDescription)")
-                try await fallBackToOnDevice(after: error)
+                try await fallBackToOnDevice(after: error, id: id)
                 return
             }
             slots[speaker]!.engine = engine
@@ -365,9 +400,10 @@ final class LiveTranscriber {
     }
 
     /// Replaces every engine with on-device ones (Deepgram failed to start, or dropped mid-session).
-    private func fallBackToOnDevice(after error: Error) async throws {
+    private func fallBackToOnDevice(after error: Error, id: UUID) async throws {
+        try checkCapture(id)
         await stopEngines() // including any already started for the other speaker
-        try await startEngines(useDeepgram: false)
+        try await startEngines(useDeepgram: false, id: id)
         Trace.log(TraceType.sttEngine, ["state": "fallback", "from": "Deepgram", "engine": .string(engineName),
                                         "error": .string(error.localizedDescription)])
     }
@@ -381,13 +417,15 @@ final class LiveTranscriber {
             onNotice?(.error, "Transcription error: \(error.localizedDescription)")
             return
         }
+        let id = captureID
         switchingToLocal = true
         onNotice?(.warning, "Lost Deepgram connection. Switched to on-device speech.")
         Task {
-            defer { switchingToLocal = false }
+            defer { if id == captureID { switchingToLocal = false } }
             do {
-                try await fallBackToOnDevice(after: error)
+                try await fallBackToOnDevice(after: error, id: id)
             } catch {
+                guard id == captureID else { return }
                 Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
                 onNotice?(.error, "Transcription stopped: \(error.localizedDescription)")
             }
