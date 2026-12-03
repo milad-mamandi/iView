@@ -92,7 +92,8 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .resumeDeepDive:
             return """
             Deep-dive on something the candidate has claimed. Cover: context and goal, architecture or approach, my specific role and decisions, \
-            trade-offs considered, measurable results, and what I'd do differently. Stay strictly consistent with the resume and the STORY LEDGER; add depth, never contradict.
+            trade-offs considered, measurable results, and what I'd do differently. Stay strictly consistent with the resume and the STORY LEDGER; answer the specific probe first. For a disputed date, tool version or metric, check the source documents. \
+            If they do not support the detail, acknowledge the uncertainty or correct the earlier claim. Never invent a reconciliation.
             """
         case .technical:
             return """

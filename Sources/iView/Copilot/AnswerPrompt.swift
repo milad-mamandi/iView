@@ -71,25 +71,40 @@ struct AnswerPrompt {
     /// instant first line, and the requests. Live answers, replay and evals all start here.
     func plan(question: String, mode: InterviewMode, kind: CopilotAnswer.Kind = .answer, isFollowUp: Bool,
               previousTier: AnswerTier?, extra: String? = nil, images: [LLMImage] = [], hasReadyAnswer: Bool = false) -> AnswerPlan {
-        let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: previousTier, routing: settings.routing)
+        let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: previousTier, routing: settings.routing, question: question)
         let sys = system()
         let usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra, hasImages: !images.isEmpty)
         // A fast-tier answer arrives about as quickly as the instant line would, so it gets none,
         // and a matching ready answer already is the first line.
-        let wantsInstant = settings.twoStageAnswers && kind == .answer && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
+        let wantsInstant = settings.twoStageAnswers && !isFollowUp && kind == .answer && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
         return AnswerPlan(tier: tier, role: Self.role(for: tier, hasImages: !images.isEmpty), system: sys, user: usr, images: images,
                           instant: wantsInstant ? Self.instantRequest(system: sys, user: usr) : nil,
                           full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images))
     }
 
-    /// The tier for an answer: by question type, never lower than the answer it follows up on
+    /// The tier for an answer: by question type, with automatic résumé follow-ups on the fast model
     /// (so a follow-up stays as thorough and consistent), and balanced for recaps and similar tasks.
     static func tier(for mode: InterviewMode, kind: CopilotAnswer.Kind, isFollowUp: Bool,
-                     previous: AnswerTier?, routing: ModelRouting) -> AnswerTier {
+                     previous: AnswerTier?, routing: ModelRouting, question: String = "") -> AnswerTier {
         guard kind == .answer || kind == .screen else { return .balanced }
         let base = routing.tier(for: mode)
-        guard isFollowUp, let previous else { return base }
-        return max(base, previous)
+        guard isFollowUp else { return base }
+        if routing.auto && mode == .resumeDeepDive {
+            if let override = routing.tiers[mode] { return override }
+            // The detector supplies a standalone question. Keep multi-part probes and
+            // requests for justification on the main model.
+            let words = question.lowercased().split { !$0.isLetter && !$0.isNumber }
+            let factualStarts = ["what", "which", "where", "when", "who", "is", "was", "were", "did", "so"]
+            let reasoningWords = ["why", "explain", "compare", "justify", "decision", "decisions", "but", "earlier"]
+            let clauseWords = ["what", "which", "where", "when", "who", "how", "whether"]
+            let additionalQuestion = words.dropFirst().contains { clauseWords.contains(String($0)) }
+                || question.dropLast().contains("?")
+            if !additionalQuestion, words.count <= 24, let first = words.first, factualStarts.contains(String(first)),
+               !words.contains(where: { reasoningWords.contains(String($0)) }) {
+                return .fast
+            }
+        }
+        return max(base, previous ?? base)
     }
 
     /// Request parameters for the full answer at a tier (screenshots get the deep budget).
@@ -107,15 +122,13 @@ struct AnswerPrompt {
     // MARK: Other copilot requests (all built here so replay and evals test what runs live)
 
     static let instantInstruction = """
-    INSTANT MODE: the candidate needs something to say within one second. Output exactly:
-    Line 1: the first sentence to say aloud right now: natural, confident, on-topic (it may buy a moment, e.g. "Great question. At Acme I…").
-    Then three bullets of at most eight words each: the key points to hit, in order (for a question with several parts, covering every part).
-    No headers, no preamble, no markers.
+    INSTANT MODE: Write one short, natural sentence the candidate can use to begin answering.
+    Address the question directly using the supplied facts. Omit filler, outlines, bullets and headers.
     """
 
     /// The fast first line, sent alongside the full answer.
     static func instantRequest(system: String, user: String) -> LLMRequest {
-        LLMRequest(system: system, messages: [.user(user + "\n\n" + instantInstruction)], maxTokens: 300, effort: .low, minimalLatency: true)
+        LLMRequest(system: system, messages: [.user(user + "\n\n" + instantInstruction)], maxTokens: 120, effort: .low, minimalLatency: true)
     }
 
     static let refineSuffix = "Return the complete revised answer only, same format and markers."

@@ -433,7 +433,7 @@ struct ModelsSettings: View {
         } header: {
             Text("By question type")
         } footer: {
-            Text("Fast = the fast model, no extra thinking (quickest). Balanced = the main model with light thinking. Deep = the main model with more thinking and room for code. The instant line covers the wait, a follow-up never drops below the tier of the answer it follows, and screenshots always use the vision model.")
+            Text("Fast = the fast model, no extra thinking (quickest). Balanced = the main model with light thinking. Deep = the main model with more thinking and room for code. Automatic short factual résumé follow-ups use Fast unless you choose a tier for that question type. Follow-ups skip the optional opener. Screenshots use the vision model.")
         }
     }
 

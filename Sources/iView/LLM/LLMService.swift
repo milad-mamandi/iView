@@ -283,7 +283,7 @@ struct FakeLLM: LLMClient {
         if request.system == CopilotQA.system {
             return #"{"summary": "Fake QA review.", "scores": {"detection": 5}, "findings": []}"#
         }
-        if prompt.contains("INSTANT MODE") { return "Great question. At my last role I led this.\n- Context\n- Action\n- Result" }
+        if prompt.contains("INSTANT MODE") { return "At my last role I led this project." }
         return "At my last company I ⟦led a team of five⟧ to rebuild the payments service. We cut latency by ⟦40%⟧ and I'd do it the same way again."
     }
 }
