@@ -78,6 +78,12 @@ struct TranscriptImportTests {
         #expect(labels == [true, true, false])
     }
 
+    @Test func anAcknowledgmentBeforeALongReplyIsAmbiguous() {
+        let turns = TranscriptImport.turns(say("i", "Okay.", at: 0) + say("c", answer, at: 2), candidate: "c")
+        let label = TranscriptImport.label(0, in: turns)
+        #expect(label.replyWords >= TranscriptImport.answerWords && label.shouldAnswer == nil)
+    }
+
     @Test func earlyChecksFollowTheLiveRules() {
         // 40 words over 12 s with no question in them: checked once at 5 s, never again.
         let words = (0..<40).map { W(text: "word\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.25, speaker: "i") }
