@@ -37,7 +37,7 @@ iView/
 
 All JSON is plain and human-readable, and decoding is tolerant: files from older versions still load, with new fields defaulted.
 
-**API keys** live in `secrets.json` in the data folder, readable only by your user account (mode 0600), never in `settings.json`, logs or traces. They are not in the Keychain, because a self-signed app that is rebuilt often makes the Keychain ask for your password on every read. Keys saved by earlier versions are moved out of the Keychain (service `com.local.iview`) once, by whichever mode runs first (app, CLI or MCP server), and deleted there. macOS may ask for your password for that one move; choose **Always Allow** so the delete doesn't ask again. If you deny a prompt, that key stays in the Keychain and the move is tried again next launch. Only the real data folder imports: a scratch `IVIEW_DATA_DIR` folder has its own `secrets.json` (copy the file over to share keys). If `secrets.json` can't be read, the next save moves it aside as `secrets.json.unreadable-<time>` instead of overwriting it. Treat the data folder like any file holding passwords: anything running as your user can read it, and Time Machine backs it up.
+**API keys** live in `secrets.json` in the data folder, readable only by your user account (mode 0600), never in `settings.json`, logs or traces. They are not in the Keychain, because a self-signed app that is rebuilt often makes the Keychain ask for your password on every read. Keys saved by earlier versions are moved out of the Keychain (service `com.local.iview`) once, by whichever mode runs first (app, CLI or MCP server), and deleted there. macOS may ask for your password for that one move; choose **Always Allow** so the delete doesn't ask again. If you deny a prompt, that key stays in the Keychain and the move is tried again next launch. Only the real data folder imports: a scratch `IVIEW_DATA_DIR` folder has its own `secrets.json` (copy the file over to share keys). If `secrets.json` can't be read, the next save moves it aside as `secrets.json.unreadable-<time>` instead of overwriting it. If an individual credential is malformed, valid entries remain available and the next edit saves an owner-only backup of the original. Treat the data folder like any file holding passwords: anything running as your user can read it, and Time Machine backs it up.
 
 ## What is never stored
 
@@ -69,3 +69,5 @@ Other properties:
 3. It compares the two captures. If they differ, the toolbar shows a red **Visible in screen share** warning; in that case don't share that screen (share a single window instead).
 
 `IVIEW_DEBUG_VISIBLE=1` makes windows capturable, for screenshots and demos only.
+
+Recovery uses a recorded Stop to finish a missing or unfinished History entry. A damaged review or QA finding can be skipped individually when loading History. Notice text and malformed model replies stay out of ordinary logs.

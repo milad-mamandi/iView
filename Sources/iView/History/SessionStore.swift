@@ -44,7 +44,7 @@ struct SessionReport: Codable, Hashable {
         overallScore = (try? c.decode(Int.self, forKey: .overallScore)) ?? 0
         strengths = (try? c.decode([String].self, forKey: .strengths)) ?? []
         improvements = (try? c.decode([String].self, forKey: .improvements)) ?? []
-        questions = (try? c.decode([QuestionReview].self, forKey: .questions)) ?? []
+        questions = (try? c.decode([Lossy<QuestionReview>].self, forKey: .questions))?.compactMap(\.value) ?? []
         interviewerSignals = (try? c.decode([String].self, forKey: .interviewerSignals)) ?? []
         thankYouEmail = (try? c.decode(String.self, forKey: .thankYouEmail)) ?? ""
         nextSteps = (try? c.decode([String].self, forKey: .nextSteps)) ?? []

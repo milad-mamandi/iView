@@ -111,7 +111,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 - **At Start:** a running `SessionRecord` (`endReason: null`) is written immediately.
 - **While running:** it is autosaved every 30 s and 3 s after each interviewer turn or flag.
 - **At Stop:** the final record (`endReason: "completed"`) gets the automatic flags (`SessionRecord.addSignals`, which recovery uses too). Every session is kept, even one that captured nothing. A session whose start failed is deleted, trace included.
-- **On launch:** `SessionRecovery.run` looks only at sessions whose record is missing or still marked running (finished sessions' traces aren't parsed), and finds those without `session.stop`. It rebuilds each record from the trace, which is more complete than the last autosave, marks it `interrupted`, adds automatic flags, and appends `session.stop {reason: interrupted, recovered: true}`.
+- **On launch:** `SessionRecovery.run` looks only at sessions whose record is missing or still marked running (finished sessions' traces aren't parsed) and rebuilds them from their traces. A completed stop restores completed status and automatic flags. A failed start is discarded. Without a stop, recovery marks the record interrupted and appends `session.stop {reason: interrupted, recovered: true}`.
 
 ## Automatic signals
 
@@ -142,7 +142,7 @@ Flags of the same category within 15 s are deduplicated.
 ```swift
 Log.info(.session, "Session \(id) started")
 Log.warning(.stt, "Deepgram unavailable, falling back to on-device")
-Log.error(.llm, "\(purpose) call to \(provider):\(model) failed: \(error.localizedDescription)")
+Log.error(.llm, "\(purpose) call to \(provider):\(model) failed")
 ```
 
 - **Categories:** `app`, `audio`, `stt`, `llm`, `copilot`, `hotkeys`, `mcp`, `storage`, `trace`, `session`.

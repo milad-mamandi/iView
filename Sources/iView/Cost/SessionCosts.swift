@@ -7,8 +7,9 @@ final class SessionCosts {
     private(set) var costs: [UUID: SessionCost] = [:]
     /// Model calls made outside sessions (profile prep, ready answers, replays…), from the usage log.
     private(set) var outside: SessionCost?
-    @ObservationIgnored private var loading: Set<UUID> = []
-    @ObservationIgnored private var loadingOutside = false
+    @ObservationIgnored private var loading: [UUID: UUID] = [:]
+    @ObservationIgnored private var outsideRequest: UUID?
+    @ObservationIgnored private var outsideNeedsRefresh = false
     @ObservationIgnored private var prices = PriceBook()
 
     func cost(_ id: UUID) -> SessionCost? { costs[id] }
@@ -19,37 +20,51 @@ final class SessionCosts {
             self.prices = prices
             costs = [:]
             outside = nil
+            loading = [:]
+            outsideRequest = nil
+            outsideNeedsRefresh = false
         }
-        if outside == nil { refreshOutside() }
-        let missing = ids.filter { costs[$0] == nil && !loading.contains($0) }
+        if outside == nil && outsideRequest == nil { refreshOutside() }
+        let missing = ids.filter { costs[$0] == nil && loading[$0] == nil }
         guard !missing.isEmpty else { return }
-        loading.formUnion(missing)
+        let request = UUID()
+        for id in missing { loading[id] = request }
         Task.detached(priority: .utility) { [prices] in
             var computed: [UUID: SessionCost] = [:]
             for id in missing { computed[id] = SessionCost(events: Tracer.read(id), prices: prices) }
             await MainActor.run { [computed] in
-                for (id, cost) in computed { self.costs[id] = cost }
-                self.loading.subtract(missing)
+                for (id, cost) in computed where self.loading[id] == request {
+                    self.costs[id] = cost
+                    self.loading[id] = nil
+                }
             }
         }
     }
 
     /// Recomputes one session (after its trace changed).
     func refresh(_ id: UUID) {
+        loading[id] = nil
         costs[id] = nil
         ensure([id], prices: prices)
     }
 
     /// Re-reads the usage log (after a call outside a session was logged).
     func refreshOutside() {
-        guard !loadingOutside, let log = UsageLog.shared else { return }
-        loadingOutside = true
+        guard outsideRequest == nil else { outsideNeedsRefresh = true; return }
+        guard let log = UsageLog.shared else { return }
+        let request = UUID()
+        outsideRequest = request
         let url = log.url
         Task.detached(priority: .utility) { [prices] in
             let cost = UsageLog.cost(url, prices: prices)
             await MainActor.run {
+                guard self.outsideRequest == request else { return }
+                self.outsideRequest = nil
                 self.outside = cost
-                self.loadingOutside = false
+                if self.outsideNeedsRefresh {
+                    self.outsideNeedsRefresh = false
+                    self.refreshOutside()
+                }
             }
         }
     }
