@@ -9,7 +9,7 @@
 ### Command Line Tools quirks
 
 1. **`@State` doesn't compile.** In the macOS 27 SDK it is a macro whose plugin ships only with Xcode. Use `@Local` (`App/Local.swift`) instead; it behaves the same. `@Observable`, `@Bindable`, `@Environment` and `@FocusState` work.
-2. **The swift-testing macro plugin sometimes fails to load** ("plugin for module 'TestingMacros' not found") when the test target recompiles. `scripts/test.sh` retries on exactly that error. Always run tests through it.
+2. **The swift-testing macro plugin sometimes fails to load** ("plugin for module 'TestingMacros' not found") when the test target recompiles. `scripts/test.sh` loads the plugin explicitly when it is installed in the Command Line Tools testing subdirectory, and retries on that error. Always run tests through it.
 3. **Tests need the sandbox off** when run by an agent. They write to temp folders and start local network listeners.
 
 ## Scripts
