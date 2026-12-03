@@ -3,6 +3,7 @@ import AppKit
 
 /// Everything below the transcript: actions, the current answer and the input box.
 struct CopilotPanel: View {
+    var compact = false
     @Environment(AppState.self) private var state
 
     var body: some View {
@@ -12,7 +13,7 @@ struct CopilotPanel: View {
                 if state.showReady {
                     ReadyPanel()
                 } else if let answer = state.copilot.current {
-                    AnswerCard(answer: answer)
+                    AnswerCard(answer: answer, compact: compact)
                 } else if state.isRunning, !state.copilot.readyAnswers.isEmpty {
                     ReadyPanel() // before the first question: the opening small talk is ready
                 } else {
@@ -163,6 +164,7 @@ private struct EmptyCopilot: View {
 struct AnswerCard: View {
     @Environment(AppState.self) private var state
     let answer: CopilotAnswer
+    var compact = false
     @Local private var position = ScrollPosition(edge: .top)
     @Local private var offset: CGFloat = 0
 
@@ -194,7 +196,7 @@ struct AnswerCard: View {
                 position.scrollTo(y: max(0, offset + CGFloat(state.scrollDirection) * 140))
             }
             .onChange(of: answer.id) { position.scrollTo(edge: .top) }
-            RefineChips(answer: answer)
+            if !compact || answer.kind != .answer { RefineChips(answer: answer) }
         }
     }
 
@@ -219,6 +221,16 @@ struct AnswerCard: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 4)
+            if compact && answer.kind == .answer && answer.status == .done {
+                Menu {
+                    ForEach(RefineChips.quick + RefineChips.more, id: \.self) { instruction in
+                        Button(instruction) { copilot.refine(instruction.lowercased()) }
+                    }
+                    Divider()
+                    Button("Copy Answer") { RefineChips.copy(answer) }
+                } label: { Image(systemName: "ellipsis") }
+                .chipMenu().accessibilityLabel("Answer actions").tip("Refine or copy answer")
+            }
             if copilot.answers.count > 1 {
                 HStack(spacing: 0) {
                     Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
@@ -365,8 +377,13 @@ private struct RefineChips: View {
     @Environment(AppState.self) private var state
     let answer: CopilotAnswer
 
-    private static let quick = ["Shorter", "More detail", "Add an example"]
-    private static let more = ["Simpler", "More technical", "Add metrics"]
+    static let quick = ["Shorter", "More detail", "Add an example"]
+    static let more = ["Simpler", "More technical", "Add metrics"]
+
+    static func copy(_ answer: CopilotAnswer) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(MarkedText.plain(answer.full), forType: .string)
+    }
 
     var body: some View {
         if answer.status == .done && answer.kind == .screen {
@@ -391,8 +408,7 @@ private struct RefineChips: View {
                 .tip("More ways to rework this answer")
                 Spacer()
                 Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(MarkedText.plain(answer.full), forType: .string)
+                    Self.copy(answer)
                 } label: { Image(systemName: "doc.on.doc") }
                     .iconButton(OV.dim).tip("Copy answer")
             }
