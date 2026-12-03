@@ -6,15 +6,18 @@ struct OverlayView: View {
     var body: some View {
         ZStack {
             HUDBackground()
-            VStack(alignment: .leading, spacing: 10) {
-                OverlayToolbar()
-                if let notice = state.notice { NoticeBanner(notice: notice) }
-                if let flag = state.pendingFlag { FlagToast(flag: flag) }
-                if state.mock.active { MockBar() }
-                TranscriptStrip()
-                CopilotPanel()
+            GeometryReader { geometry in
+                let compact = geometry.size.height < 390 && state.copilot.current != nil
+                VStack(alignment: .leading, spacing: compact ? 5 : 10) {
+                    OverlayToolbar(narrow: geometry.size.width < 480)
+                    if let notice = state.notice { NoticeBanner(notice: notice) }
+                    if let flag = state.pendingFlag { FlagToast(flag: flag) }
+                    if state.mock.active { MockBar() }
+                    TranscriptStrip(maxLines: compact ? 1 : 2, compact: compact)
+                    CopilotPanel(compact: compact)
+                }
+                .padding(compact ? 8 : 12)
             }
-            .padding(12)
         }
         .overlay(RoundedRectangle(cornerRadius: OV.panelRadius, style: .continuous)
             .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
@@ -59,12 +62,13 @@ struct NoticeBanner: View {
 }
 
 struct OverlayToolbar: View {
+    var narrow = false
     @Environment(AppState.self) private var state
 
     var body: some View {
         HStack(spacing: 6) {
             SessionButton()
-            SessionContextMenu()
+            SessionContextMenu(narrow: narrow)
             Spacer(minLength: 4)
             StealthBadge()
             Button { state.showReady.toggle() } label: { Image(systemName: "text.book.closed") }
@@ -121,6 +125,7 @@ private struct RecordingDot: View {
 
 /// Profile, language, interview type and model in one menu, labeled with what's in effect.
 private struct SessionContextMenu: View {
+    let narrow: Bool
     @Environment(AppState.self) private var state
 
     var body: some View {
@@ -176,15 +181,18 @@ private struct SessionContextMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: active == nil ? "person.crop.circle.badge.exclamationmark" : "person.crop.circle")
-                Text(active.map { ModelName.truncate($0.name, max: 16) } ?? "Choose profile")
-                Text("· \(state.copilot.modeLock?.label ?? "Auto") · \(state.settings.language)")
-                    .foregroundStyle(OV.dim)
-                    .lineLimit(1)
-                    .layoutPriority(-1)
+                if !narrow {
+                    Text(active.map { ModelName.truncate($0.name, max: 16) } ?? "Choose profile")
+                    Text("· \(state.copilot.modeLock?.label ?? "Auto") · \(state.settings.language)")
+                        .foregroundStyle(OV.dim)
+                        .lineLimit(1)
+                        .layoutPriority(-1)
+                }
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(OV.dim)
             }
         }
         .chipMenu(active == nil ? OV.invented : OV.text)
+        .accessibilityLabel("Interview settings, " + (active?.name ?? "Choose profile"))
         .tip("Profile, language, interview type and model for this interview")
     }
 }

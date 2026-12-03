@@ -115,3 +115,5 @@ With Settings → Privacy & Data → **Record interview audio** on, `SessionAudi
 ## Running without audio
 
 `IVIEW_NO_AUDIO=1` (or `LiveTranscriber.audioEnabled = false` in tests) skips permissions and capture entirely. The session runs on typed questions only. This is used for key-free demos and end-to-end tests.
+
+Stopping during a permission request cancels capture startup. A later permission grant takes effect on a subsequent start. If Auto falls back to on-device speech during startup, the listening notice includes the reason.

@@ -121,9 +121,11 @@ struct TraceTimeline {
                 let ok = e["ok"]?.bool ?? false
                 byID[id]?.verification = ok ? CopilotAnswer.consistent : e["text"]?.string
             case TraceType.answerUpdate:
+                byID[id]?.verification = nil
                 // An early answer rewritten for the question as the interviewer finished it.
                 if let q = e["question"]?.string { byID[id]?.question = q }
             case TraceType.answerRefine:
+                byID[id]?.verification = nil
                 if let i = e["instruction"]?.string { byID[id]?.refinements.append(i) }
             case TraceType.llmDone where e["purpose"]?.string == "instant":
                 if byID[id]?.instant.isEmpty == true { byID[id]?.instant = text(e["response"]) ?? "" }

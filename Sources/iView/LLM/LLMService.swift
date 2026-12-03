@@ -107,7 +107,7 @@ extension LLMClient {
                         data["error"] = .string(error.localizedDescription)
                         tracer?.log(TraceType.llmError, answerID: answerID, data)
                         logUsage("error")
-                        Log.error(.llm, "\(purpose.rawValue) call to \(ref.provider.rawValue):\(ref.model) failed: \(error.localizedDescription)")
+                        Log.error(.llm, "\(purpose.rawValue) call to \(ref.provider.rawValue):\(ref.model) failed")
                     }
                     continuation.finish(throwing: error)
                 }
@@ -293,7 +293,7 @@ enum JSONExtract {
     /// one says so (a reasoning model can spend its whole output budget thinking and write nothing).
     static func decode<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
         guard let json = firstObject(in: text), let data = json.data(using: .utf8) else {
-            throw LLMError.badResponse(text.isEmpty ? "an empty reply (the model may have spent its whole output budget thinking)" : text)
+            throw LLMError.badResponse(text.isEmpty ? "an empty reply (the model may have spent its whole output budget thinking)" : "no JSON object in the reply")
         }
         return try JSONDecoder().decode(T.self, from: data)
     }

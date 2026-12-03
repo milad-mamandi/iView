@@ -22,21 +22,26 @@ extension AppState {
                          profile: activeProfile, settings: effectiveSettings)
         }
         var warnings = sessionWillStart()
-        Task {
+        startupTask = Task {
+            guard !Task.isCancelled else { return }
             do {
                 try await transcriber.start(settings: effectiveSettings)
+                guard !Task.isCancelled else { return }
                 warnings = transcriber.takeStartWarnings() + warnings
                 // One notice, so start-up problems aren't replaced by "Listening" a moment later.
                 let listening = "Listening · \(transcriber.engineName) · \(InterviewLanguage.name(settings.language))"
                 show(warnings.contains { $0.kind == .error } ? .error : warnings.isEmpty ? .info : .warning,
                      ([listening] + warnings.map(\.text)).joined(separator: "\n"))
                 if !stealthCheckedThisLaunch {
-                    stealthCheckedThisLaunch = true
                     try? await Task.sleep(for: .seconds(2))
+                    guard !Task.isCancelled else { return }
+                    stealthCheckedThisLaunch = true
                     runStealthCheck()
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 await transcriber.stop()
+                guard !Task.isCancelled else { return }
                 isRunning = false
                 show(.error, error.localizedDescription)
                 endSession(.startFailed(error.localizedDescription))
@@ -49,6 +54,9 @@ extension AppState {
         if mock.active { mock.end(); return }
         isRunning = false
         stopping = true
+        startupTask?.cancel()
+        startupTask = nil
+        copilot.cancelAll()
         Task {
             await transcriber.stop()
             endSession(.completed)

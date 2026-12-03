@@ -14,7 +14,7 @@ enum TranscriptImport {
     static let turnGap = DeepgramEngine.turnEndSeconds
     /// How long after a word is said its final text reaches the transcript (Deepgram's endpointing).
     static let finalDelay = DeepgramEngine.endpointingSeconds
-    /// A candidate reply this long counts as answering, whatever the turn looked like.
+    /// A candidate reply this long usually indicates an answer, unless the turn was a backchannel or filler.
     static let answerWords = 12
     /// A reply this short is no answer: "yeah", "mm-hmm", "okay sure".
     static let backchannelWords = 3
@@ -196,7 +196,7 @@ enum TranscriptImport {
     /// - A turn without a "?" that the candidate talked through (their own turn began before it and goes on
     ///   past it), or that the pre-check skips and came right after the candidate spoke, is a backchannel to
     ///   the candidate: let it pass.
-    /// - A reply of `answerWords` or more is an answer.
+    /// - A reply of `answerWords` or more is an answer, except after a trivial non-question.
     /// - A short reply answers a turn that asked something ("?" or a strong question score), else it's unclear.
     /// - A backchannel or silence lets a statement pass; after a question ("Does that sound good?" "Yeah.") or a
     ///   request (a question starter, `requestScore`: the candidate may be typing) it's unclear.
@@ -215,6 +215,10 @@ enum TranscriptImport {
             ?? .infinity
         let reply = mine.flatMap(\.words).filter { $0.start >= turn.end - replyOverlap && $0.start < until }.count
         let score = QuestionDetector.heuristicScore(turn.text)
+        // A following monologue cannot establish that a filler or acknowledgment requested an answer.
+        if !asked, QuestionDetector.isTrivial(turn.text), reply >= backchannelWords {
+            return Label(shouldAnswer: nil, replyWords: reply)
+        }
         let shouldAnswer: Bool? = if reply >= answerWords { true }
             else if reply >= backchannelWords { asked || score >= QuestionDetector.fallbackScore ? true : nil }
             else { asked || score >= requestScore ? nil : false }

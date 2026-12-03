@@ -50,7 +50,7 @@ struct CopilotQAReport: Codable, Hashable {
         promptVersion = (try? c.decode(String.self, forKey: .promptVersion)) ?? ""
         summary = (try? c.decode(String.self, forKey: .summary)) ?? ""
         scores = (try? c.decode([String: Int].self, forKey: .scores)) ?? [:]
-        findings = (try? c.decode([Finding].self, forKey: .findings)) ?? []
+        findings = (try? c.decode([Lossy<Finding>].self, forKey: .findings))?.compactMap(\.value) ?? []
     }
 }
 

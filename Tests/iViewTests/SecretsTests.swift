@@ -19,6 +19,17 @@ extension DataFolderTests {
         #expect(names.filter { $0.hasPrefix(".secrets-") }.isEmpty) // no temp files left behind
     }
 
+    @Test func damagedEntryIsBackedUpAndOtherKeysSurviveAnEdit() throws {
+        useFreshDataDir()
+        let original = Data(#"{"keys":{"openai":"valid","deepgram":null}}"#.utf8)
+        try original.write(to: Secrets.fileURL)
+        Secrets.set(.gemini, "new")
+        #expect(Secrets.get(.openai) == "valid" && Secrets.get(.gemini) == "new")
+        let files = try FileManager.default.contentsOfDirectory(at: Store.root, includingPropertiesForKeys: nil)
+        let backup = try #require(files.first { $0.lastPathComponent.hasPrefix("secrets.json.unreadable-") })
+        #expect(try Data(contentsOf: backup) == original)
+    }
+
     @Test func seesKeysWrittenByAnotherProcess() throws {
         useFreshDataDir()
         Secrets.set(.openai, "old")

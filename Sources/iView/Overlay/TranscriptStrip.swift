@@ -5,6 +5,7 @@ import SwiftUI
 struct TranscriptStrip: View {
     @Environment(AppState.self) private var state
     var maxLines = 2
+    var compact = false
 
     var body: some View {
         let lines = recentLines
@@ -20,7 +21,7 @@ struct TranscriptStrip: View {
                     LiveCost()
                 }
             }
-            if lines.isEmpty {
+            if lines.isEmpty && !compact {
                 Text(state.isRunning ? "Waiting for speech…" : "The conversation appears here once you start.")
                     .font(.system(size: 11.5)).foregroundStyle(OV.dim)
             }
@@ -37,7 +38,7 @@ struct TranscriptStrip: View {
                 }
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 10).padding(.vertical, compact ? 3 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.well))
         .overlay(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).strokeBorder(OV.hairline))

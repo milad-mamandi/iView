@@ -276,3 +276,5 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Automatic Flags | Slow first line, slow answer, slow coding or design answer | 2 s, 4 s, 4 s | When a slow response is flagged after the session. Raise the coding / design one if those answers are flagged too often; they think longer by design. |
 | Automatic Flags | Silent channel, only while the other side talks | 45 s, 2 turns | Flags a channel that went quiet while the other side kept talking; 0 turns flags any silence that long. A channel that never picks up sound is always flagged. |
 | Connectors | Claude Desktop install, Claude Code command, JSON config | | See [mcp.md](mcp.md) |
+
+At short overlay heights, the transcript shows its latest line and the answer header’s ellipsis menu holds the refinement and copy actions. Background résumé autofill preserves profile edits made while the model is responding. History recalculates costs with the latest prices even when an earlier calculation is still running.

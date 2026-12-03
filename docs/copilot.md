@@ -129,7 +129,7 @@ At every level, including Bold, your personal, legal and logistics facts are nev
 
 ## Story Ledger
 
-The ledger is the list of claims you've made, kept so later answers stay consistent. It starts from the profile's prep ledger. After each answer (and screen analysis), `LedgerBuilder.facts` extracts the sentence around every `⟦invented⟧` segment and adds it with its topic. The ledger goes into every user prompt and into the coaching report, and it is saved with the session. `LedgerBuilder.ledger(before:)` rebuilds it as of any moment, for replay.
+The ledger is the list of claims you've made, kept so later answers stay consistent. It starts from the profile's prep ledger. After each answer (and screen analysis), `LedgerBuilder.facts` extracts the sentence around every `⟦invented⟧` segment and adds it with its topic. A successful refinement replaces the previous version’s claims and verification. An empty rewrite keeps the prior script visible with an error. The ledger goes into every user prompt and into the coaching report, and it is saved with the session. `LedgerBuilder.ledger(before:)` rebuilds it as of any moment, for replay.
 
 ## Retrieval
 
@@ -197,3 +197,5 @@ Two features weren't in the approved plan. They were kept deliberately because t
 |---|---|---|
 | **Next hint** (screen analysis) | Gives one hint toward the solution, without solving it | The planned Explain / Debug / Optimize / Solve coding actions |
 | **`review_last_interview`** (MCP prompt) | Has Claude review the latest session and save improved answers to the profile | The MCP connector (Claude supplying context) and the post-interview report |
+
+Typed questions share the pending detection task. Asking a newer question or ending the session cancels the previous classification.

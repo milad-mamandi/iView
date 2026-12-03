@@ -73,6 +73,28 @@ struct CompatibilityTests {
         #expect(try Store.decoder.decode(Profile.self, from: Store.encoder.encode(p)).screening == p.screening)
     }
 
+    @Test func damagedReviewEntriesKeepTheirNeighbors() throws {
+        let report = try decode(SessionReport.self, #"{"questions":[null,{"question":"Why?"},7]}"#)
+        let qa = try decode(CopilotQAReport.self, #"{"findings":[null,{"title":"Latency"},7]}"#)
+        #expect(report.questions.map(\.question) == ["Why?"])
+        #expect(qa.findings.map(\.title) == ["Latency"])
+    }
+
+    @Test func olderEvalResultsRemainComparable() throws {
+        let result = try decode(EvalRunner.Result.self,
+            #"{"caseID":"00000000-0000-0000-0000-000000000001","kind":"detection","title":"Example","pass":false,"detail":"old","output":"no question"}"#)
+        #expect(result.detectionFailure == nil && !result.pass)
+    }
+
+    @Test func invalidModelTextStaysOutOfDiagnostics() {
+        do {
+            _ = try JSONExtract.decode([String: String].self, from: "Synthetic private resume detail")
+            Issue.record("Expected a decoding error")
+        } catch {
+            #expect(!error.localizedDescription.contains("Synthetic private resume detail"))
+        }
+    }
+
     @Test func roundTripsAreUnchanged() throws {
         var a = CopilotAnswer(kind: .recap, question: "Recap", mode: .general)
         a.full = "text"; a.status = .failed; a.error = "x"

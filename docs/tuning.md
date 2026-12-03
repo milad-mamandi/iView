@@ -100,6 +100,8 @@ Cases are created three ways:
 - editing the JSON by hand. Adding `mustInclude` / `mustAvoid` is useful;
 - importing interviews transcribed elsewhere (below).
 
+Detection reports count missed turns by prefilter, model decision, repeat check and detection failure. They count unwanted answers separately.
+
 ### Imported transcripts
 
 `iView --import-transcript <file.json|folder>…` (`scripts/import-transcripts.sh`) turns interviews recorded and transcribed outside iView into detection cases, so detection can be measured on real interviews iView never traced. The code is `Tuning/TranscriptImport.swift`; it makes no model calls.
@@ -116,7 +118,7 @@ Cases are created three ways:
   | under 3 words | don't answer, or unclear when the turn has a "?" or opens with a question starter (score 0.5 or more: the candidate may be typing) |
   | a turn without "?" that the candidate talked through (their turn began before it and goes on after), or that the pre-check skips and came within 1 s of the candidate speaking | don't answer (a backchannel to the candidate) |
 
-  A "mm-hmm" from the candidate in the middle of a long request doesn't count against it: the reply decides. Unclear turns are left out. The labels are a heuristic: read the failures before trusting a pass rate.
+  A "mm-hmm" from the candidate in the middle of a long request doesn't count against it: the reply decides. A trivial interviewer turn without a question mark, followed by three or more candidate words, is also unclear unless the timing already identifies it as a backchannel. The candidate may simply be continuing an answer. Unclear turns are left out. The labels are a heuristic: read the failures before trusting a pass rate.
 - **Suites.** Each file's cases have `suite` = `transcript:<file name>` and IDs derived from the file name and the turn's start, so re-importing replaces that file's cases (`EvalStore.replace`) and keeps the IDs of unchanged turns, and an eval run can say which cases now pass or fail after a change to turn splitting.
 - **Summary.** Each file prints its minutes, interviewer turns, turns the pre-check skips for free, turns that end mid-sentence, about the early checks live would make (`TranscriptImport.earlyChecks`, by `EarlyCheck` as live, though live checks only when speech becomes final: once the turn has run 5 s with 10 words said and the speech so far passes the pre-check, then again, at least 3 s apart and up to 8 times, whenever what was said since sounds like a question, as if no check found one) and the label counts. `--dry-run` prints this without saving.
 

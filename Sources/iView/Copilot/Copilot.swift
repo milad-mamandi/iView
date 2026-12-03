@@ -97,8 +97,8 @@ final class Copilot {
     @ObservationIgnored private var earlyCheckWanted = false
     /// A check waiting out the re-check interval, so speech that arrived meanwhile isn't dropped.
     @ObservationIgnored private var earlyRecheck: Task<Void, Never>?
-    /// Answers rewritten from an early draft: when they finish, the ledger is rebuilt without the draft's facts.
-    @ObservationIgnored private var rewrittenFromDraft: Set<UUID> = []
+    /// Revised answers: when they finish, the ledger is rebuilt without the draft's facts.
+    @ObservationIgnored private var revisedAnswers: Set<UUID> = []
 
     /// The least time between early checks of a turn: `EarlyCheck.recheckSeconds` (tests shorten it).
     @ObservationIgnored var earlyRecheckSeconds = EarlyCheck.recheckSeconds
@@ -126,7 +126,7 @@ final class Copilot {
         early = nil
         turnChecks = nil
         earlyCheckWanted = false
-        rewrittenFromDraft = []
+        revisedAnswers = []
         currentIndex = nil
         ledger = context.profile?.prep?.ledger ?? []
         adopt(context.profile, force: true, trace: false) // the session start already records the profile
@@ -303,11 +303,14 @@ final class Copilot {
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         Trace.log(TraceType.uiAction, ["action": "ask", "text": .string(q)])
+        classifyTask?.cancel()
+        detecting = false
         if let lock = modeLock { startAnswer(question: q, mode: lock, isFollowUp: false, trigger: .typed); return }
         detecting = true
         let detector = QuestionDetector(llm: host.llm)
-        Task {
+        classifyTask = Task {
             let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, answerNow: true)
+            guard !Task.isCancelled else { return }
             detecting = false
             startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: .typed)
         }
@@ -378,7 +381,6 @@ final class Copilot {
         Trace.log(TraceType.answerUpdate, answerID: id, ["question": .string(question), "previous": Trace.blob(draft),
                                                          "partial": .bool(answers[i].isActive)])
         answers[i].question = question
-        rewrittenFromDraft.insert(id)
         rewrite(id, request: plan.updateRequest(draft: draft, question: question), purpose: .update, keepingDraft: draft)
         return true
     }
@@ -388,13 +390,15 @@ final class Copilot {
     /// saying it), and the rewrite shows from the first word that differs; without, the script restarts.
     private func rewrite(_ id: UUID, request: LLMRequest, purpose: LLMPurpose, keepingDraft draft: String?) {
         guard let role = plans[id]?.role else { return }
+        let previous = answers.first { $0.id == id }?.full
         cancel(id)
+        revisedAnswers.insert(id)
         mutate(id) { a in
             a.status = .streaming
             a.verification = nil
             if draft == nil { a.full = "" }
         }
-        tasks[id] = [stream(id: id, role: role, into: \.full, request: request, purpose: purpose, finishesAnswer: true, keepingDraft: draft)]
+        tasks[id] = [stream(id: id, role: role, into: \.full, request: request, purpose: purpose, finishesAnswer: true, keepingDraft: draft, previous: previous)]
     }
 
     func recap() {
@@ -419,7 +423,7 @@ final class Copilot {
     /// Streams a request into one of an answer's texts. With `keepingDraft`, the draft is shown until the
     /// new text stops repeating it (see `rewrite`).
     private func stream(id: UUID, role: ModelRole, into key: WritableKeyPath<CopilotAnswer, String>,
-                        request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool, keepingDraft draft: String? = nil) -> Task<Void, Never> {
+                        request: LLMRequest, purpose: LLMPurpose, finishesAnswer: Bool, keepingDraft draft: String? = nil, previous: String? = nil) -> Task<Void, Never> {
         let llm = host.llm
         return Task {
             var text = ""
@@ -438,6 +442,10 @@ final class Copilot {
                     if finishesAnswer, id == current?.id { retrack() }
                 }
                 guard !Task.isCancelled, finishesAnswer else { return }
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    if let previous { mutate(id) { $0[keyPath: key] = previous } }
+                    throw LLMError.badResponse("an empty reply")
+                }
                 if draft != nil { mutate(id) { $0[keyPath: key] = text } }
                 mutate(id) { $0.status = .done }
                 didFinish(id)
@@ -447,7 +455,7 @@ final class Copilot {
                     mutate(id) { $0.status = .failed; $0.error = error.localizedDescription }
                     Trace.log(TraceType.answerFailed, answerID: id, ["error": .string(error.localizedDescription)])
                 } else {
-                    Log.warning(.copilot, "Instant line failed: \(error.localizedDescription)")
+                    Log.warning(.copilot, "Instant line failed")
                 }
             }
         }
@@ -470,18 +478,20 @@ final class Copilot {
         let request = answerPrompt(host.copilotSettings).verifyRequest(answer: a.full)
         let llm = host.llm
         let id = a.id
-        Task {
+        let verification = Task {
             if let text = try? await llm.complete(.fast, request, purpose: .verify, answerID: id) {
+                guard !Task.isCancelled else { return }
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 Trace.log(TraceType.answerVerify, answerID: id, ["ok": .bool(t.uppercased().hasPrefix("OK")), "text": .string(t)])
                 mutate(id) { $0.verification = t.uppercased().hasPrefix("OK") ? CopilotAnswer.consistent : t }
             }
         }
+        tasks[id, default: []].append(verification)
     }
 
     private func recordLedger(from a: CopilotAnswer) {
         // A rewrite replaces its draft's claims rather than adding to them, as replay rebuilds the ledger.
-        if rewrittenFromDraft.remove(a.id) != nil {
+        if revisedAnswers.remove(a.id) != nil {
             ledger = LedgerBuilder.ledger(before: .distantFuture, answers: answers.filter { $0.status == .done },
                                           profile: host.sessionContext.profile)
         } else {

@@ -12,6 +12,7 @@ struct EvalRunner {
         var detail: String
         var score: Int?
         var output: String
+        var detectionFailure: String?
     }
 
     /// Runs every case and returns the results in the cases' order. Detection cases (one small call each)
@@ -50,7 +51,18 @@ struct EvalRunner {
                     pass = false; why += "; expected question “\(eq)”"
                 }
             }
-            return Result(caseID: c.id, kind: .detection, title: c.title, pass: pass, detail: why, score: nil, output: d.text)
+            var failure: String?
+            if !pass {
+                switch d {
+                case .skipped(let reason): failure = "Missed · prefilter (" + reason.rawValue + ")"
+                case .noQuestion: failure = "Missed · model found no question"
+                case .repeatQuestion: failure = "Missed · repeat check"
+                case .failed, .unknown: failure = "Missed · detection unavailable"
+                case .answered, .fallback: failure = c.shouldAnswer == false ? "Unwanted answer" : "Question or mode mismatch"
+                }
+            }
+            return Result(caseID: c.id, kind: .detection, title: c.title, pass: pass, detail: why, score: nil,
+                          output: d.text, detectionFailure: failure)
         case .answer:
             do {
                 let plan = c.answerPlan
@@ -78,6 +90,10 @@ struct EvalRunner {
             let r = results.filter { $0.kind == kind }
             guard !r.isEmpty else { continue }
             md += "- \(kind.rawValue): \(r.filter(\.pass).count)/\(r.count) pass\n"
+        }
+        let failures = Dictionary(grouping: results.compactMap(\.detectionFailure), by: { $0 })
+        for (reason, cases) in failures.sorted(by: { $0.key < $1.key }) {
+            md += "- \(reason): \(cases.count)\n"
         }
         md += "\n"
         for r in results.sorted(by: { !$0.pass && $1.pass }) {

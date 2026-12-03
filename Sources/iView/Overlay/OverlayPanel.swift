@@ -26,14 +26,16 @@ final class OverlayPanel: NSPanel {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         [.closeButton, .miniaturizeButton, .zoomButton].forEach { standardWindowButton($0)?.isHidden = true }
-        minSize = NSSize(width: 400, height: 320)
 
-        let host = NSHostingView(rootView: rootView)
+        let minimum = NSSize(width: 400, height: 320)
+        let host = NSHostingView(rootView: rootView.frame(minWidth: minimum.width, minHeight: minimum.height))
+        host.sizingOptions = [.minSize]
         host.wantsLayer = true
         host.layer?.cornerRadius = OV.panelRadius
         host.layer?.cornerCurve = .continuous
         host.layer?.masksToBounds = true
         contentView = host
+        minSize = minimum
 
         setFrameAutosaveName("iViewOverlay")
         if !setFrameUsingName("iViewOverlay"), let screen = NSScreen.main {

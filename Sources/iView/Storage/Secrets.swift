@@ -29,6 +29,7 @@ struct SecretsFile: Codable, Equatable {
     var keys: [String: String] = [:]
     /// The one-time copy from the Keychain (earlier versions) is done; never touch the Keychain again.
     var keychainImported = false
+    var needsBackup = false
 
     enum CodingKeys: String, CodingKey { case keys, keychainImported }
 }
@@ -36,7 +37,11 @@ struct SecretsFile: Codable, Equatable {
 extension SecretsFile {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        keys = (try? c.decode([String: String].self, forKey: .keys)) ?? [:]
+        if c.contains(.keys) {
+            let entries = try c.decode([String: Lossy<String>].self, forKey: .keys)
+            keys = entries.compactMapValues(\.value)
+            needsBackup = keys.count != entries.count
+        }
         keychainImported = (try? c.decode(Bool.self, forKey: .keychainImported)) ?? false
     }
 }
@@ -130,6 +135,14 @@ enum Secrets {
         lock.withLock {
             var file: SecretsFile
             if let loaded = load() {
+                if loaded.needsBackup {
+                    let aside = fileURL.appendingPathExtension("unreadable-" + UUID().uuidString)
+                    guard let original = try? Data(contentsOf: fileURL),
+                          FileManager.default.createFile(atPath: aside.path, contents: original, attributes: [.posixPermissions: 0o600]) else {
+                        Log.error(.storage, "Unable to preserve damaged credentials")
+                        return false
+                    }
+                }
                 file = loaded
             } else {
                 let aside = fileURL.deletingLastPathComponent()
