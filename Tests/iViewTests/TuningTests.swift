@@ -167,6 +167,19 @@ func scriptedLLM(judge: String = #"{"winner":"B","scoreA":4,"scoreB":8,"reason":
 }
 
 struct ReplayerTests {
+    @Test func overlappingAnswersOnlySeeAlreadyCompletedFacts() {
+        var trace = TraceBuilder()
+        let first = UUID()
+        trace.add(TraceType.answerStart, at: 1, answer: first, ["question": "First?"])
+        let second = trace.answer(at: 2, full: "We ⟦shipped early⟧.", doneAt: 3)
+        let late = trace.blob("We ⟦hired six⟧.")
+        trace.add(TraceType.answerDone, at: 3, answer: first, ["full": late])
+        let third = trace.answer(at: 3)
+        let cases = Replayer.answerCases(RecordedSession(record: nil, timeline: trace.timeline), flaggedOnly: false)
+        #expect(cases.first { $0.answer.id == second }?.prompt.ledger.isEmpty == true)
+        #expect(cases.first { $0.answer.id == third }?.prompt.ledger.map(\.detail) == ["We shipped early.", "We hired six."])
+    }
+
     func missedQuestionSession() -> (TraceBuilder, SessionRecord, UUID) {
         var b = TraceBuilder()
         let u = UUID()

@@ -131,7 +131,7 @@ struct Replayer {
         var answer: CopilotAnswer
         var interviewer: String
         var mode: InterviewMode
-        /// The tier of the answer this one followed (a follow-up never drops below it).
+        /// The tier of the answer this one followed.
         var previousTier: AnswerTier?
         /// Tier, model role and requests, planned exactly as the live copilot plans them.
         var plan: AnswerPlan
@@ -178,6 +178,8 @@ struct Replayer {
             retrievers[p?.version] = r
             return r
         }
+        let ledgerInputs = s.timeline.completedAnswersAtStart()
+        let recordOnly = answers.filter { ledgerInputs[$0.id] == nil }
         return answers.compactMap { a in
             // Cut-off answers aren't a fair "original" to judge a new answer against.
             guard a.kind == .answer, !a.full.isEmpty, a.status != .cancelled else { return nil }
@@ -195,7 +197,10 @@ struct Replayer {
             let isFollowUp = detection?["isFollowUp"]?.bool ?? false
             let previousTier = answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
             let builder = AnswerPrompt(profile: profile, settings: settings,
-                                       ledger: LedgerBuilder.ledger(before: moment, answers: answers, profile: profile),
+                                       ledger: LedgerBuilder.ledger(before: .distantFuture,
+                                           answers: ledgerInputs[a.id].map { completed in
+                                               recordOnly.filter { $0.createdAt < moment } + completed
+                                           } ?? answers.filter { $0.createdAt < moment }, profile: profile),
                                        conversation: Transcript.format(upTo, maxChars: AnswerPrompt.conversationChars),
                                        lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever(for: profile),
                                        rightNow: s.localFacts(at: moment)?.promptBlock(moment) ?? "")

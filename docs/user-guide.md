@@ -161,8 +161,8 @@ You don't need to know the interview type in advance. Each question's type is de
 | Balanced | The main model, light thinking | Behavioral, motivation, resume deep-dives, technical concepts, AI tools, quizzes, SQL, product |
 | Deep | The main model, more thinking and room for code | Coding, system design |
 
-- The instant first line (fast model) covers the wait on Balanced and Deep answers; Fast answers skip it because they arrive about as quickly.
-- A follow-up never gets a lower tier than the answer it follows, so the thread stays consistent.
+- The optional opener gives you a single sentence while a new Balanced or Deep answer starts. Follow-ups skip the opener call.
+- Automatic short factual résumé follow-ups use Fast unless you set a résumé tier. Other follow-ups retain at least the previous tier. A new automatic follow-up waits behind the script you are reading. Choose **Latest** when you are ready.
 - Screenshots always go to the vision model.
 - Change any tier, or turn routing off, in Settings → Models → By question type, or from Model in the toolbar's context pill.
 
@@ -170,7 +170,7 @@ You don't need to know the interview type in advance. Each question's type is de
 
 iView estimates what each session costs you, from the token counts every model call reports and the providers' list prices:
 
-- **During a session:** the overlay shows the running estimate next to the transcription engine (for example `$ 0.18`). Hover it for the breakdown: model calls by purpose (answers, first lines, question detection…) and Deepgram transcription.
+- **During a session:** the overlay shows the running estimate next to the transcription engine (for example `$ 0.18`). Secondary-click it for the breakdown: model calls by purpose (answers, first lines, question detection…) and Deepgram transcription.
 - **When it ends:** the "Session saved" notice says what it cost.
 - **Afterwards:** Session History shows each session's cost in the list and in its header (hover ⓘ for the breakdown), and **Total so far** under the list. A session's cost includes its coaching report and Copilot QA, which are written after it ends.
 

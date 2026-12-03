@@ -108,6 +108,20 @@ struct ModelRoutingTests {
         #expect(prompt(twoStage: false).plan(question: "q", mode: .behavioral, isFollowUp: false, previousTier: nil).instant == nil)
     }
 
+    @Test func resumeFollowUpsSkipTheOpenerAndUseFastUnlessOverridden() {
+        let plan = prompt().plan(question: "What was your role?", mode: .resumeDeepDive, isFollowUp: true, previousTier: .deep)
+        #expect(plan.role == .fast && plan.instant == nil)
+        let complex = prompt().plan(question: "Why did you choose the smaller model?", mode: .resumeDeepDive, isFollowUp: true, previousTier: .balanced)
+        #expect(complex.role == .main && complex.instant == nil)
+        let multipart = prompt().plan(question: "What bottleneck did you find, and how did you prove the fix worked?",
+                                      mode: .resumeDeepDive, isFollowUp: true, previousTier: .deep)
+        #expect(multipart.tier == .deep)
+        var routing = ModelRouting()
+        routing.tiers[.resumeDeepDive] = .balanced
+        #expect(AnswerPrompt.tier(for: .resumeDeepDive, kind: .answer, isFollowUp: true, previous: .deep, routing: routing) == .balanced)
+        #expect(prompt().plan(question: "Design the cache", mode: .systemDesign, isFollowUp: true, previousTier: .balanced).instant == nil)
+    }
+
     @Test func followUpsKeepTheirTierAndRefineKeepsTheModel() {
         let p = prompt()
         let followUp = p.plan(question: "Why that cache?", mode: .smallTalk, isFollowUp: true, previousTier: .deep)

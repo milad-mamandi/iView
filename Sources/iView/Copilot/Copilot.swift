@@ -323,8 +323,11 @@ final class Copilot {
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
                      trigger: AnswerTrigger = .manual) -> UUID {
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
-        cancelStreaming(supersededBy: answer.id)
-        logTeleprompter()
+        let hasVisibleText = current.map { !$0.full.isEmpty || !$0.instant.isEmpty } ?? false
+        let keepReading = trigger.isAutomatic && hasVisibleText &&
+            (isFollowUp || currentIndex != answers.indices.last)
+        cancelStreaming(supersededBy: answer.id, keeping: keepReading ? current?.id : nil)
+        if !keepReading { logTeleprompter() }
         adopt(host.sessionContext.profile)
         answer.screenshotCount = images.count
         // A prepared answer that matches the question shows instantly as the first line (not before a quiz answer).
@@ -340,11 +343,13 @@ final class Copilot {
             "modeLocked": .bool(modeLock != nil), "tier": .string(plan.tier.rawValue), "model": .s(answer.model),
         ])
         answers.append(answer)
-        currentIndex = answers.count - 1
-        host.answerWillShow()
-        stageIndex = 0
+        if !keepReading {
+            currentIndex = answers.count - 1
+            host.answerWillShow()
+            stageIndex = 0
+            resetTracking()
+        }
         detectionNote = nil
-        resetTracking()
         plans[answer.id] = plan
 
         var started: [Task<Void, Never>] = []
@@ -509,8 +514,8 @@ final class Copilot {
         tasks[id] = nil
     }
 
-    private func cancelStreaming(supersededBy next: UUID? = nil) {
-        for a in answers where a.isActive {
+    private func cancelStreaming(supersededBy next: UUID? = nil, keeping retained: UUID? = nil) {
+        for a in answers where a.isActive && a.id != retained {
             cancel(a.id)
             Trace.log(TraceType.answerCancelled, answerID: a.id, [
                 "supersededBy": .id(next), "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
@@ -558,6 +563,16 @@ final class Copilot {
         currentIndex = j
         stageIndex = delta < 0 && answers[j].mode == .systemDesign ? max(0, ScriptParser.stages(answers[j].full).count - 1) : 0
         resetTracking()
+        retrack()
+    }
+
+    func showLatestAnswer() {
+        guard let latest = answers.indices.last, currentIndex != latest else { return }
+        logTeleprompter()
+        currentIndex = latest
+        stageIndex = 0
+        resetTracking()
+        retrack()
     }
 
     /// Shows a system-design stage; teleprompter tracking follows the stage on screen.

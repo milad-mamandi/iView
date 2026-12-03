@@ -231,6 +231,10 @@ struct AnswerCard: View {
                 } label: { Image(systemName: "ellipsis") }
                 .chipMenu().accessibilityLabel("Answer actions").tip("Refine or copy answer")
             }
+            if let index = copilot.currentIndex, index < copilot.answers.count - 1 {
+                Button("Latest") { copilot.showLatestAnswer() }.chip(OV.accent)
+                    .accessibilityLabel("Read the latest answer")
+            }
             if copilot.answers.count > 1 {
                 HStack(spacing: 0) {
                     Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
@@ -273,13 +277,12 @@ private struct InstantBlock: View {
     let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("SAY FIRST").overlayEyebrow()
+            Text("OPTIONAL OPENER").overlayEyebrow()
             MarkedTextView(text: text, size: 14)
         }
         .padding(.horizontal, 11).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.accent.opacity(0.11)))
-        .overlay(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).strokeBorder(OV.accent.opacity(0.22)))
+        .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(Color.white.opacity(0.04)))
     }
 }
 
@@ -356,7 +359,7 @@ private struct StagedScript: View {
             HStack(spacing: 4) {
                 ForEach(Array(stages.enumerated()), id: \.offset) { idx, s in
                     Button { state.copilot.setStage(idx) } label: {
-                        Text("\(idx + 1)").font(.system(size: 10.5, weight: .bold)).frame(width: 20, height: 18)
+                        Text("\(idx + 1)").font(.system(size: 10.5, weight: .bold)).frame(width: 25, height: 24).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(idx == i ? Color.black.opacity(0.8) : OV.text)
