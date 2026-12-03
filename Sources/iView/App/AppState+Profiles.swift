@@ -37,16 +37,21 @@ extension AppState {
         Task {
             defer { setupInProgress.remove(p.id) }
             if !p.jdSourceURL.isEmpty, p.jobDescription.isEmpty, let text = try? await DocumentImporter.text(fromWeb: p.jdSourceURL) {
-                if var current = profiles.profile(p.id) { current.jobDescription = text; profiles.update(current) }
+                if var current = profiles.profile(p.id), current.jobDescription.isEmpty {
+                    current.jobDescription = text
+                    profiles.update(current)
+                }
             }
             if let current = profiles.profile(p.id) {
-                var updated = current
+                var fields: ProfileAutofill.Fields?
                 do {
-                    ProfileAutofill.apply(try await ProfileAutofill.extract(from: current, llm: llm), to: &updated)
+                    fields = try await ProfileAutofill.extract(from: current, llm: llm)
                 } catch {
-                    Log.warning(.app, "Profile autofill failed: \(error.localizedDescription)")
+                    Log.warning(.app, "Profile autofill failed")
                     show(.warning, "Read your name and location from the resume, but couldn't fill the rest: \(error.localizedDescription)")
                 }
+                guard var updated = profiles.profile(p.id) else { return }
+                if let fields { ProfileAutofill.apply(fields, to: &updated) }
                 if updated.name == Profile().name {
                     let base = (resume.name as NSString).deletingPathExtension
                     let named = [updated.candidateName, updated.targetRole].filter { !$0.isEmpty }.joined(separator: " – ")
