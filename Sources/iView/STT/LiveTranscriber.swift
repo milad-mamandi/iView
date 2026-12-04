@@ -3,12 +3,62 @@ import Foundation
 import Observation
 
 /// Thread-safe holder so the audio thread can feed whichever engine is current.
-private final class EngineSlot: @unchecked Sendable {
+final class EngineSlot: @unchecked Sendable {
     private let lock = NSLock()
-    private var _engine: STTEngine?
-    var engine: STTEngine? {
-        get { lock.withLock { _engine } }
-        set { lock.withLock { _engine = newValue } }
+    private var engine: STTEngine?
+    private var buffering = false
+    private var pending: [AVAudioPCMBuffer] = []
+    private var seconds = 0.0
+    private let limit: TimeInterval
+
+    init(limit: TimeInterval = 10) { self.limit = limit }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        let live: STTEngine? = lock.withLock {
+            guard buffering else { return engine }
+            guard buffer.frameLength > 0, let copy = buffer.deepCopy() else { return nil }
+            pending.append(copy)
+            seconds += duration(copy)
+            while seconds > limit, !pending.isEmpty {
+                seconds -= duration(pending.removeFirst())
+            }
+            return nil
+        }
+        live?.append(buffer)
+    }
+
+    private func duration(_ buffer: AVAudioPCMBuffer) -> Double {
+        Double(buffer.frameLength) / buffer.format.sampleRate
+    }
+
+    /// The session actor owns engine changes. Capture keeps queuing until replay catches up.
+    func install(_ replacement: STTEngine) {
+        while true {
+            let batch: [AVAudioPCMBuffer] = lock.withLock {
+                guard !pending.isEmpty else {
+                    engine = replacement
+                    buffering = false
+                    return []
+                }
+                let batch = pending
+                pending = []
+                seconds = 0
+                return batch
+            }
+            guard !batch.isEmpty else { return }
+            for buffer in batch { replacement.append(buffer) }
+        }
+    }
+
+    func detach(bufferDuringHandoff: Bool) -> STTEngine? {
+        lock.withLock {
+            let previous = engine
+            engine = nil
+            buffering = bufferDuringHandoff
+            pending = []
+            seconds = 0
+            return previous
+        }
     }
 }
 
@@ -146,7 +196,7 @@ final class LiveTranscriber {
     private func startMic(voiceProcessing: Bool) throws {
         let mic = MicCapture(echoCancellation: voiceProcessing)
         mic.onBuffer = { [weak self, slot = slots[.me]!, rec = recorderSlot] buffer in
-            slot.engine?.append(buffer)
+            slot.append(buffer)
             rec.recorder?.append(buffer, from: .me)
             self?.recordLevel(buffer, .me)
         }
@@ -190,7 +240,7 @@ final class LiveTranscriber {
         guard !Task.isCancelled else { return }
         let system = SystemAudioTap()
         system.onBuffer = { [weak self, slot = slots[.interviewer]!, rec = recorderSlot] buffer in
-            slot.engine?.append(buffer)
+            slot.append(buffer)
             rec.recorder?.append(buffer, from: .interviewer)
             self?.recordLevel(buffer, .interviewer)
         }
@@ -355,9 +405,8 @@ final class LiveTranscriber {
         }
     }
 
-    private func stopEngines() async {
-        let previous = slots.values.compactMap(\.engine)
-        for slot in slots.values { slot.engine = nil }
+    private func stopEngines(bufferDuringHandoff: Bool = false) async {
+        let previous = slots.values.compactMap { $0.detach(bufferDuringHandoff: bufferDuringHandoff) }
         for engine in previous { await engine.stop() }
     }
 
@@ -393,7 +442,7 @@ final class LiveTranscriber {
                 try await fallBackToOnDevice(after: error, id: id)
                 return
             }
-            slots[speaker]!.engine = engine
+            slots[speaker]!.install(engine)
             engineName = engine.name
         }
         onDeepgram = kind != .onDevice
@@ -402,8 +451,13 @@ final class LiveTranscriber {
     /// Replaces every engine with on-device ones (Deepgram failed to start, or dropped mid-session).
     private func fallBackToOnDevice(after error: Error, id: UUID) async throws {
         try checkCapture(id)
-        await stopEngines() // including any already started for the other speaker
-        try await startEngines(useDeepgram: false, id: id)
+        await stopEngines(bufferDuringHandoff: true)
+        do {
+            try await startEngines(useDeepgram: false, id: id)
+        } catch {
+            if captureID == id { await stopEngines() }
+            throw error
+        }
         Trace.log(TraceType.sttEngine, ["state": "fallback", "from": "Deepgram", "engine": .string(engineName),
                                         "error": .string(error.localizedDescription)])
     }
@@ -419,7 +473,7 @@ final class LiveTranscriber {
         }
         let id = captureID
         switchingToLocal = true
-        onNotice?(.warning, "Lost Deepgram connection. Switched to on-device speech.")
+        onNotice?(.warning, "Lost Deepgram connection. Switching to on-device speech.")
         Task {
             defer { if id == captureID { switchingToLocal = false } }
             do {
