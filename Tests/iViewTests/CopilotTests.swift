@@ -58,6 +58,16 @@ import Foundation
         #expect(stages[1].body.contains("100M"))
     }
 
+    @Test func sharedPhraseAloneCannotAdvanceTwoLongBullets() {
+        let points = ScriptParser.points("""
+        Customer support tickets helped identify billing issues during the migration rollout.
+        Customer support tickets showed different retention patterns across enterprise accounts.
+        """)
+        var tracker = TeleprompterTracker(points: points)
+        let changed = tracker.hear("customer support tickets")
+        #expect(!changed)
+    }
+
     @Test func paraphrasedLongBulletCanMatchItsDistinctivePhrase() {
         let points = ScriptParser.points("I want production engineering roles with scoring pipelines, monitoring, retraining, controlled releases and ownership across the entire deployment lifecycle.")
         var tracker = TeleprompterTracker(points: points)

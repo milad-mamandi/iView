@@ -66,12 +66,16 @@ struct TeleprompterTracker {
     private var pointWords: [Int: Set<String>] = [:]
 
     init(points: [ScriptPoint], carrying previous: TeleprompterTracker? = nil) {
+        var phraseCounts: [[String]: Int] = [:]
         for p in points where p.kind == .text {
             let tokens = Retriever.tokens(MarkedText.plain(p.text))
             let words = Set(tokens)
-            pointPhrases[p.id] = Self.phrases(tokens)
+            let phrases = Self.phrases(tokens)
+            pointPhrases[p.id] = phrases
+            for phrase in phrases { phraseCounts[phrase, default: 0] += 1 }
             if words.count >= 2 { pointWords[p.id] = words }
         }
+        pointPhrases = pointPhrases.mapValues { $0.filter { phraseCounts[$0] == 1 } }
         if let previous {
             covered = previous.covered.filter { pointWords[$0] != nil }
             spoken = previous.spoken

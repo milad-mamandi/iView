@@ -151,7 +151,7 @@ With **Double-check answers** on, each finished answer is checked by the fast mo
 
 ## Teleprompter
 
-`ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window, or a finished utterance repeats three consecutive distinct content words of at least five letters from the point. Covered points dim. When speech advances the highlight, the answer scrolls the next point into view. Coverage carries over while the script is still streaming.
+`ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window, or a finished utterance repeats a phrase unique to that point containing three consecutive distinct content words of at least five letters. Covered points dim. When speech advances the highlight, the answer scrolls the next point into view. Coverage carries over while the script is still streaming.
 
 **Say next.** `Copilot.sayNext(at:)` returns the next point when you've stalled: you spoke during this answer, then paused for 1.5 s or more, and covered nothing new for 4 s or more. The overlay shows it as a SAY NEXT line in a reserved space below the script, so pauses do not shift the text. Strong interim speech matches can advance coverage before the final transcript arrives.
 
