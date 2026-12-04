@@ -132,7 +132,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 | `verifierContradiction` | wrongFacts | The verifier didn't say OK |
 | `scriptUnused` | weakAnswer | Coverage under 20% of 3 or more points while you spoke for 20 s or more |
 | `sttLost` / `sttFallback` / `systemAudioFailed` | transcriptError | From `stt.engine` |
-| `deadChannel` | transcriptError | A channel never carried any sound (`audio.silent` with `neverHeard`) |
+| `deadChannel` | transcriptError | A channel never carried sound while the other side spoke for the configured turn count (minimum one), with no later recovery |
 | `silentChannel` | transcriptError | A working channel silent for 45 s or more while the other side took at least 2 turns (both adjustable; 0 turns flags any such silence) |
 
 Flags of the same category within 15 s are deduplicated.

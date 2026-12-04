@@ -25,7 +25,7 @@ extension AppState {
         startupTask = Task {
             guard !Task.isCancelled else { return }
             do {
-                try await transcriber.start(settings: effectiveSettings)
+                try await transcriber.start(settings: effectiveSettings, captureInterviewer: !mock)
                 guard !Task.isCancelled else { return }
                 warnings = transcriber.takeStartWarnings() + warnings
                 // One notice, so start-up problems aren't replaced by "Listening" a moment later.
