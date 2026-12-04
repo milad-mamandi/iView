@@ -135,7 +135,12 @@ final class LiveTranscriber {
 
     init(transcript: Transcript) { self.transcript = transcript }
 
-    func start(settings: AppSettings) async throws {
+    @ObservationIgnored private var captureInterviewer = true
+
+    private func captures(_ speaker: Speaker) -> Bool { speaker == .me || captureInterviewer }
+
+    func start(settings: AppSettings, captureInterviewer: Bool = true) async throws {
+        self.captureInterviewer = captureInterviewer
         try Task.checkCancellation()
         let id = UUID()
         captureID = id
@@ -178,14 +183,17 @@ final class LiveTranscriber {
         silentWhilePlaying = 0
         levelLock.withLock { buffersSeen = [:]; soundSeen = [] }
         try startMic(voiceProcessing: settings.echoCancellation)
-        await startSystemAudio()
+        if captureInterviewer { await startSystemAudio() }
         try checkCapture(id)
         deviceListener = DefaultDeviceListener(
             output: { [weak self] in self?.scheduleRestart(.interviewer, reason: "output device changed") },
             input: { [weak self] in self?.scheduleRestart(.me, reason: "input device changed") })
         healthTask = Task { [weak self] in
             // Early and then every few seconds until both channels have carried sound.
-            for wait in [4, 4] + Array(repeating: 8, count: 40) {
+            var checks = 0
+            while !Task.isCancelled {
+                let wait = checks < 2 ? 4 : 8
+                checks += 1
                 try? await Task.sleep(for: .seconds(wait))
                 guard let self, self.running, !Task.isCancelled else { return }
                 if self.checkHealth() { return }
@@ -264,7 +272,7 @@ final class LiveTranscriber {
 
     /// Restarts one channel's capture shortly after a device change (changes come in bursts).
     private func scheduleRestart(_ speaker: Speaker, reason: String) {
-        guard running, useAudioDevices else { return }
+        guard running, useAudioDevices, captures(speaker) else { return }
         restartTask[speaker]?.cancel()
         restartTask[speaker] = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
@@ -301,7 +309,14 @@ final class LiveTranscriber {
     /// carried sound (nothing left to watch).
     private func checkHealth() -> Bool {
         let (counts, sound) = levelLock.withLock { (buffersSeen, soundSeen) }
-        if mic != nil, !sound.contains(.me) {
+        let now = Date()
+        func conversationUnderway(on speaker: Speaker) -> Bool {
+            let turns = transcript.utterances.filter { $0.speaker == speaker }
+            return turns.count >= max(2, settings.autoFlags.silentChannelOtherTurns)
+                && turns.first.map { now.timeIntervalSince($0.start) >= silence.reportAfter } == true
+        }
+        if mic != nil, !sound.contains(.me),
+           counts[.me, default: 0] == 0 || conversationUnderway(on: .interviewer) {
             if mic?.echoCancellation == true, !reported.contains("micVoiceProcessing") {
                 // Voice processing sometimes yields silence (some Bluetooth headsets, another app holding the mic).
                 reported.insert("micVoiceProcessing")
@@ -322,19 +337,24 @@ final class LiveTranscriber {
                 } else {
                     report("tapDead", .error, "System audio capture isn't delivering any audio, so the interviewer can't be heard. Stop and start the session; if it persists, restart the Mac's audio (or the Mac).")
                 }
-            } else if SystemAudioPermission.status != .authorized, SystemAudioTap.otherProcessIsPlaying() {
+            } else if conversationUnderway(on: .me) {
                 // Exact zeros while another app outputs audio, without a known grant. Call apps keep
                 // their output running through silence (a lobby, nobody talking yet), so only a
                 // silence that lasts several checks counts, and it's said as a likelihood.
+                guard SystemAudioPermission.status != .authorized, SystemAudioTap.otherProcessIsPlaying() else {
+                    silentWhilePlaying = 0
+                    report("interviewerQuiet", .warning, "No interviewer audio yet. If the call has started, check that its sound is playing on this Mac.")
+                    return false
+                }
                 silentWhilePlaying += 1
                 if silentWhilePlaying >= 3 {
-                    report("systemAudioSilent", .warning, "Another app is playing audio but iView hears only silence. If the interviewer is talking, iView probably lacks permission to record system audio. \(SystemAudioPermission.howToAllow)")
+                    report("interviewerQuiet", .warning, "Another app is playing audio but iView hears only silence. If the interviewer is talking, iView probably lacks permission to record system audio. \(SystemAudioPermission.howToAllow)")
                 }
             } else {
                 silentWhilePlaying = 0
             }
         }
-        return sound.contains(.me) && sound.contains(.interviewer)
+        return sound.contains(.me) && (!captureInterviewer || sound.contains(.interviewer))
     }
 
     private func report(_ key: String, _ kind: NoticeKind, _ text: String) {
@@ -416,7 +436,7 @@ final class LiveTranscriber {
         let key = engines.deepgramKey()
         if settings.stt == .deepgram && key == nil { throw STTError.deepgramKeyMissing }
         let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0) } ?? .onDevice : .onDevice
-        for speaker in [Speaker.me, .interviewer] {
+        for speaker in [Speaker.me, .interviewer] where captures(speaker) {
             let engine = engines.make(kind, settings.language)
             engine.onEvent = { [weak self] event in
                 Task { @MainActor in
@@ -508,7 +528,7 @@ final class LiveTranscriber {
 
     /// Takes one level sample per channel (raw RMS): updates the meters and the silence watch.
     func noteLevels(_ raw: [Speaker: Float], at now: Date) {
-        for speaker in [Speaker.me, .interviewer] {
+        for speaker in [Speaker.me, .interviewer] where captures(speaker) {
             let target = min(1, (raw[speaker] ?? 0) * 6)
             levels[speaker] = max(target, (levels[speaker] ?? 0) * 0.6)
             noteSilence(silence.observe(speaker, level: target, at: now))
@@ -523,9 +543,6 @@ final class LiveTranscriber {
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "silent",
                                               "since": .string(Tracer.timestamp.string(from: since)), "neverHeard": .bool(neverHeard)])
             Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(silence.reportAfter)) s")
-            if speaker == .interviewer, neverHeard, useAudioDevices { // not a pause while you answer
-                report("interviewerQuiet", .warning, "No interviewer audio yet (\(Int(silence.reportAfter)) s). Is the call's sound playing on this Mac (not muted, not on another device)?")
-            }
         case .resumed(let speaker, let seconds)?:
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "resumed", "seconds": .n(seconds)])
         case nil:

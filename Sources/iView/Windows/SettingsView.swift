@@ -83,7 +83,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .general: "profile language auto answer instant line early verify coding"
-        case .answers: "format length tone star creativity invented custom instructions"
+        case .answers: "format length tone star carl behavioral creativity invented custom instructions"
         case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
@@ -243,9 +243,9 @@ private struct AnswerStyleSettings: View {
             Picker("Tone", selection: $state.settings.answer.tone) {
                 ForEach(AnswerTone.allCases) { Text($0.label).tag($0) }
             }
-            DetailToggle(title: "Use STAR for behavioral questions",
-                         detail: "Situation, Task, Action, Result.",
-                         isOn: $state.settings.answer.useSTAR)
+            Picker("Behavioral answer method", selection: $state.settings.answer.behavioralMethod) {
+                ForEach(BehavioralMethod.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
         }
         Section {
             Picker("Creativity", selection: $state.settings.answer.creativity) {

@@ -79,13 +79,13 @@ From top to bottom:
   - <span style="color:#1a6bd9">⟪sourced⟫</span> facts come from your resume or documents;
   - <span style="color:#d97300">⟦invented⟧</span> details were made up to fill a gap;
   - as you speak, points you've covered dim and the next one is highlighted (the teleprompter);
-  - if you pause mid-answer without covering anything new, a **SAY NEXT** line shows the next point above the script.
+  - if you pause mid-answer without covering anything new, a **SAY NEXT** line shows the next point below the script.
 
   System design answers come in stages you step through with ⇧⌘← / ⇧⌘→. The teleprompter follows the visible stage.
 - **Refine chips:** Shorter, More detail, Add an example, and ⋯ for Simpler, More technical, Add metrics; Copy on the right. Coding answers also get Explain, Debug, Optimize and Hint.
 - **Action bar:**
   - **Answer** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
-  - **Screen**: click to analyze the screen, or open its menu for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
+  - **Screen**: click to analyze the screen, or click the adjacent arrow for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.
 - **Input bar:** type a question and press Return. Click **Ask** to switch it to **Refine**, and the text becomes an instruction for the current answer.
@@ -118,7 +118,7 @@ Each question is classified into one of 16 modes. Each mode has its own answer p
 - small talk;
 - screening;
 - motivation;
-- behavioral (STAR);
+- behavioral (STAR, CARL, or freeform);
 - resume deep-dive;
 - technical concept;
 - coding;
@@ -255,7 +255,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Answer Style | Format: key points, bullets or full script | Bullets | |
 | Answer Style | Length: short, medium or long | Medium | About 20–40 s, 45–75 s or 90–120 s spoken |
 | Answer Style | Tone | Confident | Confident, friendly, formal, casual, humble |
-| Answer Style | Use STAR for behavioral questions | On | |
+| Answer Style | Behavioral answer method | STAR | CARL emphasizes what you learned. Freeform omits the labeled structure. |
 | Answer Style | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
 | Answer Style | Custom instructions | — | Applied to every answer |
 | Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; the list button shows the provider's models and can refresh them |
@@ -278,3 +278,5 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Connectors | Claude Desktop install, Claude Code command, JSON config | | See [mcp.md](mcp.md) |
 
 At short overlay heights, the transcript shows its latest line and the answer header’s ellipsis menu holds the refinement and copy actions. Background résumé autofill preserves profile edits made while the model is responding. History recalculates costs with the latest prices even when an earlier calculation is still running.
+
+With Balanced or Bold creativity, new AI project examples follow the business problem. Follow-up answers stay with the established project.

@@ -342,8 +342,13 @@ struct DeadChannelTests {
         var b = TraceBuilder()
         b.add(TraceType.audioSilent, at: 47, ["speaker": "interviewer", "state": "silent", "neverHeard": true,
                                               "since": .string(Tracer.timestamp.string(from: b.at(2)))])
+        #expect(b.signals().isEmpty)
         b.utterance(.me, "Hello, can you hear me?", from: 5, to: 8)
+        #expect(b.signals().isEmpty)
+        b.utterance(.me, "Are you there?", from: 15, to: 18)
         #expect(b.signals() == ["deadChannel"])
+        b.add(TraceType.audioSilent, at: 65, ["speaker": "interviewer", "state": "resumed"])
+        #expect(b.signals().isEmpty)
         // A channel that went quiet after working also needs the other side to keep talking.
         var quiet = TraceBuilder()
         quiet.add(TraceType.audioSilent, at: 60, ["speaker": "interviewer", "state": "silent", "neverHeard": false,

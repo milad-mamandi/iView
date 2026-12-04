@@ -187,11 +187,13 @@ enum SignalDetector {
         for e in events where e.type == TraceType.audioSilent && e["state"]?.string == "silent" {
             guard let name = e["speaker"]?.string, let speaker = Speaker(traceName: name) else { continue }
             let since = e["since"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
-            let resumed = events.first { $0.type == TraceType.audioSilent && $0["state"]?.string == "resumed"
-                && $0["speaker"]?.string == name && $0.t > e.t }?.t ?? tl.end ?? e.t
+            let recovery = events.first { $0.type == TraceType.audioSilent && $0["state"]?.string == "resumed"
+                && $0["speaker"]?.string == name && $0.t > e.t }?.t
+            let resumed = recovery ?? tl.end ?? e.t
             let seconds = resumed.timeIntervalSince(since)
             let otherTurns = utterances.filter { $0.speaker != speaker && $0.start >= since && $0.start <= resumed }.count
             if e["neverHeard"]?.bool == true {
+                guard recovery == nil, otherTurns >= max(1, th.silentOtherTurns) else { continue }
                 add("deadChannel", .transcriptError, at: since,
                     note: "No \(speaker == .me ? "microphone" : "interviewer") audio at all this session. Check the input device, or the call app's output device.")
             } else if seconds >= th.silentSeconds, otherTurns >= th.silentOtherTurns {

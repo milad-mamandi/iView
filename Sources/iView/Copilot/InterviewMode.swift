@@ -86,7 +86,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             """
         case .behavioral:
             return """
-            Behavioral question. \(a.useSTAR ? "Use STAR: one sentence of Situation, one of Task, most of the time on Actions (what *I* did, with specifics and reasoning), then a quantified Result and a one-line lesson. Label each part in bold (**Situation**, **Task**, **Action**, **Result**)." : "Tell a tight story: context, what I did and why, quantified outcome, lesson.") \
+            Behavioral question. \(a.behavioralMethod.instruction) \
             Pick the best-fitting story from the STORY BANK or LEDGER first; invent one only if none fits. For failure questions own the mistake and show what changed afterward.
             """
         case .resumeDeepDive:
@@ -175,5 +175,16 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         guard let raw else { return .general }
         let norm = raw.lowercased().replacingOccurrences(of: "[^a-z]", with: "", options: .regularExpression)
         return allCases.first { $0.rawValue.lowercased() == norm } ?? .general
+    }
+}
+
+
+extension BehavioralMethod {
+    var instruction: String {
+        switch self {
+        case .star: "Use STAR: one sentence of Situation, one of Task, most of the time on Actions (what *I* did, with specifics and reasoning), then a quantified Result and a one-line lesson. Label each part in bold (**Situation**, **Task**, **Action**, **Result**)."
+        case .freeform: "Tell a tight story: context, what I did and why, quantified outcome, lesson."
+        case .carl: "Label the four parts in bold: Context, Action, Result, Learning. Keep context brief, explain my decision and its outcome, and finish with what I learned and changed afterward."
+        }
     }
 }

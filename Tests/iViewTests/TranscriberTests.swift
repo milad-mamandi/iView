@@ -179,6 +179,14 @@ extension DataFolderTests {
         await t.stop()
     }
 
+    @Test func mockAudioOnlyTranscribesTheCandidate() async throws {
+        let fakes = FakeEngines()
+        let (t, settings, _) = transcriber(fakes, stt: .onDevice)
+        try await t.start(settings: settings, captureInterviewer: false)
+        #expect(fakes.made.count == 1)
+        await t.stop()
+    }
+
     /// A mock interview whose start really fails: nothing is left running or changed.
     @Test func aMockThatFailsToStartLeavesNothingBehind() async throws {
         useFreshDataDir()

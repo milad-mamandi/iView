@@ -58,6 +58,36 @@ import Foundation
         #expect(stages[1].body.contains("100M"))
     }
 
+    @Test func sharedPhraseAloneCannotAdvanceTwoLongBullets() {
+        let points = ScriptParser.points("""
+        Customer support tickets helped identify billing issues during the migration rollout.
+        Customer support tickets showed different retention patterns across enterprise accounts.
+        """)
+        var tracker = TeleprompterTracker(points: points)
+        let changed = tracker.hear("customer support tickets")
+        #expect(!changed)
+    }
+
+    @Test func paraphrasedLongBulletCanMatchItsDistinctivePhrase() {
+        let points = ScriptParser.points("I want production engineering roles with scoring pipelines, monitoring, retraining, controlled releases and ownership across the entire deployment lifecycle.")
+        var tracker = TeleprompterTracker(points: points)
+        let matched = tracker.hear("Mostly pipelines monitoring retraining, that's my focus")
+        #expect(matched)
+    }
+
+    @Test func provisionalSpeechFollowsStrongMatchesWithoutAccumulatingRevisions() {
+        let points = ScriptParser.points("Kafka payments migration retries")
+        var tracker = TeleprompterTracker(points: points)
+        _ = tracker.hear("Kafka payments", interim: true)
+        _ = tracker.hear("migration", interim: true)
+        _ = tracker.hear("retries")
+        #expect(tracker.covered.isEmpty)
+        let advanced = tracker.hear("Kafka payments migration retries", interim: true)
+        #expect(advanced)
+        let repeated = tracker.hear("Kafka payments migration retries")
+        #expect(!repeated)
+    }
+
     @Test func teleprompterMarksSpokenPoints() {
         let pts = ScriptParser.points("""
         - At ⟪Acme⟫ I led the payments migration to Kafka.
