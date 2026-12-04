@@ -79,16 +79,15 @@ From top to bottom:
   - <span style="color:#1a6bd9">⟪sourced⟫</span> facts come from your resume or documents;
   - <span style="color:#d97300">⟦invented⟧</span> details were made up to fill a gap;
   - as you speak, points you've covered dim and the next one is highlighted (the teleprompter);
-  - if you pause mid-answer without covering anything new, a **SAY NEXT** line shows the next point above the script.
+  - if you pause mid-answer without covering anything new, a **SAY NEXT** line shows the next point below the script.
 
   System design answers come in stages you step through with ⇧⌘← / ⇧⌘→. The teleprompter follows the visible stage.
 - **Refine chips:** Shorter, More detail, Add an example, and ⋯ for Simpler, More technical, Add metrics; Copy on the right. Coding answers also get Explain, Debug, Optimize and Hint.
 - **Action bar:**
   - **Answer** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
-  - **Screen**: click to analyze the screen, or open its menu for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
+  - **Screen**: click to analyze the screen, or click the adjacent arrow for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.
-- **Screen** analyzes the screen immediately. Click the adjacent arrow for screen tasks and screenshot queue actions.
 - **Input bar:** type a question and press Return. Click **Ask** to switch it to **Refine**, and the text becomes an instruction for the current answer.
 
 Before the first answer, the card shows what to do next (including a shortcut to add your resume if no profile is picked) and the main hotkeys.
