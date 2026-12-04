@@ -89,26 +89,34 @@ struct ScreenButtons: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        Menu {
-            ForEach(ScreenTask.allCases) { t in Button(t.label) { state.analyzeScreen(t) } }
-            Divider()
-            Button("Add Screenshot to Queue (\(state.settings.hotkeys[.addScreenshot]?.display ?? ""))") {
-                Task { await state.queueScreenshot() }
+        HStack(spacing: 2) {
+            Button {
+                state.analyzeScreen(.analyze)
+            } label: {
+                HStack(spacing: 4) {
+                    if state.capturing { ProgressView().controlSize(.mini) } else { Image(systemName: "camera.viewfinder") }
+                    Text(state.queuedShots.isEmpty ? "Screen" : "Screen +\(state.queuedShots.count)")
+                }
             }
-            if !state.queuedShots.isEmpty {
-                Button("Clear \(state.queuedShots.count) Queued Screenshots") { state.queuedShots = [] }
+            .chip()
+            .tip("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? ""))")
+
+            Menu {
+                ForEach(ScreenTask.allCases) { t in Button(t.label) { state.analyzeScreen(t) } }
+                Divider()
+                Button("Add Screenshot to Queue (\(state.settings.hotkeys[.addScreenshot]?.display ?? ""))") {
+                    Task { await state.queueScreenshot() }
+                }
+                if !state.queuedShots.isEmpty {
+                    Button("Clear \(state.queuedShots.count) Queued Screenshots") { state.queuedShots = [] }
+                }
+            } label: {
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
             }
-        } label: {
-            HStack(spacing: 4) {
-                if state.capturing { ProgressView().controlSize(.mini) } else { Image(systemName: "camera.viewfinder") }
-                Text(state.queuedShots.isEmpty ? "Screen" : "Screen +\(state.queuedShots.count)")
-                Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle(OV.dim)
-            }
-        } primaryAction: {
-            state.analyzeScreen(.analyze)
+            .chipMenu()
+            .accessibilityLabel("Screen actions")
+            .tip("More screen actions and screenshot queue")
         }
-        .chipMenu()
-        .tip("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? "")); hold or click the arrow for Solve, Explain, Debug, Optimize or Hint")
     }
 }
 

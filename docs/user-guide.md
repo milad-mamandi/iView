@@ -88,6 +88,7 @@ From top to bottom:
   - **Screen**: click to analyze the screen, or open its menu for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.
+- **Screen** analyzes the screen immediately. Click the adjacent arrow for screen tasks and screenshot queue actions.
 - **Input bar:** type a question and press Return. Click **Ask** to switch it to **Refine**, and the text becomes an instruction for the current answer.
 
 Before the first answer, the card shows what to do next (including a shortcut to add your resume if no profile is picked) and the main hotkeys.
