@@ -172,7 +172,6 @@ struct AnswerCard: View {
         let copilot = state.copilot!
         VStack(alignment: .leading, spacing: 8) {
             header(copilot)
-            SayNextNudge()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if !answer.instant.isEmpty {
@@ -195,7 +194,13 @@ struct AnswerCard: View {
             .onChange(of: state.scrollNudge) {
                 position.scrollTo(y: max(0, offset + CGFloat(state.scrollDirection) * 140))
             }
+            .onChange(of: copilot.nextPoint) { old, next in
+                guard let old, let next, next > old, copilot.covered.contains(old) else { return }
+                position.scrollTo(id: next)
+            }
             .onChange(of: answer.id) { position.scrollTo(edge: .top) }
+            SayNextNudge()
+                .frame(height: 44, alignment: .topLeading)
             if !compact || answer.kind != .answer { RefineChips(answer: answer) }
         }
     }
@@ -311,9 +316,11 @@ struct ScriptView: View {
                             .opacity(covered.contains(p.id) ? 0.38 : 1)
                     }
                     .fixedSize(horizontal: false, vertical: true)
+                    .id(p.id)
                 }
             }
         }
+        .scrollTargetLayout()
     }
 }
 

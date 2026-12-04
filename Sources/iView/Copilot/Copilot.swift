@@ -588,9 +588,8 @@ final class Copilot {
     func heard(_ text: String, interim: Bool) {
         guard current != nil else { return }
         lastSpokeAt = Date()
-        guard !interim else { return }
         if tracker == nil { retrack() }
-        if tracker?.hear(text) == true {
+        if tracker?.hear(text, interim: interim) == true {
             lastProgressAt = Date()
             publishTracking()
         }

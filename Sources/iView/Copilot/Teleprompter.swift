@@ -62,11 +62,14 @@ enum ScriptParser {
 struct TeleprompterTracker {
     private(set) var covered: Set<Int> = []
     private var spoken: [String] = []
+    private var pointPhrases: [Int: Set<[String]>] = [:]
     private var pointWords: [Int: Set<String>] = [:]
 
     init(points: [ScriptPoint], carrying previous: TeleprompterTracker? = nil) {
         for p in points where p.kind == .text {
-            let words = Set(Retriever.tokens(MarkedText.plain(p.text)))
+            let tokens = Retriever.tokens(MarkedText.plain(p.text))
+            let words = Set(tokens)
+            pointPhrases[p.id] = Self.phrases(tokens)
             if words.count >= 2 { pointWords[p.id] = words }
         }
         if let previous {
@@ -75,16 +78,31 @@ struct TeleprompterTracker {
         }
     }
 
+    // A distinctive three-word phrase can identify a long bullet even when the speaker paraphrases the rest.
+    private static func phrases(_ tokens: [String]) -> Set<[String]> {
+        guard tokens.count >= 3 else { return [] }
+        return Set((2..<tokens.count).compactMap { end in
+            let phrase = Array(tokens[(end - 2)...end])
+            return phrase.allSatisfy { $0.count >= 5 } && Set(phrase).count == 3 ? phrase : nil
+        })
+    }
+
     /// Feeds newly spoken words; returns true if coverage changed.
-    mutating func hear(_ text: String) -> Bool {
-        spoken += Retriever.tokens(text)
-        if spoken.count > 60 { spoken.removeFirst(spoken.count - 60) }
-        let window = Set(spoken)
+    mutating func hear(_ text: String, interim: Bool = false) -> Bool {
+        // Interim transcripts replace one another. Only finals enter the rolling history.
+        let tokens = Retriever.tokens(text)
+        let recent = Array((spoken + tokens).suffix(60))
+        if !interim { spoken = recent }
+        let window = Set(recent)
+        let phrases = Self.phrases(tokens)
         var changed = false
         for (id, words) in pointWords where !covered.contains(id) {
             let hits = words.intersection(window).count
             let needed = max(2, Int((Double(words.count) * 0.45).rounded(.up)))
-            if hits >= min(needed, words.count) {
+            // Require stronger evidence before committing coverage from a provisional transcript.
+            if interim && (hits < 4 || hits * 4 < words.count * 3) { continue }
+            let phraseMatch = !interim && pointPhrases[id]?.isDisjoint(with: phrases) == false
+            if hits >= min(needed, words.count) || phraseMatch {
                 covered.insert(id)
                 changed = true
             }

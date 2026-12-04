@@ -53,7 +53,7 @@ The third column shows which interview type in the original request each mode se
 | `smallTalk` | One or two warm sentences; fast model; no instant line | Small talk (a short reply only) |
 | `screening` | A 45–60 s present→past→future pitch; logistics straight from the profile, with its exact figures and terms; positive about leaving | Recruiter screening |
 | `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it | Hiring manager ("why this company", goals, strengths and weaknesses) |
-| `behavioral` | STAR (configurable): pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
+| `behavioral` | STAR, CARL (Context, Action, Result, Learning), or freeform: pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
 | `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
 | `technical` | Crisp answer → how it works → my example → trade-offs | Technical interview |
 | `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track** | Coding challenges |
@@ -151,9 +151,9 @@ With **Double-check answers** on, each finished answer is checked by the fast mo
 
 ## Teleprompter
 
-`ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window. Covered points dim and the next one is highlighted. Coverage carries over while the script is still streaming.
+`ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window, or a finished utterance repeats three consecutive distinct content words of at least five letters from the point. Covered points dim. When speech advances the highlight, the answer scrolls the next point into view. Coverage carries over while the script is still streaming.
 
-**Say next.** `Copilot.sayNext(at:)` returns the next point when you've stalled: you spoke during this answer, then paused for 1.5 s or more, and covered nothing new for 4 s or more. The overlay shows it as a SAY NEXT line above the script.
+**Say next.** `Copilot.sayNext(at:)` returns the next point when you've stalled: you spoke during this answer, then paused for 1.5 s or more, and covered nothing new for 4 s or more. The overlay shows it as a SAY NEXT line in a reserved space below the script, so pauses do not shift the text. Strong interim speech matches can advance coverage before the final transcript arrives.
 
 **Stages.** For staged system-design answers, tracking follows the visible stage (`Copilot.setStage`): switching stages logs the old stage's coverage and starts fresh on the new one.
 

@@ -148,15 +148,19 @@ enum Creativity: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum BehavioralMethod: String, Codable, CaseIterable {
+    case star = "STAR", carl = "CARL", freeform = "Freeform"
+}
+
 struct AnswerSettings: Codable, Hashable {
     var format: AnswerFormat = .bullets
     var length: AnswerLength = .medium
     var tone: AnswerTone = .confident
-    var useSTAR: Bool = true
+    var behavioralMethod: BehavioralMethod = .star
     var creativity: Creativity = .balanced
     var customInstructions: String = ""
 
-    private enum CodingKeys: String, CodingKey { case format, length, tone, useSTAR, creativity, customInstructions }
+    private enum CodingKeys: String, CodingKey { case format, length, tone, behavioralMethod, creativity, customInstructions }
 }
 
 extension AnswerSettings {
@@ -167,7 +171,10 @@ extension AnswerSettings {
         format = (try? c.decode(AnswerFormat.self, forKey: .format)) ?? d.format
         length = (try? c.decode(AnswerLength.self, forKey: .length)) ?? d.length
         tone = (try? c.decode(AnswerTone.self, forKey: .tone)) ?? d.tone
-        useSTAR = (try? c.decode(Bool.self, forKey: .useSTAR)) ?? d.useSTAR
+        enum LegacyKey: String, CodingKey { case useSTAR }
+        let legacy = try decoder.container(keyedBy: LegacyKey.self)
+        behavioralMethod = (try? c.decode(BehavioralMethod.self, forKey: .behavioralMethod))
+            ?? ((try? legacy.decode(Bool.self, forKey: .useSTAR)) == false ? .freeform : .star)
         creativity = (try? c.decode(Creativity.self, forKey: .creativity)) ?? d.creativity
         customInstructions = (try? c.decode(String.self, forKey: .customInstructions)) ?? d.customInstructions
     }

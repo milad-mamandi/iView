@@ -10,7 +10,11 @@ struct CompatibilityTests {
 
     @Test func answerSettingsKeepPresentFields() throws {
         let a = try decode(AnswerSettings.self, #"{"format":"fullScript","tone":"humble"}"#)
-        #expect(a.format == .fullScript && a.tone == .humble && a.length == .medium && a.useSTAR)
+        let old = try JSONDecoder().decode(AnswerSettings.self, from: Data(#"{"useSTAR":false}"#.utf8))
+        #expect(old.behavioralMethod == .freeform)
+        let carl = try JSONDecoder().decode(AnswerSettings.self, from: Data(#"{"behavioralMethod":"CARL"}"#.utf8))
+        #expect(InterviewMode.behavioral.playbook(carl, codingLanguage: "auto").contains("Learning"))
+        #expect(a.format == .fullScript && a.tone == .humble && a.length == .medium && a.behavioralMethod == .star)
         let s = try decode(AppSettings.self, #"{"answer":{"creativity":"bold"},"autoAnswer":false}"#)
         #expect(s.answer.creativity == .bold && !s.autoAnswer)
     }

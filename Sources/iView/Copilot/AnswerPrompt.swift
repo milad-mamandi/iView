@@ -280,6 +280,9 @@ enum PromptRegistry {
             Entry(name: "judge.compare", text: AnswerJudge.compareInstruction, file: "Sources/iView/Tuning/AnswerJudge.swift (compareInstruction)"),
             Entry(name: "judge.grade", text: AnswerJudge.gradeInstruction, file: "Sources/iView/Tuning/AnswerJudge.swift (gradeInstruction)"),
         ]
+        out += BehavioralMethod.allCases.map {
+            Entry(name: "behavioral.\($0.rawValue)", text: $0.instruction, file: "Sources/iView/Copilot/InterviewMode.swift")
+        }
         out += Creativity.allCases.map {
             Entry(name: "creativity.\($0.rawValue)", text: PromptLibrary.creativityRules($0),
                   file: "Sources/iView/App/Settings.swift (Creativity.guidance) and PromptLibrary.creativityRules (with factRules)")
