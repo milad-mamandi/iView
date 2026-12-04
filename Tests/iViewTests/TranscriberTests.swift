@@ -16,8 +16,44 @@ final class FakeSTTEngine: STTEngine {
         if let startError { throw startError }
         running = true
     }
-    func append(_ buffer: AVAudioPCMBuffer) {}
+    var onAppend: ((AVAudioPCMBuffer) -> Void)?
+    func append(_ buffer: AVAudioPCMBuffer) { onAppend?(buffer) }
     func stop() async { running = false }
+}
+
+@Suite struct EngineSlotTests {
+    @Test func replaysOwnedSamplesBeforeNewAudioAndClearsOnStop() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 8000, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 800))
+        buffer.frameLength = 800
+        let samples = try #require(buffer.floatChannelData)[0]
+        let slot = EngineSlot(limit: 0.25)
+        let engine = FakeSTTEngine(name: "local")
+        var received: [Float] = []
+        engine.onAppend = { chunk in
+            received.append(chunk.floatChannelData![0][0])
+            if received.count == 1 {
+                samples[0] = 4
+                slot.append(buffer)
+            }
+        }
+
+        _ = slot.detach(bufferDuringHandoff: true)
+        for sample in 1...3 {
+            samples[0] = Float(sample)
+            slot.append(buffer)
+        }
+        slot.install(engine)
+        samples[0] = 5
+        slot.append(buffer)
+        #expect(received == [2, 3, 4, 5])
+
+        _ = slot.detach(bufferDuringHandoff: true)
+        slot.append(buffer)
+        _ = slot.detach(bufferDuringHandoff: false)
+        slot.install(engine)
+        #expect(received == [2, 3, 4, 5])
+    }
 }
 
 struct FakeEngineError: LocalizedError { var errorDescription: String? { "connection refused" } }
