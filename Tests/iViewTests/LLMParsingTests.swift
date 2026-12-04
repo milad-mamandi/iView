@@ -1,6 +1,22 @@
+import ImageIO
 import Testing
 import Foundation
 @testable import iView
+
+@Suite struct ModelAvailabilityTests {
+    @Test func sendsAnImageOnlyForVision() throws {
+        for role in ModelRole.allCases {
+            let request = LLMService.availabilityRequest(for: role)
+            let message = try #require(request.messages.first)
+            #expect(message.images.count == (role == .vision ? 1 : 0))
+            if role == .vision {
+                let image = try #require(message.images.first)
+                let source = try #require(CGImageSourceCreateWithData(image.data as CFData, nil))
+                #expect(CGImageSourceCreateImageAtIndex(source, 0, nil) != nil)
+            }
+        }
+    }
+}
 
 @Suite struct SSEParsingTests {
     @Test func extractsDataPayload() {

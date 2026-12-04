@@ -137,12 +137,19 @@ struct LLMService: LLMClient {
 
     static let availabilityPrompt = "Reply with OK."
 
+    static func availabilityRequest(for role: ModelRole) -> LLMRequest {
+        // A synthetic 64 × 64 black PNG exercises image input without capturing the screen.
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAG0lEQVR4nO3BgQAAAADDoPlT3+AEVQEAAAB8AxBAAAFGOA0dAAAAAElFTkSuQmCC"
+        let images = role == .vision ? [LLMImage(data: Data(base64Encoded: png)!)] : []
+        return LLMRequest(system: availabilityPrompt, messages: [.user("Ping", images: images)],
+                          maxTokens: 128, minimalLatency: true)
+    }
+
     func checkAvailability(_ role: ModelRole) async throws {
-        var direct = self
-        direct.settings.useOtherProviders = false
-        let request = LLMRequest(system: Self.availabilityPrompt, messages: [.user("Ping")],
-                                 maxTokens: 128, minimalLatency: true)
-        let reply = try await direct.complete(role, request, purpose: .other)
+        var direct = settings
+        direct.useOtherProviders = false
+        let client = Self.client(settings: direct)
+        let reply = try await client.complete(role, Self.availabilityRequest(for: role), purpose: .other)
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LLMError.badResponse("The model returned no text.")
         }

@@ -2,7 +2,7 @@
 
 The code is in `Sources/iView/LLM/`. iView calls providers over raw HTTP with server-sent events, using no SDKs, because there is no official Swift SDK.
 
-In Settings → Models, click **Test** beside a model ID to send a short text request directly to that provider and model. Each test uses one request and shows whether the model replied. The vision role uses the same text check.
+In Settings → Models, click **Test** beside a model ID to send a short request directly to that provider and model. Each test uses one request and shows whether the model replied. The vision check includes a small synthetic PNG to verify the model accepts images.
 
 ## Roles
 

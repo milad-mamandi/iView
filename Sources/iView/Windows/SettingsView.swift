@@ -475,7 +475,7 @@ private struct ModelTestButton: View {
             }
             .disabled(testing || LLMService(settings: settings).configured(role).model
                 .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help("Send a short text request to the selected model")
+            .help("Send a short test request to the selected model")
             result
         }
     }
