@@ -135,6 +135,19 @@ extension LLMClient {
 struct LLMService: LLMClient {
     var settings: AppSettings
 
+    static let availabilityPrompt = "Reply with OK."
+
+    func checkAvailability(_ role: ModelRole) async throws {
+        var direct = self
+        direct.settings.useOtherProviders = false
+        let request = LLMRequest(system: Self.availabilityPrompt, messages: [.user("Ping")],
+                                 maxTokens: 128, minimalLatency: true)
+        let reply = try await direct.complete(role, request, purpose: .other)
+        guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LLMError.badResponse("The model returned no text.")
+        }
+    }
+
     static func provider(for id: ProviderID, settings: AppSettings) throws -> LLMProvider {
         switch id {
         case .anthropic:

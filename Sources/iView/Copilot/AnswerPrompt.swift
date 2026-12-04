@@ -249,6 +249,7 @@ enum PromptRegistry {
     static var entries: [Entry] {
         let answer = "Sources/iView/Copilot/AnswerPrompt.swift"
         var out: [Entry] = [
+            Entry(name: "settings.modelTest", text: LLMService.availabilityPrompt, file: "Sources/iView/LLM/LLMService.swift"),
             Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
             Entry(name: "copilot.questionRules", text: AnswerPrompt.questionRules, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),

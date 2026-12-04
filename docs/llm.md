@@ -2,6 +2,8 @@
 
 The code is in `Sources/iView/LLM/`. iView calls providers over raw HTTP with server-sent events, using no SDKs, because there is no official Swift SDK.
 
+In Settings → Models, click **Test** beside a model ID to send a short text request directly to that provider and model. Each test uses one request and shows whether the model replied. The vision role uses the same text check.
+
 ## Roles
 
 Code never names a model. It asks for a **role**, and `LLMService` resolves the role to a provider and model from settings. Live answers pick their role through a **tier** (`AnswerTier`: Fast → fast role; Balanced and Deep → main role, with Deep getting more effort and tokens) chosen per question type by `ModelRouting` (Settings → Models → By question type):

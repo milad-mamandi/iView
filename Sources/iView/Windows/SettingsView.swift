@@ -402,6 +402,8 @@ struct ModelsSettings: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("Choose from the provider's models")
+                    ModelTestButton(role: role, settings: state.settings)
+                        .id(ref)
                 }
             }
         } header: {
@@ -446,6 +448,35 @@ struct ModelsSettings: View {
                let models = try? await p.listModels() {
                 available[provider] = models
             }
+        }
+    }
+}
+
+private struct ModelTestButton: View {
+    let role: ModelRole
+    let settings: AppSettings
+    @Local private var result: StatusLine? = nil
+    @Local private var testing = false
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Button("Test") {
+                testing = true
+                result = StatusLine(kind: .progress, text: "Testing…")
+                Task {
+                    defer { testing = false }
+                    do {
+                        try await LLMService(settings: settings).checkAvailability(role)
+                        result = StatusLine(kind: .ok, text: "Available")
+                    } catch {
+                        result = StatusLine(kind: .failure, text: error.localizedDescription)
+                    }
+                }
+            }
+            .disabled(testing || LLMService(settings: settings).configured(role).model
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .help("Send a short text request to the selected model")
+            result
         }
     }
 }
