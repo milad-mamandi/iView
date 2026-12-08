@@ -58,6 +58,7 @@ extension AppState {
         guard isRunning else { return }
         if mock.active { mock.end(); return }
         isRunning = false
+        weatherTask?.cancel()
         stopping = true
         startupTask?.cancel()
         startupTask = nil
@@ -71,6 +72,8 @@ extension AppState {
 
     /// Resets the copilot for a new session; returns what to warn about once listening starts.
     func sessionWillStart() -> [(kind: Notice.Kind, text: String)] {
+        warnedAboutMissingMicWords = false
+        overlayPage = .facts
         copilot.reset(context: sessionContext)
         refreshLocalFacts()
         var warnings: [(kind: Notice.Kind, text: String)] = []
@@ -124,17 +127,21 @@ extension AppState {
 
     /// Profile place + local time now; the weather arrives a moment later (never blocks the start).
     func refreshLocalFacts() {
+        weatherTask?.cancel()
         guard let p = activeProfile else { localFacts = nil; return }
         let facts = LocalFacts(profile: p)
         localFacts = facts
         Trace.log(TraceType.contextLocal, ["facts": TraceValue.encoding(facts)])
         guard settings.fetchWeather, !facts.city.isEmpty else { return }
-        Task {
+        weatherTask = Task {
             do {
+                try await Task.sleep(for: .milliseconds(350))
                 let updated = try await WeatherService.fetch(for: facts)
-                if localFacts?.city == updated.city { localFacts = updated }
+                guard !Task.isCancelled, activeProfile?.id == p.id, localFacts == facts else { return }
+                localFacts = updated
                 Trace.log(TraceType.contextLocal, ["facts": TraceValue.encoding(updated)])
             } catch {
+                guard !Task.isCancelled else { return }
                 Log.warning(.app, "Weather lookup failed: \(error.localizedDescription)")
             }
         }

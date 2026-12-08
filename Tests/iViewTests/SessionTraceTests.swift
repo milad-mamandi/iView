@@ -187,6 +187,14 @@ struct SignalDetectorTests {
         #expect(b.signals() == ["scriptUnused"])
     }
 
+    @Test func confirmedPartialReadCountsTowardScriptUse() {
+        var b = TraceBuilder()
+        let a = b.answer(at: 1)
+        b.utterance(.me, "I led the migration", from: 2, to: 30)
+        b.add(TraceType.teleprompter, at: 31, answer: a, ["covered": 0, "referenced": 3, "total": 5])
+        #expect(!b.signals().contains("scriptUnused"))
+    }
+
     @Test func silentChannelAndSTTDrops() {
         var b = TraceBuilder()
         b.add(TraceType.audioSilent, at: 55, ["speaker": "interviewer", "state": "silent",

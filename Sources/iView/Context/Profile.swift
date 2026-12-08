@@ -146,14 +146,6 @@ extension PrepPack {
 }
 
 struct Profile: Codable, Hashable, Identifiable {
-    /// One saved version of a profile: an edit gives it a new `updatedAt`.
-    struct Version: Hashable {
-        var id: UUID
-        var updatedAt: Date
-    }
-
-    var version: Version { Version(id: id, updatedAt: updatedAt) }
-
     /// The profile as JSON, for snapshots in the session trace.
     var json: String? { (try? Store.encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } }
 
@@ -187,6 +179,11 @@ struct Profile: Codable, Hashable, Identifiable {
     var timeZone: String = ""
     /// Short answers prepared for common and curveball questions, by interview phase.
     var readyAnswers: [ReadyAnswer] = []
+    var prepSourceHash: String?
+    var readySourceHash: String?
+    var prepNeedsRefresh: Bool { prep != nil && prepSourceHash.map { $0 != Tracer.hash(PrepGenerator.source(self)) } == true }
+    var readyNeedsRefresh: Bool { !readyAnswers.isEmpty && readySourceHash.map { $0 != Tracer.hash(ReadyAnswers.source(self)) } == true }
+
     var updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
 
     init() {}
@@ -222,16 +219,31 @@ struct Profile: Codable, Hashable, Identifiable {
         country = (try? c.decode(String.self, forKey: .country)) ?? ""
         timeZone = (try? c.decode(String.self, forKey: .timeZone)) ?? ""
         readyAnswers = (try? c.decode([Lossy<ReadyAnswer>].self, forKey: .readyAnswers))?.compactMap(\.value) ?? []
+        prepSourceHash = try? c.decode(String.self, forKey: .prepSourceHash)
+        readySourceHash = try? c.decode(String.self, forKey: .readySourceHash)
         updatedAt = (try? c.decode(Date.self, forKey: .updatedAt)) ?? Date()
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, candidateName, targetRole, company, stage, companyNotes, resumeText, resumeFileName
         case jobDescription, jdSourceURL, logistics, whyLeaving, screening, customInstructions
+        case prepSourceHash, readySourceHash
         case priorRounds, extraDocs, stories, prep, updatedAt, city, region, country, timeZone, readyAnswers
     }
 
     private enum LegacyKeys: String, CodingKey { case salaryExpectation }
+
+    var selectionName: String { candidateName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? name : candidateName }
+
+    var selectionDetails: [String] {
+        var parts = [company, targetRole]
+        if stage != .general { parts.append(stage.label) }
+        let automaticName = [candidateName, targetRole].filter { !$0.isEmpty }.joined(separator: " – ")
+        if name != selectionName && name != automaticName && name != "New profile" { parts.append(name) }
+        return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    var selectionLabel: String { ([selectionName] + selectionDetails).joined(separator: " · ") }
 
     var isEmpty: Bool { resumeText.isEmpty && jobDescription.isEmpty }
 
@@ -261,7 +273,10 @@ struct Profile: Codable, Hashable, Identifiable {
 @MainActor
 @Observable
 final class ProfileStore {
-    private(set) var profiles: [Profile] = []
+    @ObservationIgnored var onChange: (([Profile]) -> Void)?
+    private(set) var profiles: [Profile] = [] {
+        didSet { onChange?(oldValue) }
+    }
 
     init() { reload() }
 
@@ -286,6 +301,10 @@ final class ProfileStore {
         guard let i = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         guard profiles[i] != profile else { return }
         var p = profile
+        // Older files have no generation baseline. The first edit gives us a known
+        // before-state and can already be the edit that makes the material stale.
+        if p.prep != nil, p.prepSourceHash == nil { p.prepSourceHash = Tracer.hash(PrepGenerator.source(profiles[i])) }
+        if !p.readyAnswers.isEmpty, p.readySourceHash == nil { p.readySourceHash = Tracer.hash(ReadyAnswers.source(profiles[i])) }
         // Whole seconds, so the on-disk copy (ISO-8601) compares equal to memory after a save.
         p.updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
         profiles[i] = p

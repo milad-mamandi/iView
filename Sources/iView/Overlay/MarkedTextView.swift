@@ -8,6 +8,8 @@ struct MarkedTextView: View {
     var inventedColor: Color = OV.invented
     var sourcedColor: Color = OV.sourced
 
+    var spokenWords: Range<Int>?
+
     var body: some View {
         Text(attributed).font(.system(size: size)).textSelection(.enabled)
     }
@@ -24,6 +26,13 @@ struct MarkedTextView: View {
             case .sourced: part.foregroundColor = sourcedColor
             }
             out += part
+        }
+        if let spokenWords {
+            let words = out.characters.split { !$0.isLetter && !$0.isNumber }
+            if words.indices.contains(spokenWords.lowerBound), words.indices.contains(spokenWords.upperBound - 1) {
+                let range = words[spokenWords.lowerBound].startIndex..<words[spokenWords.upperBound - 1].endIndex
+                out[range].backgroundColor = OV.you.opacity(0.4)
+            }
         }
         return out
     }

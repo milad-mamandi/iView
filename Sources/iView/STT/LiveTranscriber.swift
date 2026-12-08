@@ -101,6 +101,7 @@ final class LiveTranscriber {
     @ObservationIgnored private var deviceListener: DefaultDeviceListener?
     @ObservationIgnored private var micObserver: NSObjectProtocol?
     @ObservationIgnored private var healthTask: Task<Void, Never>?
+    @ObservationIgnored private var startupDeviceChanges: [Speaker: String] = [:]
     @ObservationIgnored private var restartTask: [Speaker: Task<Void, Never>] = [:]
     /// Recent capture restarts per channel, to stop a device that keeps changing from looping.
     @ObservationIgnored private var restarts: [Speaker: [Date]] = [:]
@@ -162,7 +163,8 @@ final class LiveTranscriber {
         if useAudioDevices { try await startCapture(id: id) }
         try checkCapture(id)
         Trace.log(TraceType.sttEngine, ["state": "started", "engine": .string(engineName), "mic": .bool(micOK),
-                                        "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue)])
+                                        "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue),
+                                        "defaultInputTransport": .s(micOK ? MicCapture.defaultInputTransport : nil)])
         Log.info(.stt, "Transcription started with \(engineName)")
         silence = SilenceWatch(reportAfter: max(15, settings.autoFlags.silentChannelSeconds)) // never under 15 s
         silence.start(at: Date())
@@ -171,6 +173,8 @@ final class LiveTranscriber {
             Task { @MainActor in self?.publishLevels() }
         }
         running = true
+        for (speaker, reason) in startupDeviceChanges { scheduleRestart(speaker, reason: reason) }
+        startupDeviceChanges = [:]
     }
 
     private func checkCapture(_ id: UUID) throws {
@@ -180,14 +184,20 @@ final class LiveTranscriber {
 
     private func startCapture(id: UUID) async throws {
         reported = []
+        restarts = [:]
         silentWhilePlaying = 0
         levelLock.withLock { buffersSeen = [:]; soundSeen = [] }
-        try startMic(voiceProcessing: settings.echoCancellation)
-        if captureInterviewer { await startSystemAudio() }
-        try checkCapture(id)
         deviceListener = DefaultDeviceListener(
             output: { [weak self] in self?.scheduleRestart(.interviewer, reason: "output device changed") },
             input: { [weak self] in self?.scheduleRestart(.me, reason: "input device changed") })
+        try startMic(voiceProcessing: settings.echoCancellation)
+        if captureInterviewer { await startSystemAudio() }
+        try checkCapture(id)
+        watchCaptureHealth()
+    }
+
+    private func watchCaptureHealth() {
+        healthTask?.cancel()
         healthTask = Task { [weak self] in
             // Early and then every few seconds until both channels have carried sound.
             var checks = 0
@@ -217,7 +227,7 @@ final class LiveTranscriber {
                                                              queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 // Starting voice processing reconfigures the engine once: not a device change.
-                guard let self, Date().timeIntervalSince(self.micStartedAt) > 2 else { return }
+                guard let self, self.mic?.engine.isRunning == false || Date().timeIntervalSince(self.micStartedAt) > 2 else { return }
                 self.scheduleRestart(.me, reason: "audio configuration changed")
             }
         }
@@ -272,7 +282,11 @@ final class LiveTranscriber {
 
     /// Restarts one channel's capture shortly after a device change (changes come in bursts).
     private func scheduleRestart(_ speaker: Speaker, reason: String) {
-        guard running, useAudioDevices, captures(speaker) else { return }
+        guard useAudioDevices, captures(speaker) else { return }
+        guard running else {
+            startupDeviceChanges[speaker] = reason
+            return
+        }
         restartTask[speaker]?.cancel()
         restartTask[speaker] = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
@@ -290,14 +304,39 @@ final class LiveTranscriber {
             return
         }
         restarts[speaker] = recent + [now]
-        Trace.log(TraceType.sttEngine, ["state": "captureRestarted", "speaker": .string(speaker.traceName), "reason": .string(reason)])
+        Trace.log(TraceType.sttEngine, ["state": "captureRestarted", "speaker": .string(speaker.traceName), "reason": .string(reason),
+                                       "defaultInputTransport": .s(MicCapture.defaultInputTransport)])
         Log.info(.audio, "Restarting \(speaker.traceName) capture: \(reason)")
+        levelLock.withLock {
+            buffersSeen[speaker] = 0
+            soundSeen.remove(speaker)
+            rawLevels[speaker] = nil
+        }
+        if reason == "input device changed" {
+            reported.remove("micVoiceProcessing")
+            reported.remove("micSilent")
+            reported.remove("micRestart")
+        }
+        watchCaptureHealth()
         switch speaker {
         case .me:
-            let vp = voiceProcessing ?? mic?.echoCancellation ?? settings.echoCancellation
+            let vp = voiceProcessing ?? (reason == "input device changed" ? settings.echoCancellation : mic?.echoCancellation ?? settings.echoCancellation)
             stopMic()
-            do { try startMic(voiceProcessing: vp) } catch {
-                report("micRestart", .error, "Lost the microphone (\(error.localizedDescription)). Stop and start the session again.")
+            do {
+                try startMic(voiceProcessing: vp)
+            } catch {
+                // Bluetooth can announce the input before its voice format is available.
+                // A newer route notification or Stop cancels this pending retry.
+                let id = captureID
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                    guard id == captureID, running, mic == nil else { return }
+                    try startMic(voiceProcessing: vp)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    report("micRestart", .error, "Lost the microphone (\(error.localizedDescription)). Check the selected input device.")
+                }
             }
         case .interviewer:
             stopSystemAudio()
@@ -385,6 +424,7 @@ final class LiveTranscriber {
         healthTask = nil
         restartTask.values.forEach { $0.cancel() }
         restartTask = [:]
+        startupDeviceChanges = [:]
         deviceListener?.cancel()
         deviceListener = nil
         stopMic()

@@ -2,6 +2,39 @@ import Foundation
 
 /// Profile work that runs in the background: ready answers (and quick profile creation).
 extension AppState {
+    /// Earlier builds saved the material without its input hash. The earliest session
+    /// with the same material gives us a known profile it was already being used with.
+    func checkPreparationHistory(for id: UUID) async {
+        guard let original = profiles.profile(id) else { return }
+        let checkReady = original.readySourceHash == nil && !original.readyAnswers.isEmpty
+        let checkPrep = original.prepSourceHash == nil && original.prep != nil
+        guard checkReady || checkPrep else { return }
+        let rounds = sessions.sessions.filter { $0.profileID == id }.sorted { $0.startedAt < $1.startedAt }.map(\.id)
+        let lookup = Task.detached(priority: .utility) {
+            var ready: String?
+            var prep: String?
+            for round in rounds {
+                if Task.isCancelled { break }
+                guard let past = TraceTimeline.load(round).profile, past.id == id else { continue }
+                if checkReady, ready == nil, past.readyAnswers == original.readyAnswers {
+                    ready = Tracer.hash(ReadyAnswers.source(past))
+                }
+                if checkPrep, prep == nil, past.prep == original.prep {
+                    prep = Tracer.hash(PrepGenerator.source(past))
+                }
+                if (!checkReady || ready != nil) && (!checkPrep || prep != nil) { break }
+            }
+            return (ready, prep)
+        }
+        let (ready, prep) = await withTaskCancellationHandler {
+            await lookup.value
+        } onCancel: { lookup.cancel() }
+        guard !Task.isCancelled, var current = profiles.profile(id), current == original else { return }
+        if let ready { current.readySourceHash = ready }
+        if let prep { current.prepSourceHash = prep }
+        if ready != nil || prep != nil { profiles.update(current) }
+    }
+
     /// Generates the profile's ready answers (one main-model call) and saves them.
     func generateReadyAnswers(for id: UUID) {
         guard let profile = profiles.profile(id), !profile.isEmpty, !readyInProgress.contains(id) else { return }
@@ -13,7 +46,12 @@ extension AppState {
             do {
                 let answers = try await ReadyAnswers.generate(profile: profile, settings: settings, llm: llm)
                 guard var p = profiles.profile(id) else { return }
+                guard ReadyAnswers.source(p) == ReadyAnswers.source(profile), p.readyAnswers == profile.readyAnswers else {
+                    show(.info, "The profile changed while ready answers were generating. Generate again to use your edits.")
+                    return
+                }
                 p.readyAnswers = answers
+                p.readySourceHash = Tracer.hash(ReadyAnswers.source(p))
                 profiles.update(p)
             } catch {
                 show(.error, "Ready answers failed: \(error.localizedDescription)")

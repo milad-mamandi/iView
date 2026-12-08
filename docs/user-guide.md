@@ -2,7 +2,7 @@
 
 ## The menu bar
 
-iView lives in the menu bar. While Settings, Profiles & Prep, Session History or Mock Interview is open, it also shows in the Dock and in ⌘-Tab, so a window left behind another app (say, while you copy a job description from the browser) is one ⌘-Tab away; it leaves the Dock when you close them. During an interview it stays out of the Dock and ⌘-Tab, so a shared screen never shows it.
+Select a panel once from the iView menu to bring it forward, including a minimized panel. While Settings, Profiles & Prep, Session History or Mock Interview is open, it also shows in the Dock and in ⌘-Tab, so a window left behind another app (say, while you copy a job description from the browser) is one ⌘-Tab away; it leaves the Dock when you close them. During an interview it stays out of the Dock and ⌘-Tab, so a shared screen never shows it.
 
 The usual editing shortcuts (⌘C, ⌘V, ⌘X, ⌘A, ⌘Z) work in every text field, and ⌘W closes a window.
 
@@ -19,6 +19,8 @@ Its menu-bar menu has:
 ## Profiles and prep
 
 A **profile** is one target interview: your resume plus one job. The profile you're interviewing for is the *active profile*, and every live answer is tailored to it.
+
+Profile selectors show your name, company and role, followed by the stage and any custom profile label. If your name is empty, the profile label comes first. After you change a generation input, **Review Ready Answers** or **Review Prep** appears in Profiles & Prep. When opening an older profile, the editor checks session snapshots for the earliest matching saved material. Use Regenerate in the affected section to update it. Edits to the profile label alone leave the preparation current.
 
 **Creating one takes a resume.** Click **New profile** in Profiles & Prep and drop your resume (or click to choose it). Optionally:
 - paste the job description, a link to the posting (it's fetched), or drop a file;
@@ -69,7 +71,7 @@ From top to bottom:
   - on the right: the stealth shield (click it to re-test), 📖 **Ready answers** (⇧⌘G), ⚑ flag (while a session is running), Settings, and Hide (—).
 - **Notices:** short messages, plus the flag toast after ⇧⌘B.
 - **Transcript:** the last two lines of the conversation (YOU in green, THEM in yellow), one line each with the newest words visible, under live level bars for both channels.
-- **Ready panel:** before the first question, and whenever you press ⇧⌘G, the overlay shows your ready answers for the current phase of the interview (it follows the conversation; click a phase to pin another). Opening small talk includes where you are, your local time and today's weather.
+- **Opening tabs.** Local facts shows the city, date, time and available weather. Introduction has a prepared self-introduction, prep pitch or offline greeting. Both tabs stay available during the call. Greetings leave your opening tab visible. A detected interview question selects Answer. Use ⇧⌘G to toggle between ready answers and the script.
 - **Answer card:**
   - the question, its type, the model that answered, and ‹ 1 of 3 › to step through earlier answers;
   - the **instant line** (what to say right now) and three key points;
@@ -162,7 +164,7 @@ You don't need to know the interview type in advance. Each question's type is de
 | Deep | The main model, more thinking and room for code | Coding, system design |
 
 - The optional opener gives you a single sentence while a new Balanced or Deep answer starts. Follow-ups skip the opener call.
-- Automatic short factual résumé follow-ups use Fast unless you set a résumé tier. Other follow-ups retain at least the previous tier. A new automatic follow-up waits behind the script you are reading. Choose **Latest** when you are ready.
+- Automatic short factual résumé follow-ups use Fast unless you set a résumé tier. Other follow-ups retain at least the previous tier. New questions and follow-ups select their answers immediately. Previous and Next still let you revisit earlier scripts.
 - Screenshots always go to the vision model.
 - Change any tier, or turn routing off, in Settings → Models → By question type, or from Model in the toolbar's context pill.
 

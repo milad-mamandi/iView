@@ -91,9 +91,26 @@ final class AppState {
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
     /// Place, time zone and today's weather for small talk; refreshed when a session starts.
+    @ObservationIgnored var weatherTask: Task<Void, Never>?
     var localFacts: LocalFacts?
     /// The ready-answers panel is open in the overlay.
-    var showReady = false
+    var warnedAboutMissingMicWords = false
+    @ObservationIgnored private var introTracker: TeleprompterTracker?
+    @ObservationIgnored private var trackedIntroduction = ""
+    private(set) var introPhrase: SpokenPhrase?
+    var overlayPage = OverlayPage.answer {
+        didSet {
+            if oldValue != overlayPage {
+                introTracker = nil
+                introPhrase = nil
+            }
+        }
+    }
+    enum OverlayPage { case facts, introduction, answer }
+
+    func toggleReady() {
+        overlayPage = overlayPage == .answer ? .facts : .answer
+    }
     /// The section shown in the Settings window.
     var settingsPane: SettingsPane = .general
     /// Profiles whose ready answers are being generated.
@@ -107,10 +124,25 @@ final class AppState {
         transcriber = LiveTranscriber(transcript: transcript)
         copilot = Copilot(host: self)
         mock = MockInterviewer(app: self)
+        profiles.onChange = { [weak self] previous in
+            guard let self, self.isRunning, let id = self.settings.activeProfileID else { return }
+            let before = previous.first { $0.id == id }
+            let after = self.activeProfile
+            guard before != after else { return }
+            if before?.prep?.ledger != after?.prep?.ledger { self.copilot.profileDidChange() }
+            if before.map({ LocalFacts(profile: $0) }) != after.map({ LocalFacts(profile: $0) }) {
+                self.refreshLocalFacts()
+            }
+        }
         transcriber.onNotice = { [weak self] kind, text in self?.show(kind, text) }
         transcript.onTurnEnd = { [weak self] u in
             guard let self else { return }
             if u.speaker == .interviewer {
+                if self.transcriber.micOK, !self.warnedAboutMissingMicWords,
+                   self.transcript.missingMicWords(after: u) {
+                    self.warnedAboutMissingMicWords = true
+                    self.show(.warning, "No words from your microphone yet. If you’ve been speaking, check the selected input in System Settings → Sound. Speech highlighting needs your mic transcript.")
+                }
                 self.copilot.onInterviewerTurn(u)
                 self.session?.scheduleAutosave()
             }
@@ -122,7 +154,20 @@ final class AppState {
                 if !interim { self.copilot.interviewerSpoke() }
                 return
             }
-            self.copilot.heard(text, interim: interim)
+            switch self.overlayPage {
+            case .answer:
+                self.copilot.heard(text, interim: interim)
+            case .introduction:
+                let intro = self.sessionContext.introduction
+                if self.introTracker == nil || intro != self.trackedIntroduction {
+                    self.trackedIntroduction = intro
+                    self.introTracker = TeleprompterTracker(points: [.init(id: 0, kind: .text, text: intro)])
+                }
+                _ = self.introTracker?.hear(text, interim: interim)
+                self.introPhrase = self.introTracker?.phrase
+            case .facts:
+                break
+            }
             if self.mock.active { self.mock.candidateIsSpeaking() }
         }
     }
@@ -188,7 +233,7 @@ final class AppState {
         switch action {
         case .startStop: toggleSession()
         case .flag: flag(source: .hotkey)
-        case .readyAnswers: showReady.toggle()
+        case .readyAnswers: toggleReady()
         case .toggleHidden: overlayHidden.toggle()
         case .toggleClickThrough:
             clickThrough.toggle()

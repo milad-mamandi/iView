@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.didLaunch()
 
         if Snapshot.directory != nil {
-            Snapshot.run(state: state, windows: windows, overlay: overlay)
+            Snapshot.run(state: state, windows: windows, overlay: overlay, statusMenu: statusItem.menu!)
             return
         }
         if !UserDefaults.standard.bool(forKey: "didOnboard") {
@@ -152,13 +152,12 @@ final class WindowManager {
     /// left behind another app (a half-filled new profile, say) is easy to get back to. With none
     /// open it's a menu-bar app again. During an interview it stays out of both, so a shared screen
     /// never shows it.
-    func refreshDockPresence(closing: NSWindow? = nil) {
-        let open = [settingsWindow, profilesWindow, historyWindow, mockWindow]
+    func refreshDockPresence(closing: NSWindow? = nil, opening: NSWindow? = nil) {
+        let open = opening != nil || [settingsWindow, profilesWindow, historyWindow, mockWindow]
             .contains { $0 != nil && $0 !== closing && $0!.isVisible }
         let policy: NSApplication.ActivationPolicy = open && !state.isRunning ? .regular : .accessory
         guard NSApp.activationPolicy() != policy else { return }
         NSApp.setActivationPolicy(policy)
-        if policy == .regular { NSApp.activate() }
     }
 
     /// Creates a window once and keeps the Dock presence in step with it closing.
@@ -204,8 +203,13 @@ final class WindowManager {
     func closeMock() { mockWindow?.close() }
 
     private func present(_ window: NSWindow) {
-        window.makeKeyAndOrderFront(nil)
-        refreshDockPresence()
-        NSApp.activate()
+        refreshDockPresence(opening: window)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        // Status menus relinquish focus when tracking ends. Activate and key the window
+        // on the next main-loop turn, after the Dock policy transition and menu dismissal.
+        DispatchQueue.main.async {
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
+        }
     }
 }

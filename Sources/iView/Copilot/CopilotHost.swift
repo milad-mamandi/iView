@@ -20,6 +20,17 @@ struct SessionContext {
     var profile: Profile?
     var localFacts: LocalFacts?
 
+    var introduction: String {
+        let prepared = profile?.readyAnswers.filter { $0.phase == .introduction && !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? []
+        if let answer = ReadyAnswers.match("Tell me about yourself", in: prepared) { return answer.answer }
+        if let pitch = profile?.prep?.pitch.trimmingCharacters(in: .whitespacesAndNewlines), !pitch.isEmpty { return pitch }
+        let name = profile?.candidateName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let role = profile?.targetRole.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hello = name.isEmpty ? "It's good to meet you." : "Hi, I'm \(name)."
+        let topic = role.isEmpty ? "the role" : "the \(role) role"
+        return "\(hello) Thanks for taking the time today. I'm looking forward to talking about \(topic) and sharing a bit about my background."
+    }
+
     /// The profile's ready answers plus the live location, time and weather ones.
     var readyAnswers: [ReadyAnswer] {
         (profile?.readyAnswers ?? []) + (localFacts.map { ReadyAnswers.live($0) } ?? [])
@@ -33,5 +44,5 @@ extension AppState: CopilotHost {
         profile?.priorRounds = priorRounds.isEmpty ? nil : priorRounds
         return SessionContext(profile: profile, localFacts: localFacts)
     }
-    func answerWillShow() { showReady = false }
+    func answerWillShow() { overlayPage = .answer }
 }

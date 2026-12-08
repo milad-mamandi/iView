@@ -13,7 +13,7 @@ struct ProfilesRootView: View {
                 ForEach(state.profiles.profiles) { p in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
-                            Text(p.name).font(.headline).sidebarText()
+                            Text(p.selectionName).font(.headline).sidebarText()
                             if state.setupInProgress.contains(p.id) || state.readyInProgress.contains(p.id) {
                                 ProgressView().controlSize(.small).help("Filling in details and ready answers…")
                             }
@@ -21,7 +21,7 @@ struct ProfilesRootView: View {
                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Active profile")
                             }
                         }
-                        Text([p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text(p.selectionDetails.joined(separator: " · "))
                             .font(.caption).sidebarText(secondary: true)
                     }
                     .tag(p.id)
@@ -104,6 +104,8 @@ enum ProfileSection: String, CaseIterable, Identifiable {
         case .job: "Job & Company"
         case .stories: p.stories.isEmpty ? "Stories" : "Stories \(p.stories.count)"
         case .documents: "Documents"
+        case .ready where p.readyNeedsRefresh: "Review Ready Answers"
+        case .prep where p.prepNeedsRefresh: "Review Prep"
         case .ready: p.readyAnswers.isEmpty ? "Ready Answers" : "Ready Answers \(p.readyAnswers.count)"
         case .prep: "Prep"
         }
@@ -159,6 +161,7 @@ struct ProfileEditor: View {
             .padding(section == .basics ? EdgeInsets() : EdgeInsets(top: 4, leading: 20, bottom: 16, trailing: 20))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .task(id: id) { await state.checkPreparationHistory(for: id) }
     }
 
     private var binding: Binding<Profile> {
@@ -471,6 +474,7 @@ private struct PrepTab: View {
                 }
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+            if profile.prepNeedsRefresh { Text("Profile inputs changed since this prep pack was prepared.").foregroundStyle(.orange) }
             HStack(spacing: 12) {
                 Label("from your documents", systemImage: "circle.fill").foregroundStyle(Color(red: 0.1, green: 0.42, blue: 0.85))
                 Label("invented", systemImage: "circle.fill").foregroundStyle(Color(red: 0.85, green: 0.45, blue: 0.0))
@@ -492,12 +496,18 @@ private struct PrepTab: View {
         Task {
             do {
                 let (pack, stories) = try await gen.generate(for: snapshot) { received = $0 }
-                var p = profile
+                guard var p = state.profiles.profile(snapshot.id) else { generating = false; return }
+                guard PrepGenerator.source(p) == PrepGenerator.source(snapshot), p.prep == snapshot.prep else {
+                    error = "The profile changed during generation. Generate again to use your edits."
+                    generating = false
+                    return
+                }
                 p.prep = pack
                 // Keep the user's own stories; add generated ones that don't duplicate titles.
                 let titles = Set(p.stories.map { $0.title.lowercased() })
                 p.stories += stories.filter { !titles.contains($0.title.lowercased()) }
-                profile = p
+                p.prepSourceHash = Tracer.hash(PrepGenerator.source(p))
+                state.profiles.update(p)
             } catch {
                 self.error = error.localizedDescription
             }
@@ -604,6 +614,7 @@ private struct ReadyTab: View {
                 Spacer()
                 Button("Add") { profile.readyAnswers.append(ReadyAnswer(phase: .curveballs, prompt: "", answer: "")) }
             }
+            if profile.readyNeedsRefresh { Text("Profile inputs changed since these answers were prepared.").foregroundStyle(.orange) }
             Text("Short answers for questions that come up in almost every interview, and the ones that catch people off guard. Your location, local time and today's weather are added live during a session. Edit anything; a question that matches one of these shows its answer instantly.")
                 .font(.caption).foregroundStyle(.secondary)
             List {

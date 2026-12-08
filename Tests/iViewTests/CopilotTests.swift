@@ -35,6 +35,19 @@ import Foundation
 }
 
 @Suite struct ScriptTests {
+    @Test func interimPhraseRevisesAndOnlyFinalSpeechCountsAsReferenced() {
+        let points = ScriptParser.points("I led the payments migration for the commerce platform across multiple teams.")
+        var tracker = TeleprompterTracker(points: points)
+        _ = tracker.hear("I led", interim: true)
+        #expect(tracker.phrase == SpokenPhrase(point: 0, words: 0..<2))
+        _ = tracker.hear("we built", interim: true)
+        #expect(tracker.phrase == nil && tracker.referenced.isEmpty)
+        _ = tracker.hear("the payments")
+        _ = tracker.hear("migration for")
+        #expect(tracker.phrase == SpokenPhrase(point: 0, words: 2..<6))
+        #expect(tracker.referenced == [0])
+    }
+
     let script = """
     ## 1 · Clarify
     - I'd confirm read vs write ratio.

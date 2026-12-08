@@ -190,7 +190,7 @@ private struct GeneralSettings: View {
             Picker(selection: $state.settings.activeProfileID) {
                 Text("None").tag(UUID?.none)
                 ForEach(state.profiles.profiles) { p in
-                    Text([p.name, p.company].filter { !$0.isEmpty }.joined(separator: " · ")).tag(Optional(p.id))
+                    Text(p.selectionLabel).tag(Optional(p.id))
                 }
             } label: {
                 Text("Profile")

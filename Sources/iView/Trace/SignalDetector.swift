@@ -166,12 +166,12 @@ enum SignalDetector {
         for e in events where e.type == TraceType.teleprompter {
             guard let id = e.answerID, let start = answerStarts.first(where: { $0.answerID == id }),
                   let total = e["total"]?.int, total >= th.scriptPoints else { continue }
-            let covered = Double(e["covered"]?.int ?? 0) / Double(total)
+            let referenced = Double(e["referenced"]?.int ?? e["covered"]?.int ?? 0) / Double(total)
             let spoke = utterances.filter { $0.speaker == .me && $0.start >= start.t && $0.start <= e.t }
                 .reduce(0) { $0 + max(0, $1.end.timeIntervalSince($1.start)) }
-            if covered < th.scriptCoverage, spoke >= th.spokeSeconds {
+            if referenced < th.scriptCoverage, spoke >= th.spokeSeconds {
                 add("scriptUnused", .weakAnswer, at: start.t, answer: id,
-                    note: "You spoke for \(Int(spoke)) s but covered \(Int(covered * 100))% of the script.")
+                    note: "You spoke for \(Int(spoke)) s but matched \(Int(referenced * 100))% of the script points.")
             }
         }
 
