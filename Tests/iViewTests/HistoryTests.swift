@@ -18,6 +18,30 @@ import Foundation
                              answers: [answer], ledger: [], report: report)
     }
 
+    @Test func earlierRoundsCarrySpokenAnswersAndCoachingIntoThePrompt() throws {
+        var profile = Profile()
+        var round = sample()
+        round.profileID = profile.id
+        round.report?.improvements = ["Lead with impact."]
+        var other = round
+        other.profileID = UUID()
+        var mock = round
+        mock.isMock = true
+        var ongoing = round
+        ongoing.endReason = nil
+        let rounds = SessionRecord.priorRounds(for: profile.id, in: [other, mock, ongoing, round])
+        #expect(rounds.map(\.id) == [round.id])
+        profile.priorRounds = rounds
+        let snapshot = try Store.decoder.decode(Profile.self, from: Store.encoder.encode(profile))
+        let prompt = AnswerPrompt(profile: snapshot, settings: AppSettings(), ledger: [], conversation: "",
+                                  retriever: Retriever(profile: snapshot))
+        #expect(prompt.system().contains("I said: Because of the API."))
+        #expect(prompt.system().contains("Coaching: Lead with impact."))
+        #expect(!prompt.system().contains("your payments API"))
+        #expect(prompt.retriever.block(for: "Globex").contains("Because of the API."))
+        #expect(try Store.decoder.decode(Profile.self, from: Data("{}".utf8)).priorRounds == nil)
+    }
+
     @Test func markdownExport() {
         let md = sample().markdown()
         #expect(md.hasPrefix("# SRE · Globex"))

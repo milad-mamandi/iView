@@ -180,6 +180,8 @@ When you move off an answer, its coverage is traced (`teleprompter`). Low covera
 - next steps;
 - a thank-you email.
 
+Starting a session with the same profile brings forward context from its three most recent finished, non-mock interviews. Each round contributes saved coaching improvements, session notes and excerpts from the spoken conversation. The answer prompt includes a short opening excerpt from each round and searches the longer excerpts for details relevant to the current question. Suggested scripts are excluded because they may never have been spoken. This also works with previously saved sessions and adds no separate model call. Replay uses the context captured when the interview ran.
+
 "Ask about past sessions" answers questions over up to 30 saved sessions.
 
 ## Mock interviews
