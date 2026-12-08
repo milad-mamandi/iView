@@ -52,7 +52,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `stt.final` | `utterance`, `speaker` (`me` or `interviewer`), `text` (the new chunk) | `Transcript.apply` |
 | `stt.turnEnd` | `utterance`, `speaker`, `text` (full), `start`, `end`, `manual` | `Transcript.apply`, `addManual` |
 | `stt.turnHeld` | `utterance`, `speaker`, `waitMs` | `Transcript.apply`: the engine ended an interviewer turn mid-sentence, so it waits `waitMs` for more speech. More `stt.final` events on the same utterance mean the interviewer went on. |
-| `stt.engine` | `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`, `languageChanged`, `captureRestarted`, `audioProblem`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `language`, `error`, `speaker` and `reason` (restarts), `problem` (`systemAudioDenied`, `systemAudioSilent`, `tapRestarted`, `tapDead`, `micVoiceProcessing`, `micSilent`, `micRestart`, `interviewerQuiet`, `restartLoop.*`) | `LiveTranscriber` |
+| `stt.engine` | `defaultInputTransport` at capture start and route restart (Bluetooth, built-in, USB or other), `state` (`started`, `stopped`, `fallback`, `lost`, `error`, `systemAudioFailed`, `languageChanged`, `captureRestarted`, `audioProblem`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `language`, `error`, `speaker` and `reason` (restarts), `problem` (`systemAudioDenied`, `systemAudioSilent`, `tapRestarted`, `tapDead`, `micVoiceProcessing`, `micSilent`, `micRestart`, `interviewerQuiet`, `restartLoop.*`) | `LiveTranscriber` |
 | `audio.silent` | `speaker`, `state` (`silent` with `since` and `neverHeard`, `resumed` with `seconds`) | Silence watch (after the silent-channel setting, default 45 s) |
 | `audio.start` | `speaker`, `file`, `start` | `SessionAudioRecorder` |
 | `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score`, `force` | `Copilot.onInterviewerTurn` |
@@ -77,7 +77,7 @@ The three `detect.*` decision events are written and read by one type, `Detectio
 | `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, or a hotkey action name), `source` | Copilot entry points, `AppState.handle` |
 | `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
 | `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |
-| `teleprompter` | `covered`, `total` | When leaving an answer, and at Stop |
+| `teleprompter` | `covered`, `referenced`, `total` | When leaving an answer and at Stop. Total counts text points. Referenced counts covered points plus any others with a confirmed four-word match. Older events use covered for both measures. |
 | `notice` | `kind`, `text` | `AppState.show` |
 | `flag` | `flag`, `at`, `source`, `category`, `signal`, `note`, `answer`, `utterance` | `AppState.flag` |
 | `flag.update` | `flag`, `category`, `note` | `AppState.updateFlag` |

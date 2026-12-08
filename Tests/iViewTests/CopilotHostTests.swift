@@ -40,19 +40,51 @@ extension DataFolderTests {
         Trace.current = nil // no session open: nothing an earlier test left behind
     }
 
-    @Test func automaticFollowUpPreservesTheVisibleScript() async throws {
+    @Test func missingMicWordsNeedsAnEstablishedOneSidedConversation() {
+        let transcript = Transcript()
+        let start = Date()
+        for offset in [0, 30, 60] {
+            transcript.apply(.final("A complete question?"), from: .interviewer, at: start.addingTimeInterval(Double(offset)))
+            transcript.apply(.utteranceEnd, from: .interviewer)
+            let turn = transcript.utterances.last!
+            #expect(transcript.missingMicWords(after: turn) == (offset == 60))
+        }
+        let last = transcript.utterances.last!
+        transcript.apply(.interim("hello"), from: .me)
+        #expect(!transcript.missingMicWords(after: last))
+        transcript.apply(.final("hello"), from: .me)
+        #expect(!transcript.missingMicWords(after: last))
+    }
+
+    @Test func openingChatterKeepsTheReferencePageUntilAnInterviewQuestion() async throws {
+        let host = TestHost()
+        let copilot = host.copilot()
+        host.interviewer("Okay.")
+        copilot.startAnswer(question: "How are you?", mode: .smallTalk, isFollowUp: false, trigger: .auto)
+        #expect(host.answersShown == 0)
+        copilot.startAnswer(question: "Tell me about your background", mode: .screening, isFollowUp: false, trigger: .early)
+        try await waitUntil { copilot.current?.status == .done }
+        #expect(host.answersShown == 1)
+    }
+
+    @Test func automaticFollowUpSelectsNewAnswerEvenWhenBrowsingHistory() async throws {
         let host = TestHost()
         let copilot = host.copilot()
         let first = copilot.startAnswer(question: "Describe the project", mode: .resumeDeepDive, isFollowUp: false)
         try await waitUntil { copilot.current?.status == .done }
         let next = copilot.startAnswer(question: "What was your role?", mode: .resumeDeepDive, isFollowUp: true, trigger: .auto)
         try await waitUntil { copilot.answers.last?.status == .done }
-        #expect(copilot.current?.id == first && host.answersShown == 1)
-        copilot.showLatestAnswer()
+        #expect(copilot.current?.id == next && host.answersShown == 2)
+        copilot.navigate(-1)
+        #expect(copilot.current?.id == first)
+        let newest = copilot.startAnswer(question: "What changed?", mode: .general, isFollowUp: false, trigger: .auto)
+        #expect(copilot.current?.id == newest)
+        try await waitUntil { copilot.current?.status == .done }
+        copilot.navigate(-1)
         #expect(copilot.current?.id == next && copilot.stageIndex == 0)
     }
 
-    @Test func automaticFollowUpPreservesTheOpenerBeforeTheScriptStreams() async throws {
+    @Test func automaticFollowUpAdvancesPastAnOpener() async throws {
         let host = TestHost()
         var profile = Profile()
         profile.readyAnswers = [ReadyAnswer(phase: .background, prompt: "Why Acme?", answer: "Because of the mission.")]
@@ -61,8 +93,8 @@ extension DataFolderTests {
         let first = copilot.startAnswer(question: "Why Acme?", mode: .motivation, isFollowUp: false)
         #expect(copilot.current?.instant == "Because of the mission." && copilot.current?.full == "")
         copilot.startAnswer(question: "Why now?", mode: .motivation, isFollowUp: true, trigger: .auto)
-        #expect(copilot.current?.id == first)
-        try await waitUntil { copilot.answers.allSatisfy { $0.status == .done } }
+        #expect(copilot.current?.id != first)
+        try await waitUntil { copilot.current?.status == .done }
     }
 
     @Test func answersAClearQuestionAndSkipsChatter() async throws {

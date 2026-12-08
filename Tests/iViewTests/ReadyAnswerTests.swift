@@ -25,6 +25,18 @@ struct LocalFactsTests {
 }
 
 struct ReadyAnswerTests {
+    @Test func introductionAvailableWithOrWithoutPrep() {
+        #expect(!SessionContext().introduction.isEmpty)
+        var p = Profile()
+        p.candidateName = "Jane"
+        p.targetRole = "Engineer"
+        #expect(SessionContext(profile: p).introduction.contains("Jane"))
+        p.prep = PrepPack(pitch: "My prepared pitch")
+        #expect(SessionContext(profile: p).introduction == "My prepared pitch")
+        p.readyAnswers = [.init(phase: .introduction, prompt: "Tell me about yourself", answer: "My edited introduction")]
+        #expect(SessionContext(profile: p).introduction == "My edited introduction")
+    }
+
     let facts: LocalFacts = {
         var f = LocalFacts(city: "Lisbon", region: "", country: "Portugal", timeZone: "Europe/Lisbon")
         f.weather = LocalFacts.Weather(summary: "clear skies", temperature: 21, high: 24, low: 15, unit: "°C", fetchedAt: Date())
@@ -82,6 +94,20 @@ struct ReadyAnswerTests {
 extension DataFolderTests {
 @MainActor
 @Suite struct ReadyAnswerFlowTests {
+    @Test func micHighlightsTheIntroductionAndClearsWhenLeaving() {
+        useFreshDataDir()
+        let app = AppState()
+        app.overlayPage = .introduction
+        let text = app.sessionContext.introduction
+        let phrase = SpokenPhrase.words(in: text).prefix(4).joined(separator: " ")
+        app.transcript.apply(.interim(phrase), from: .interviewer)
+        #expect(app.referencePhrase == nil)
+        app.transcript.apply(.interim(phrase), from: .me)
+        #expect(app.referencePhrase?.words == 0..<4)
+        app.overlayPage = .facts
+        #expect(app.referencePhrase == nil)
+    }
+
     @Test func aMatchingQuestionShowsTheReadyAnswerInstantly() async throws {
         useFreshDataDir()
         let app = AppState()
@@ -150,6 +176,45 @@ extension DataFolderTests {
 extension DataFolderTests {
 @MainActor
 @Suite struct ProfileSwitchTests {
+    @Test func olderSavedAnswersAreCheckedAgainstRecordedJobInputs() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        var before = Profile()
+        before.company = "First company"
+        before.readyAnswers = [.init(phase: .introduction, prompt: "Why here?", answer: "First company builds tools.")]
+        var current = before
+        current.company = "Next company"
+        _ = app.profiles.add(current)
+        let record = SessionRecord(startedAt: Date(), endedAt: Date(), profileID: current.id, profileName: before.name,
+                                   role: before.targetRole, company: before.company, language: "en-US",
+                                   utterances: [], answers: [], ledger: [])
+        app.sessions.save(record)
+        let tracer = Tracer(sessionID: record.id)
+        tracer.log(TraceType.sessionStart, ["profile": .string(tracer.blob(try #require(before.json)))])
+        tracer.close()
+        await app.checkPreparationHistory(for: current.id)
+        let checked = try #require(app.profiles.profile(current.id))
+        #expect(checked.readyNeedsRefresh)
+        #expect(checked.readyAnswers == current.readyAnswers)
+    }
+
+    @Test func editingTheActiveProfileRefreshesLocalFactsAndFlagsLegacyReadyAnswers() {
+        useFreshDataDir()
+        let app = AppState()
+        app.settings.fetchWeather = false
+        var p = Profile()
+        p.city = "Berlin"
+        p.readyAnswers = [.init(phase: .introduction, prompt: "Introduce yourself", answer: "Hi")]
+        _ = app.profiles.add(p)
+        app.settings.activeProfileID = p.id
+        app.isRunning = true
+        p.city = "Lisbon"
+        app.profiles.update(p)
+        #expect(app.localFacts?.city == "Lisbon")
+        #expect(app.activeProfile?.readyNeedsRefresh == true)
+        #expect(app.activeProfile?.readyAnswers == p.readyAnswers)
+    }
+
     @Test func switchingProfileMidInterviewKeepsClaimsAndSwapsContext() async throws {
         useFreshDataDir()
         let app = AppState()

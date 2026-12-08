@@ -69,8 +69,8 @@ struct OverlayToolbar: View {
             SessionContextMenu(narrow: narrow)
             Spacer(minLength: 4)
             StealthBadge()
-            Button { state.showReady.toggle() } label: { Image(systemName: "text.book.closed") }
-                .iconButton(active: state.showReady)
+            Button { state.toggleReady() } label: { Image(systemName: "text.book.closed") }
+                .iconButton(active: state.overlayPage != .answer)
                 .tip("Ready answers: small talk, location, time, weather, curveballs (\(hotkey(.readyAnswers)))")
             if state.isRunning {
                 Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
@@ -135,8 +135,7 @@ private struct SessionContextMenu: View {
             Section(state.isRunning ? "Profile (stop the session to switch)" : "Profile") {
                 ForEach(state.profiles.profiles) { p in
                     Button { state.settings.activeProfileID = p.id } label: {
-                        let detail = [p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " · ")
-                        let title = detail.isEmpty ? p.name : "\(p.name) — \(detail)"
+                        let title = p.selectionLabel
                         if p.id == active?.id { Label(title, systemImage: "checkmark") } else { Text(title) }
                     }
                     .disabled(state.isRunning)
@@ -180,7 +179,7 @@ private struct SessionContextMenu: View {
             HStack(spacing: 5) {
                 Image(systemName: active == nil ? "person.crop.circle.badge.exclamationmark" : "person.crop.circle")
                 if !narrow {
-                    Text(active.map { ModelName.truncate($0.name, max: 16) } ?? "Choose profile")
+                    Text(active.map { ModelName.truncate($0.selectionName, max: 16) } ?? "Choose profile")
                     Text("· \(state.copilot.modeLock?.label ?? "Auto") · \(state.settings.language)")
                         .foregroundStyle(OV.dim)
                         .lineLimit(1)
@@ -190,7 +189,7 @@ private struct SessionContextMenu: View {
             }
         }
         .chipMenu(active == nil ? OV.invented : OV.text)
-        .accessibilityLabel("Interview settings, " + (active?.name ?? "Choose profile"))
+        .accessibilityLabel("Interview settings, " + (active?.selectionLabel ?? "Choose profile"))
         .tip("Profile, language, interview type and model for this interview")
     }
 }

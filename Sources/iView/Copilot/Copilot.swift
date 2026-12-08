@@ -74,6 +74,7 @@ final class Copilot {
     var modeLock: InterviewMode?
     private(set) var ledger: [LedgerFact] = []
     private(set) var covered: Set<Int> = []
+    private(set) var spokenPhrase: SpokenPhrase?
     private(set) var nextPoint: Int?
     private(set) var stageIndex = 0
     /// A short status after auto-detect passed on a turn ("No question detected"), cleared after a few seconds.
@@ -87,7 +88,7 @@ final class Copilot {
     @ObservationIgnored private var tracker: TeleprompterTracker?
     @ObservationIgnored private var trackedPoints: [ScriptPoint] = []
     @ObservationIgnored private var retriever = Retriever(profile: nil)
-    @ObservationIgnored private var retrieverProfile: Profile.Version?
+    @ObservationIgnored private var retrieverProfile: Profile?
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
     /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
     @ObservationIgnored private var early: EarlyAnswer?
@@ -143,9 +144,9 @@ final class Copilot {
     /// Starts using a profile (or a newer edit of it) for retrieval, and records it in the trace so
     /// replay rebuilds later answers from the same profile.
     private func adopt(_ p: Profile?, force: Bool = false, trace: Bool = true) {
-        guard force || p?.version != retrieverProfile else { return }
+        guard force || p != retrieverProfile else { return }
         retriever = Retriever(profile: p)
-        retrieverProfile = p?.version
+        retrieverProfile = p
         guard trace else { return }
         Trace.log(TraceType.contextProfile, ["profileID": .id(p?.id), "profileName": .s(p?.name),
                                              "profile": p?.json.map { Trace.blob($0) } ?? .null])
@@ -249,7 +250,7 @@ final class Copilot {
 
     /// Starts the answer to a detected question (in the locked mode, if there is one).
     private func startDetectedAnswer(_ question: String, _ mode: InterviewMode, _ isFollowUp: Bool, trigger: AnswerTrigger) -> UUID {
-        startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: trigger)
+        startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: trigger, detectedMode: mode)
     }
 
     /// Acts on a turn's decision: answers, or says why not. Returns the answer started, if any.
@@ -321,13 +322,10 @@ final class Copilot {
     @discardableResult
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
-                     trigger: AnswerTrigger = .manual) -> UUID {
+                     trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil) -> UUID {
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
-        let hasVisibleText = current.map { !$0.full.isEmpty || !$0.instant.isEmpty } ?? false
-        let keepReading = trigger.isAutomatic && hasVisibleText &&
-            (isFollowUp || currentIndex != answers.indices.last)
-        cancelStreaming(supersededBy: answer.id, keeping: keepReading ? current?.id : nil)
-        if !keepReading { logTeleprompter() }
+        cancelStreaming(supersededBy: answer.id)
+        logTeleprompter()
         adopt(host.sessionContext.profile)
         answer.screenshotCount = images.count
         // A prepared answer that matches the question shows instantly as the first line (not before a quiz answer).
@@ -343,12 +341,10 @@ final class Copilot {
             "modeLocked": .bool(modeLock != nil), "tier": .string(plan.tier.rawValue), "model": .s(answer.model),
         ])
         answers.append(answer)
-        if !keepReading {
-            currentIndex = answers.count - 1
-            host.answerWillShow()
-            stageIndex = 0
-            resetTracking()
-        }
+        currentIndex = answers.count - 1
+        if !(trigger.isAutomatic && (detectedMode ?? mode) == .smallTalk) { host.answerWillShow() }
+        stageIndex = 0
+        resetTracking()
         detectionNote = nil
         plans[answer.id] = plan
 
@@ -444,7 +440,7 @@ final class Copilot {
                         }
                         if finishesAnswer { a.status = .streaming }
                     }
-                    if finishesAnswer, id == current?.id { retrack() }
+                    if id == current?.id { retrack() }
                 }
                 guard !Task.isCancelled, finishesAnswer else { return }
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -514,8 +510,8 @@ final class Copilot {
         tasks[id] = nil
     }
 
-    private func cancelStreaming(supersededBy next: UUID? = nil, keeping retained: UUID? = nil) {
-        for a in answers where a.isActive && a.id != retained {
+    private func cancelStreaming(supersededBy next: UUID) {
+        for a in answers where a.isActive {
             cancel(a.id)
             Trace.log(TraceType.answerCancelled, answerID: a.id, [
                 "supersededBy": .id(next), "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
@@ -589,7 +585,10 @@ final class Copilot {
         guard current != nil else { return }
         lastSpokeAt = Date()
         if tracker == nil { retrack() }
-        if tracker?.hear(text, interim: interim) == true {
+        let advanced = tracker?.hear(text, interim: interim) == true
+        if let phrase = tracker?.phrase, phrase != spokenPhrase { lastProgressAt = Date() }
+        spokenPhrase = tracker?.phrase
+        if advanced {
             lastProgressAt = Date()
             publishTracking()
         }
@@ -601,7 +600,14 @@ final class Copilot {
         guard let next = nextPoint, let spoke = lastSpokeAt, spoke > answerShownAt,
               now.timeIntervalSince(spoke) >= 1.5, now.timeIntervalSince(lastProgressAt) >= 4,
               let point = trackedPoints.first(where: { $0.id == next }) else { return nil }
-        return MarkedText.plain(point.text)
+        let plain = MarkedText.plain(point.text)
+        if let phrase = spokenPhrase, phrase.point == next {
+            let words = SpokenPhrase.words(in: plain)
+            if words.indices.contains(phrase.words.upperBound) {
+                return String(plain[words[phrase.words.upperBound].startIndex...])
+            }
+        }
+        return plain
     }
 
     private func note(_ text: String) {
@@ -615,13 +621,16 @@ final class Copilot {
     /// Records how much of the current script the candidate covered, before moving off it.
     func logTeleprompter() {
         guard let a = current, a.kind == .answer || a.kind == .screen, !trackedPoints.isEmpty else { return }
-        Trace.log(TraceType.teleprompter, answerID: a.id, ["covered": .n(covered.count), "total": .n(trackedPoints.count)])
+        let referenced = covered.union(tracker?.referenced ?? [])
+        Trace.log(TraceType.teleprompter, answerID: a.id, ["covered": .n(covered.count), "referenced": .n(referenced.count),
+                                                        "total": .n(trackedPoints.filter { $0.kind == .text }.count)])
     }
 
     private func resetTracking() {
         answerShownAt = Date()
         lastProgressAt = Date()
         tracker = nil
+        spokenPhrase = nil
         trackedPoints = []
         covered = []
         nextPoint = nil
@@ -630,7 +639,8 @@ final class Copilot {
     /// Re-parses the current script while it streams, keeping coverage already earned.
     private func retrack() {
         guard let a = current else { return }
-        let points = ScriptParser.points(trackedText(a))
+        var points = ScriptParser.points(trackedText(a))
+        if !a.instant.isEmpty { points.append(.init(id: ScriptPoint.openerID, kind: .text, text: a.instant)) }
         guard points != trackedPoints || tracker == nil else { return }
         trackedPoints = points
         // Point ids are positional and the script only grows while streaming, so coverage carries over.
@@ -648,7 +658,7 @@ final class Copilot {
     private func publishTracking() {
         guard let t = tracker else { return }
         covered = t.covered
-        nextPoint = t.next(in: trackedPoints)
+        nextPoint = t.next(in: trackedPoints.filter { $0.id != ScriptPoint.openerID })
     }
 
     // MARK: Helpers

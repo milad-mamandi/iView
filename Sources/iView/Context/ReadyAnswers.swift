@@ -113,12 +113,18 @@ enum ReadyAnswers {
 
     struct Output: Decodable { var readyAnswers: [ReadyAnswer]? }
 
-    static func request(profile: Profile, settings: AppSettings) -> LLMRequest {
+    static func fingerprint(_ profile: Profile) -> String { Tracer.hash(source(profile)) }
+
+    static func source(_ profile: Profile) -> String {
         var user = profile.brief(maxResumeChars: 12_000, maxJDChars: 6_000)
         let place = LocalFacts(profile: profile).place
         if !place.isEmpty { user += "\n## WHERE THE CANDIDATE LIVES\n\(place)\n" }
         if let pitch = profile.prep?.pitch, !pitch.isEmpty { user += "\n## PREPARED PITCH\n\(pitch)\n" }
-        user += "\n" + PromptLibrary.languageRule(settings.language) + "\n\n" + outputSpec
+        return user
+    }
+
+    static func request(profile: Profile, settings: AppSettings) -> LLMRequest {
+        let user = source(profile) + "\n" + PromptLibrary.languageRule(settings.language) + "\n\n" + outputSpec
         return LLMRequest(system: system, messages: [.user(user)], maxTokens: 8_000, effort: .low)
     }
 

@@ -11,7 +11,7 @@ enum Snapshot {
     static let directory: URL? = ProcessInfo.processInfo.environment["IVIEW_SNAPSHOT_DIR"]
         .map { URL(fileURLWithPath: $0, isDirectory: true) }
 
-    static func run(state: AppState, windows: WindowManager, overlay: NSWindow) {
+    static func run(state: AppState, windows: WindowManager, overlay: NSWindow, statusMenu: NSMenu) {
         guard let directory else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         Task { @MainActor in
@@ -21,6 +21,24 @@ enum Snapshot {
             // Sample data, only into a scratch data folder.
             let scratch = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"] != nil
             if scratch {
+                // Exercise the same menu actions as a single selection, starting as an
+                // accessory each time. A missing snapshot identifies a focus regression.
+                for (title, name) in [("Settings…", "settings"), ("Profiles & Prep…", "profiles"),
+                                      ("Session History…", "history"), ("Mock Interview…", "mock")] {
+                    let item = statusMenu.indexOfItem(withTitle: title)
+                    guard item >= 0 else { continue }
+                    statusMenu.performActionForItem(at: item)
+                    await settle()
+                    let window: NSWindow? = switch name {
+                    case "settings": windows.settingsWindow
+                    case "profiles": windows.profilesWindow
+                    case "history": windows.historyWindow
+                    default: windows.mockWindow
+                    }
+                    if let window, window.isVisible && window.isKeyWindow { capture(window, "menu-\(name)") }
+                    window?.close()
+                    await settle()
+                }
                 var p = state.profiles.add()
                 p.name = "Jane Doe"
                 p.targetRole = "Senior iOS Engineer"
@@ -29,6 +47,11 @@ enum Snapshot {
                 state.settings.activeProfileID = p.id
                 state.startSession()
                 await settle()
+                capture(overlay, "overlay-local-facts", backdrop: true)
+                state.overlayPage = .introduction
+                state.transcript.apply(.interim("looking forward to talking"), from: .me)
+                await settle()
+                capture(overlay, "overlay-introduction", backdrop: true)
             }
             state.copilot.ask("Tell me about a time you disagreed with a teammate.")
             try? await Task.sleep(for: .seconds(3))

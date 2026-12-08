@@ -16,11 +16,14 @@ protocol AudioSource: AnyObject {
 }
 
 enum AudioError: LocalizedError {
+    case micInputUnavailable
     case micDenied
     case coreAudio(String, OSStatus)
 
     var errorDescription: String? {
         switch self {
+        case .micInputUnavailable:
+            "The selected microphone has no active input format. Check the input device in System Settings → Sound."
         case .micDenied:
             "Microphone access is off. Turn on iView in System Settings → Privacy & Security → Microphone."
         case .coreAudio(let what, let status):
@@ -38,6 +41,26 @@ final class MicCapture: AudioSource {
     let echoCancellation: Bool
 
     init(echoCancellation: Bool) { self.echoCancellation = echoCancellation }
+
+    /// Transport of the current system input, for diagnosing route changes from a trace.
+    /// The device name and Bluetooth identifiers stay private.
+    static var defaultInputTransport: String? {
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var property = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                  mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &property, 0, nil, &size, &device) == noErr,
+              device != kAudioObjectUnknown else { return nil }
+        var transport: UInt32 = 0
+        property.mSelector = kAudioDevicePropertyTransportType
+        guard AudioObjectGetPropertyData(device, &property, 0, nil, &size, &transport) == noErr else { return nil }
+        switch transport {
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE: return "Bluetooth"
+        case kAudioDeviceTransportTypeBuiltIn: return "built-in"
+        case kAudioDeviceTransportTypeUSB: return "USB"
+        default: return "other"
+        }
+    }
 
     static func requestPermission() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -60,6 +83,7 @@ final class MicCapture: AudioSource {
             }
         }
         let format = input.outputFormat(forBus: 0)
+        guard format.channelCount > 0, format.sampleRate > 0 else { throw AudioError.micInputUnavailable }
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
             self?.onBuffer?(buffer)
         }

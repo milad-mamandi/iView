@@ -8,6 +8,25 @@ struct CompatibilityTests {
         try Store.decoder.decode(T.self, from: Data(json.utf8))
     }
 
+    @Test func legacyProfileFreshnessAndSelectorOrder() throws {
+        var p = try decode(Profile.self, #"{"candidateName":"Jane","company":"Acme","targetRole":"Engineer","name":"Second round"}"#)
+        #expect(p.selectionLabel == "Jane · Acme · Engineer · Second round")
+        #expect(p.prepSourceHash == nil && p.readySourceHash == nil)
+        p.stage = .technical
+        p.prep = PrepPack(pitch: "Hello")
+        p.readyAnswers = [.init(phase: .introduction, prompt: "Introduce yourself", answer: "Hello")]
+        p.prepSourceHash = Tracer.hash(PrepGenerator.source(p))
+        p.readySourceHash = Tracer.hash(ReadyAnswers.source(p))
+        let saved = try Store.decoder.decode(Profile.self, from: Store.encoder.encode(p))
+        #expect(!saved.prepNeedsRefresh && !saved.readyNeedsRefresh)
+        p.name = "Later round"
+        #expect(!p.readyNeedsRefresh && !p.prepNeedsRefresh)
+        p.extraDocs = [ContextDoc(name: "Notes", text: "A new project")]
+        #expect(!p.readyNeedsRefresh && p.prepNeedsRefresh)
+        p.company = "Other company"
+        #expect(p.readyNeedsRefresh && p.prepNeedsRefresh)
+    }
+
     @Test func answerSettingsKeepPresentFields() throws {
         let a = try decode(AnswerSettings.self, #"{"format":"fullScript","tone":"humble"}"#)
         let old = try JSONDecoder().decode(AnswerSettings.self, from: Data(#"{"useSTAR":false}"#.utf8))

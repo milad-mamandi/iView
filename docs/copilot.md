@@ -88,9 +88,9 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 ## Two-stage answers
 
-When an automatic follow-up arrives while a script is visible, the overlay keeps the current script and section on screen. Select **Latest** to read the new answer directly.
+Each new answer selects the latest script, including follow-ups and questions received while browsing older answers. Automatic small talk keeps the selected opening tab visible.
 
-A visible opener also keeps its place while the full script streams. Replay rebuilds the story ledger from the answer completions recorded before each new question, including when two scripts stream concurrently. Multi-part résumé probes keep the main model under default routing.
+Replay rebuilds the story ledger from the answer completions recorded before each new question, including when two scripts stream concurrently. Multi-part résumé probes keep the main model under default routing.
 
 How an answer is produced is decided in one place, `AnswerPrompt.plan(question:mode:kind:isFollowUp:previousTier:extra:images:hasReadyAnswer:)`, which returns an `AnswerPlan`: the tier (`AnswerPrompt.tier`: by question type, automatic short factual résumé follow-ups use the fast role unless overridden, and other follow-ups inherit at least the previous tier), the model role, the prompts, the instant-line request if the answer gets one, and the full request. `Copilot.startAnswer` runs the plan; `Replayer` and `EvalRunner` send its `full` request, with the same previous tier, so they test exactly what runs live.
 
@@ -151,13 +151,13 @@ With **Double-check answers** on, each finished answer is checked by the fast mo
 
 ## Teleprompter
 
-`ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window, or a finished utterance repeats a phrase unique to that point containing three consecutive distinct content words of at least five letters. Covered points dim. When speech advances the highlight, the answer scrolls the next point into view. Coverage carries over while the script is still streaming.
+`ScriptParser.points` splits the script into text, header and code points. `TeleprompterTracker` keeps the last 60 words you've said, from final mic transcripts. A point counts as covered when at least 45% of its content words (minimum 2) appear in that window, or a finished utterance repeats a phrase unique to that point containing three consecutive distinct content words of at least five letters. Covered points dim. When speech advances the highlight, the answer scrolls the next point into view. Coverage carries over while the script is still streaming. The latest unambiguous phrase of two to eight consecutive words lights up as mic transcripts arrive. A pause partway through the next point can cue its remaining words.
 
 **Say next.** `Copilot.sayNext(at:)` returns the next point when you've stalled: you spoke during this answer, then paused for 1.5 s or more, and covered nothing new for 4 s or more. The overlay shows it as a SAY NEXT line in a reserved space below the script, so pauses do not shift the text. Strong interim speech matches can advance coverage before the final transcript arrives.
 
 **Stages.** For staged system-design answers, tracking follows the visible stage (`Copilot.setStage`): switching stages logs the old stage's coverage and starts fresh on the new one.
 
-When you move off an answer, its coverage is traced (`teleprompter`). Low coverage while you talked at length raises the `scriptUnused` signal.
+When you move off an answer, its coverage is traced (`teleprompter`). The trace also counts points referenced by a final mic transcript matching four consecutive words. The `scriptUnused` signal uses referenced or covered points to recognize partial use of a script.
 
 `ScriptParser.stages` splits system-design answers at `## ` headers into stages.
 

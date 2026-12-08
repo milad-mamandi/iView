@@ -9,15 +9,35 @@ struct CopilotPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ActionBar()
+            if state.isRunning || state.copilot.current != nil || state.overlayPage != .answer {
+                HStack(spacing: 6) {
+                    pageButton("Local facts", .facts)
+                    pageButton("Introduction", .introduction)
+                    pageButton("Answer", .answer)
+                }
+            }
             Group {
-                if state.showReady {
+                switch state.overlayPage {
+                case .facts:
                     ReadyPanel()
-                } else if let answer = state.copilot.current {
-                    AnswerCard(answer: answer, compact: compact)
-                } else if state.isRunning, !state.copilot.readyAnswers.isEmpty {
-                    ReadyPanel() // before the first question: the opening small talk is ready
-                } else {
-                    EmptyCopilot()
+                case .introduction:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            let intro = state.sessionContext.introduction
+                            MarkedTextView(text: intro, size: 14, spokenWords: state.referencePhrase?.point == 0 ? state.referencePhrase?.words : nil)
+                            ForEach(Array(state.sessionContext.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
+                                Text(r.prompt).overlayEyebrow()
+                                MarkedTextView(text: r.answer, spokenWords: state.referencePhrase?.point == index + 1 ? state.referencePhrase?.words : nil)
+                            }
+                        }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                case .answer:
+                    if let answer = state.copilot.current {
+                        AnswerCard(answer: answer, compact: compact)
+                    } else {
+                        EmptyCopilot()
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -25,6 +45,11 @@ struct CopilotPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+    private func pageButton(_ title: String, _ page: AppState.OverlayPage) -> some View {
+        Button(title) { state.overlayPage = page }
+            .chip(state.overlayPage == page ? OV.accent : OV.dim, prominent: state.overlayPage == page)
+    }
+
 }
 
 private struct ActionBar: View {
@@ -208,7 +233,7 @@ struct AnswerCard: View {
             }
             .onChange(of: answer.id) { position.scrollTo(edge: .top) }
             SayNextNudge()
-                .frame(height: 44, alignment: .topLeading)
+                .frame(height: compact ? nil : 44, alignment: .topLeading)
             if !compact || answer.kind != .answer { RefineChips(answer: answer) }
         }
     }
@@ -287,11 +312,12 @@ struct AnswerCard: View {
 }
 
 private struct InstantBlock: View {
+    @Environment(AppState.self) private var state
     let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("OPTIONAL OPENER").overlayEyebrow()
-            MarkedTextView(text: text, size: 14)
+            MarkedTextView(text: text, size: 14, spokenWords: state.copilot.spokenPhrase?.point == ScriptPoint.openerID ? state.copilot.spokenPhrase?.words : nil)
         }
         .padding(.horizontal, 11).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -301,6 +327,7 @@ private struct InstantBlock: View {
 
 /// The full script as points: said points dim, the next point is highlighted.
 struct ScriptView: View {
+    @Environment(AppState.self) private var state
     let text: String
     var covered: Set<Int> = []
     var next: Int?
@@ -320,8 +347,8 @@ struct ScriptView: View {
                         Capsule()
                             .fill(p.id == next ? OV.accent : Color.white.opacity(0.12))
                             .frame(width: 3)
-                        MarkedTextView(text: p.text, size: 13.5)
-                            .opacity(covered.contains(p.id) ? 0.38 : 1)
+                        MarkedTextView(text: p.text, size: 13.5, spokenWords: state.copilot.spokenPhrase.flatMap { $0.point == p.id ? $0.words : nil })
+                            .opacity(covered.contains(p.id) && state.copilot.spokenPhrase?.point != p.id ? 0.38 : 1)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     .id(p.id)
@@ -505,46 +532,44 @@ private struct SayNextNudge: View {
     }
 }
 
-/// Prepared answers for the current phase of the interview (or any phase you pick), including
+/// Prepared answers grouped by phase, opening with
 /// your place, local time and today's weather for small talk.
 struct ReadyPanel: View {
     @Environment(AppState.self) private var state
-    @Local private var pinned: InterviewPhase?
+
 
     var body: some View {
         let copilot = state.copilot!
         let all = copilot.readyAnswers
-        let auto = InterviewPhase.current(lastMode: copilot.answers.last { $0.kind == .answer }?.mode,
-                                          elapsed: state.sessionStart.map { Date().timeIntervalSince($0) } ?? 0)
-        let phase = pinned ?? auto
+        let phase = state.readyPhase
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("READY").overlayEyebrow()
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
-                        ForEach(InterviewPhase.allCases) { p in
+                        ForEach(InterviewPhase.allCases.filter { $0 != .introduction }) { p in
                             let count = all.filter { $0.phase == p }.count
-                            Button(p.label) { pinned = (pinned == p ? nil : p) }
+                            Button(p.label) { state.readyPhase = p }
                                 .chip(p == phase ? OV.accent : OV.dim)
                                 .disabled(count == 0)
-                                .tip(p == auto ? "Current phase (follows the conversation)" : "\(count) ready answers")
+                                .tip("\(count) ready answers")
                         }
                     }
                 }
-                Button { state.showReady = false } label: { Image(systemName: "xmark") }
-                    .iconButton(OV.dim)
-                    .tip("Close (\(state.settings.hotkeys[.readyAnswers]?.display ?? ""))")
             }
-            if all.isEmpty {
+            if phase == .opening && state.localFacts?.zone == nil {
+                Text(Date.now.formatted(date: .complete, time: .shortened) + " (Mac time)").font(.system(size: 13))
+            }
+            if !all.contains(where: { $0.phase == phase }) {
                 Text("No ready answers yet. Open Profiles & Prep → Ready answers and click Generate, and add your city for small talk.")
                     .font(.system(size: 12)).foregroundStyle(OV.dim)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(all.filter { $0.phase == phase }) { r in
+                        ForEach(Array(all.filter { $0.phase == phase }.enumerated()), id: \.offset) { index, r in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(r.prompt).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(OV.dim)
-                                MarkedTextView(text: r.answer, size: 13)
+                                MarkedTextView(text: r.answer, size: 13, spokenWords: state.referencePhrase?.point == index ? state.referencePhrase?.words : nil)
                             }
                         }
                     }

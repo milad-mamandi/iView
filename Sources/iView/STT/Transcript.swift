@@ -53,6 +53,14 @@ final class Transcript {
     /// The flag is true for interim (still-changing) text.
     @ObservationIgnored var onText: ((Speaker, String, Bool) -> Void)?
 
+    /// A running interview with no candidate transcript, even if the mic meter is moving.
+    func missingMicWords(after turn: Utterance) -> Bool {
+        guard turn.speaker == .interviewer, interim[.me, default: ""].isEmpty,
+              utterances.count >= 3, let first = utterances.first,
+              turn.end.timeIntervalSince(first.start) >= 60 else { return false }
+        return !utterances.contains { $0.speaker == .me }
+    }
+
     func apply(_ event: TranscriptEvent, from speaker: Speaker, at now: Date = Date()) {
         switch event {
         case .interim(let text):

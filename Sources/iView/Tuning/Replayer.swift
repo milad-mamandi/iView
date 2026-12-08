@@ -171,11 +171,11 @@ struct Replayer {
         adjust(&settings)
         let answers = s.answers
         // One retriever per profile version the session used.
-        var retrievers: [Profile.Version?: Retriever] = [:]
+        var retrievers: [Profile?: Retriever] = [:]
         func retriever(for p: Profile?) -> Retriever {
-            if let r = retrievers[p?.version] { return r }
+            if let r = retrievers[p] { return r }
             let r = Retriever(profile: p)
-            retrievers[p?.version] = r
+            retrievers[p] = r
             return r
         }
         let ledgerInputs = s.timeline.completedAnswersAtStart()

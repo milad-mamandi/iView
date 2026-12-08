@@ -37,7 +37,7 @@ There is no public API for the **System Audio Recording** permission, and withou
 
 Mock interviews insert the generated interviewer questions directly and capture only the candidate microphone. Quiet audio buffers are expected while waiting for a call. Silence-based notices require at least two finished turns on the opposite channel (more if configured) and the configured silence interval since its first turn. If candidate speech meets that threshold and the interviewer channel still carries only silence, iView gives one reminder to check the call’s output device or recording permission. Missing buffers and explicit device or permission failures are checked independently.
 
-Capture also restarts when the **default output or input device changes** (`DefaultDeviceListener`; AirPods connecting as a call starts), and when `AVAudioEngine` reports a configuration change. Restarts are debounced and capped at five a minute per channel. Each is traced as `stt.engine state=captureRestarted`; each problem as `state=audioProblem`. Problems found while starting are shown together with the "Listening" notice instead of being replaced by it, and error notices stay until dismissed.
+Capture also restarts when the **default output or input device changes** (`DefaultDeviceListener`; AirPods connecting as a call starts), and when `AVAudioEngine` reports a configuration change. Changes during session startup are queued. Every route restart clears the old channel’s buffer and sound history and rechecks capture health. A microphone that fails to open gets one retry after the new device has had a second to settle. Restarts are debounced and capped at five a minute per channel. Each is traced as `stt.engine state=captureRestarted`; each problem as `state=audioProblem`. Problems found while starting are shown together with the "Listening" notice instead of being replaced by it, and error notices stay until dismissed.
 
 ### Checking before an interview
 
@@ -119,3 +119,5 @@ With Settings → Privacy & Data → **Record interview audio** on, `SessionAudi
 `IVIEW_NO_AUDIO=1` (or `LiveTranscriber.audioEnabled = false` in tests) skips permissions and capture entirely. The session runs on typed questions only. This is used for key-free demos and end-to-end tests.
 
 Stopping during a permission request cancels capture startup. A later permission grant takes effect on a subsequent start. If Auto falls back to on-device speech during startup, the listening notice includes the reason.
+
+If at least three interviewer turns span a minute and the active microphone has produced no candidate transcript, the overlay shows a one-time input-device reminder. The “You” transcript is the input to spoken-word highlighting.

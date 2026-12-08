@@ -2,6 +2,7 @@ import Foundation
 
 /// Splits a script into points and tracks which ones the candidate has already said.
 struct ScriptPoint: Identifiable, Hashable {
+    static let openerID = -1
     enum Kind { case text, header, code }
     var id: Int
     var kind: Kind
@@ -59,8 +60,24 @@ enum ScriptParser {
     }
 }
 
+/// A phrase located in the script. Word offsets ignore punctuation and styling.
+struct SpokenPhrase: Equatable {
+    let point: Int
+    let words: Range<Int>
+
+    static func separatesWords(_ character: Character) -> Bool { !character.isLetter && !character.isNumber }
+
+    static func words(in text: String) -> [Substring] {
+        text.split(whereSeparator: separatesWords)
+    }
+}
+
 struct TeleprompterTracker {
     private(set) var covered: Set<Int> = []
+    private(set) var referenced: Set<Int> = []
+    private(set) var phrase: SpokenPhrase?
+    private var scriptWords: [Int: [String]] = [:]
+    private var finalWords: [String] = []
     private var spoken: [String] = []
     private var pointPhrases: [Int: Set<[String]>] = [:]
     private var pointWords: [Int: Set<String>] = [:]
@@ -68,7 +85,9 @@ struct TeleprompterTracker {
     init(points: [ScriptPoint], carrying previous: TeleprompterTracker? = nil) {
         var phraseCounts: [[String]: Int] = [:]
         for p in points where p.kind == .text {
-            let tokens = Retriever.tokens(MarkedText.plain(p.text))
+            let plain = MarkedText.plain(p.text)
+            scriptWords[p.id] = SpokenPhrase.words(in: plain).map { $0.lowercased() }
+            let tokens = Retriever.tokens(plain)
             let words = Set(tokens)
             let phrases = Self.phrases(tokens)
             pointPhrases[p.id] = phrases
@@ -79,6 +98,9 @@ struct TeleprompterTracker {
         if let previous {
             covered = previous.covered.filter { pointWords[$0] != nil }
             spoken = previous.spoken
+            finalWords = previous.finalWords
+            referenced = previous.referenced
+            phrase = previous.phrase
         }
     }
 
@@ -94,6 +116,13 @@ struct TeleprompterTracker {
     /// Feeds newly spoken words; returns true if coverage changed.
     mutating func hear(_ text: String, interim: Bool = false) -> Bool {
         // Interim transcripts replace one another. Only finals enter the rolling history.
+        let words = SpokenPhrase.words(in: text).map { $0.lowercased() }
+        let tail = Array((finalWords + words).suffix(8))
+        phrase = words.isEmpty ? nil : locate(tail)
+        if !interim {
+            finalWords = tail
+            if let phrase, phrase.words.count >= 4 { referenced.insert(phrase.point) }
+        }
         let tokens = Retriever.tokens(text)
         let recent = Array((spoken + tokens).suffix(60))
         if !interim { spoken = recent }
@@ -112,6 +141,26 @@ struct TeleprompterTracker {
             }
         }
         return changed
+    }
+
+    /// Longest unambiguous phrase ending at the last spoken word. Revised interims
+    /// are matched from the last final, so a correction can move or clear the highlight.
+    private func locate(_ tail: [String]) -> SpokenPhrase? {
+        guard tail.count >= 2 else { return nil }
+        for length in stride(from: tail.count, through: 2, by: -1) {
+            let suffix = tail.suffix(length)
+            var match: SpokenPhrase?
+            for (id, words) in scriptWords where words.count >= length {
+                for end in length...words.count where words[end - 1] == tail.last {
+                    let range = (end - length)..<end
+                    guard words[range].elementsEqual(suffix) else { continue }
+                    if match != nil { return nil }
+                    match = SpokenPhrase(point: id, words: range)
+                }
+            }
+            if let match { return match }
+        }
+        return nil
     }
 
     func next(in points: [ScriptPoint]) -> Int? {
