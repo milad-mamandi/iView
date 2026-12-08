@@ -28,6 +28,10 @@ struct SessionContext {
 
 extension AppState: CopilotHost {
     var copilotSettings: AppSettings { effectiveSettings }
-    var sessionContext: SessionContext { SessionContext(profile: activeProfile, localFacts: localFacts) }
+    var sessionContext: SessionContext {
+        var profile = activeProfile
+        profile?.priorRounds = priorRounds.isEmpty ? nil : priorRounds
+        return SessionContext(profile: profile, localFacts: localFacts)
+    }
     func answerWillShow() { showReady = false }
 }

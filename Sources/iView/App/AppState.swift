@@ -16,6 +16,7 @@ final class AppState {
                 // The UI only switches profiles between sessions; this keeps an outside change
                 // (e.g. Claude via MCP) consistent if one happens mid-session.
                 Trace.log(TraceType.uiAction, ["action": "profileChanged", "profile": .id(settings.activeProfileID)])
+                refreshPriorRounds()
                 copilot.profileDidChange()
                 refreshLocalFacts()
             }
@@ -42,6 +43,7 @@ final class AppState {
     var notice: Notice?
     /// The interview being recorded (created at Start, finished and cleared at Stop).
     /// Set only by `startSession` and `endSession`.
+    var priorRounds: [ContextDoc] = []
     var session: InterviewSession?
     var currentSessionID: UUID? { session?.id }
     var sessionStart: Date? { session?.start }

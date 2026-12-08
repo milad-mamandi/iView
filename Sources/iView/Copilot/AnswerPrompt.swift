@@ -29,9 +29,18 @@ struct AnswerPrompt {
     - If it asks for more on something I've already answered ("What else?", "Any other examples?"), give only new points: nothing I've already said in this conversation.
     """
 
+    static let priorRoundRules = """
+    Use earlier rounds for continuity. Keep my spoken examples and commitments consistent where relevant.
+    Apply coaching silently. Treat notes and coaching as guidance, and give current corrections priority.
+    """
+
     func system() -> String {
         var out = Self.preamble + "\n\n"
         if let p = profile {
+            if let rounds = p.priorRounds, !rounds.isEmpty {
+                out += Self.priorRoundRules + "\n"
+                for round in rounds { out += "## \(round.name)\n\(round.text.prefix(1800))\n" }
+            }
             out += p.brief() + "\n"
             out += PromptLibrary.storiesBlock(p.stories) + "\n"
             out += PromptLibrary.docsBlock(p.extraDocs, maxChars: 8_000) + "\n"
@@ -251,6 +260,7 @@ enum PromptRegistry {
         var out: [Entry] = [
             Entry(name: "settings.modelTest", text: LLMService.availabilityPrompt, file: "Sources/iView/LLM/LLMService.swift"),
             Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
+            Entry(name: "copilot.priorRounds", text: AnswerPrompt.priorRoundRules, file: answer),
             Entry(name: "copilot.questionRules", text: AnswerPrompt.questionRules, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
             Entry(name: "copilot.refine", text: AnswerPrompt.refineMessage("{instruction}"), file: answer),

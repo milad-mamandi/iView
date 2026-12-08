@@ -90,6 +90,32 @@ struct SessionRecord: Codable, Hashable, Identifiable {
         return (isMock ? "Mock · " : "") + (who.isEmpty ? profileName : who)
     }
 
+    static func priorRounds(for profileID: UUID?, in records: [SessionRecord]) -> [ContextDoc] {
+        guard let profileID else { return [] }
+        let rounds = records.filter { $0.profileID == profileID && !$0.isMock && !$0.inProgress }
+            .sorted { $0.startedAt > $1.startedAt }
+        return rounds.prefix(3).compactMap { round in
+            var lines: [String] = []
+            for tip in (round.report?.improvements ?? []).prefix(4) {
+                lines.append("Coaching: \(tip.prefix(200))")
+            }
+            if !round.notes.isEmpty { lines.append("Session notes: \(round.notes.prefix(500))") }
+            var question = ""
+            for turn in round.utterances {
+                if turn.speaker == .interviewer {
+                    question = String(turn.text.prefix(250))
+                } else if !turn.text.isEmpty {
+                    if !question.isEmpty { lines.append("Interviewer: " + question) }
+                    lines.append("I said: " + String(turn.text.prefix(900)))
+                    question = ""
+                }
+            }
+            guard !lines.isEmpty else { return nil }
+            return ContextDoc(id: round.id, name: "Earlier interview · " + round.startedAt.formatted(date: .abbreviated, time: .omitted),
+                              text: String(lines.joined(separator: "\n").prefix(24_000)))
+        }
+    }
+
     var transcriptText: String {
         utterances.map { "\($0.speaker == .me ? "Me" : "Interviewer"): \($0.text)" }.joined(separator: "\n")
     }

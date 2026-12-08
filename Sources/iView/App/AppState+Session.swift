@@ -14,12 +14,13 @@ extension AppState {
             return
         }
         isRunning = true
+        refreshPriorRounds()
         transcript.reset()
         session = InterviewSession(isMock: mock, overrides: .init(autoAnswer: mock ? false : nil), recordAudio: settings.recordAudio,
                                    sessions: sessions, transcriber: transcriber) { [weak self] in
             guard let self else { return .init() }
             return .init(utterances: transcript.utterances, answers: copilot.answers, ledger: copilot.ledger,
-                         profile: activeProfile, settings: effectiveSettings)
+                         profile: sessionContext.profile, settings: effectiveSettings)
         }
         var warnings = sessionWillStart()
         startupTask = Task {
@@ -47,6 +48,10 @@ extension AppState {
                 endSession(.startFailed(error.localizedDescription))
             }
         }
+    }
+
+    func refreshPriorRounds() {
+        priorRounds = SessionRecord.priorRounds(for: activeProfile?.id, in: sessions.sessions)
     }
 
     func stopSession() {
@@ -104,6 +109,7 @@ extension AppState {
         mock.sessionEnded()
         let record = s.finish(ending)
         session = nil
+        priorRounds = []
         guard let record else { return }
         costs.refresh(record.id)
         let cost = SessionCost(events: s.costEvents, prices: settings.priceBook) // in memory, no disk read

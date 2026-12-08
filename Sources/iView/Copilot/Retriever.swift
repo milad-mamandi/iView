@@ -19,7 +19,7 @@ struct Retriever {
         c += Self.split(profile.resumeText, source: "Resume")
         c += Self.split(profile.jobDescription, source: "Job description")
         c += Self.split(profile.companyNotes, source: "Company notes")
-        for d in profile.extraDocs { c += Self.split(d.text, source: d.name) }
+        for d in profile.extraDocs + (profile.priorRounds ?? []) { c += Self.split(d.text, source: d.name) }
         for s in profile.stories { c.append(Chunk(source: "Story: \(s.title)", text: s.asText)) }
         for r in profile.readyAnswers { c.append(Chunk(source: "Ready answer", text: "Q: \(r.prompt)\nA: \(r.answer)")) }
         if let prep = profile.prep {
