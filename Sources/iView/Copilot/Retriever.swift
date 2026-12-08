@@ -19,7 +19,8 @@ struct Retriever {
         c += Self.split(profile.resumeText, source: "Resume")
         c += Self.split(profile.jobDescription, source: "Job description")
         c += Self.split(profile.companyNotes, source: "Company notes")
-        for d in profile.extraDocs + (profile.priorRounds ?? []) { c += Self.split(d.text, source: d.name) }
+        for d in profile.extraDocs { c += Self.split(d.text, source: d.name) }
+        for round in profile.priorRounds ?? [] { c += Self.exchangeChunks(round) }
         for s in profile.stories { c.append(Chunk(source: "Story: \(s.title)", text: s.asText)) }
         for r in profile.readyAnswers { c.append(Chunk(source: "Ready answer", text: "Q: \(r.prompt)\nA: \(r.answer)")) }
         if let prep = profile.prep {
@@ -42,6 +43,32 @@ struct Retriever {
         for tf in termFreqs { for t in tf.keys { docFreq[t, default: 0] += 1 } }
         let total = termFreqs.reduce(0) { $0 + $1.values.reduce(0, +) }
         avgLen = max(1, Double(total) / Double(max(1, termFreqs.count)))
+    }
+
+    /// Keep the interviewer’s wording searchable on every fragment of a spoken reply.
+    private static func exchangeChunks(_ doc: ContextDoc) -> [Chunk] {
+        var chunks: [Chunk] = []
+        var question = ""
+        for line in doc.text.split(separator: "\n") {
+            if line.hasPrefix("Interviewer: ") {
+                question = String(line) + "\n"
+            } else if line.hasPrefix("I said: ") {
+                let prefix = question + "I said: "
+                var fragment = ""
+                for word in line.dropFirst("I said: ".count).split(whereSeparator: \.isWhitespace) {
+                    if !fragment.isEmpty && prefix.count + fragment.count + word.count > 700 {
+                        chunks.append(Chunk(source: doc.name, text: prefix + fragment))
+                        fragment = ""
+                    }
+                    if !fragment.isEmpty { fragment += " " }
+                    fragment += word
+                }
+                if !fragment.isEmpty { chunks.append(Chunk(source: doc.name, text: prefix + fragment)) }
+            } else {
+                chunks.append(Chunk(source: doc.name, text: String(line)))
+            }
+        }
+        return chunks
     }
 
     /// Splits text into ~700-character chunks on paragraph boundaries.

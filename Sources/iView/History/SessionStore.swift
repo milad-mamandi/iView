@@ -90,30 +90,49 @@ struct SessionRecord: Codable, Hashable, Identifiable {
         return (isMock ? "Mock · " : "") + (who.isEmpty ? profileName : who)
     }
 
-    static func priorRounds(for profileID: UUID?, in records: [SessionRecord]) -> [ContextDoc] {
+    static func priorRounds(for profileID: UUID?, in records: [SessionRecord],
+                            timeline: (UUID) -> TraceTimeline = TraceTimeline.load) -> [ContextDoc] {
         guard let profileID else { return [] }
-        let rounds = records.filter { $0.profileID == profileID && !$0.isMock && !$0.inProgress }
+        let candidates = records.filter { $0.profileID == profileID && !$0.isMock && !$0.inProgress }
             .sorted { $0.startedAt > $1.startedAt }
-        return rounds.prefix(3).compactMap { round in
-            var lines: [String] = []
-            for tip in (round.report?.improvements ?? []).prefix(4) {
-                lines.append("Coaching: \(tip.prefix(200))")
+        var docs: [ContextDoc] = []
+        for base in candidates {
+            let trace = timeline(base.id)
+            guard trace.hasSingleProfile(profileID) else { continue }
+            let speech = RecordedSession.utterances(in: trace, fallback: base.utterances)
+            if let doc = base.priorRoundDocument(utterances: speech) {
+                docs.append(doc)
+                if docs.count == 3 { break }
             }
-            if !round.notes.isEmpty { lines.append("Session notes: \(round.notes.prefix(500))") }
-            var question = ""
-            for turn in round.utterances {
-                if turn.speaker == .interviewer {
-                    question = String(turn.text.prefix(250))
-                } else if !turn.text.isEmpty {
-                    if !question.isEmpty { lines.append("Interviewer: " + question) }
-                    lines.append("I said: " + String(turn.text.prefix(900)))
-                    question = ""
-                }
-            }
-            guard !lines.isEmpty else { return nil }
-            return ContextDoc(id: round.id, name: "Earlier interview · " + round.startedAt.formatted(date: .abbreviated, time: .omitted),
-                              text: String(lines.joined(separator: "\n").prefix(24_000)))
         }
+        return docs
+    }
+
+    private func priorRoundDocument(utterances: [Utterance]) -> ContextDoc? {
+        func line(_ text: String) -> String {
+            text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        var lines: [String] = []
+        for tip in (report?.improvements ?? []).map(line).filter({ !$0.isEmpty }).prefix(4) {
+            lines.append("Coaching: \(tip.prefix(200))")
+        }
+        let note = line(notes)
+        if !note.isEmpty { lines.append("Session notes: \(note.prefix(500))") }
+        var question = ""
+        for turn in utterances {
+            let text = line(turn.text)
+            guard !text.isEmpty else { continue }
+            if turn.speaker == .interviewer {
+                question = String(text.prefix(250))
+            } else {
+                if !question.isEmpty { lines.append("Interviewer: " + question) }
+                lines.append("I said: " + text)
+                question = ""
+            }
+        }
+        guard !lines.isEmpty else { return nil }
+        return ContextDoc(id: id, name: "Earlier interview · " + startedAt.formatted(date: .abbreviated, time: .omitted),
+                          text: String(lines.joined(separator: "\n").prefix(24_000)))
     }
 
     var transcriptText: String {
