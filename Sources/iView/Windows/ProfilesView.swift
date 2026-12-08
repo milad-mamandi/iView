@@ -463,7 +463,7 @@ private struct PrepTab: View {
     private var pack: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button(generating ? "Generating… \(received / 1000)k chars" : (profile.prep == nil ? "Generate prep pack" : "Regenerate")) {
+                Button(generating ? "Generating… \(received / 1000)k chars" : (profile.prep == nil ? "Generate prep pack" : "Refresh Prep Pack")) {
                     generate()
                 }
                 .disabled(generating || profile.isEmpty)
@@ -606,7 +606,7 @@ private struct ReadyTab: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button(state.readyInProgress.contains(id) ? "Generating…" : (profile.readyAnswers.isEmpty ? "Generate ready answers" : "Regenerate")) {
+                Button(state.readyInProgress.contains(id) ? "Generating…" : (profile.readyAnswers.isEmpty ? "Generate ready answers" : "Refresh Ready Answers")) {
                     state.generateReadyAnswers(for: id)
                 }
                 .disabled(state.readyInProgress.contains(id) || profile.isEmpty)

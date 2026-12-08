@@ -20,7 +20,7 @@ Its menu-bar menu has:
 
 A **profile** is one target interview: your resume plus one job. The profile you're interviewing for is the *active profile*, and every live answer is tailored to it.
 
-Profile selectors show your name, company and role, followed by the stage and any custom profile label. If your name is empty, the profile label comes first. After you change a generation input, **Review Ready Answers** or **Review Prep** appears in Profiles & Prep. When opening an older profile, the editor checks session snapshots for the earliest matching saved material. Use Regenerate in the affected section to update it. Edits to the profile label alone leave the preparation current.
+Profile selectors show your name, company and role, followed by the stage and any custom profile label. If your name is empty, the profile label comes first. After you change a generation input, **Review Ready Answers** or **Review Prep** appears in Profiles & Prep. When opening an older profile, the editor checks session snapshots for the earliest matching saved material. Choose **Refresh Ready Answers** or **Refresh Prep Pack** in the affected section. Refresh runs one model call and replaces the saved material in that section. Edits to the profile label alone leave the preparation current.
 
 **Creating one takes a resume.** Click **New profile** in Profiles & Prep and drop your resume (or click to choose it). Optionally:
 - paste the job description, a link to the posting (it's fetched), or drop a file;

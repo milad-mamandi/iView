@@ -37,7 +37,7 @@ swift build                    # debug build
 
 ## Repository workflow
 
-- **Local repository only. Never push**, and don't add remotes.
+- After each change, use the existing code-review skill against main, address findings, run the test suite, merge into main, push main to the existing origin, and install the signed bundle in /Applications. Verify the installed build. Do not add remotes.
 - Each milestone or feature gets its own branch (`p<N>-<topic>`) off `main`, with **several focused commits** (one logical unit each; the message says why). Then merge into `main` with `git merge --no-ff`.
 - Commit only when asked or as part of an agreed milestone. Never commit user data (`~/Library/Application Support/iView`, `evals/`, traces) or keys.
 - Update the matching page in `docs/` in the same branch as any behavior change.
