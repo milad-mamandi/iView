@@ -174,6 +174,8 @@ struct Profile: Codable, Hashable, Identifiable {
     /// The salary expectation and the rest of what a recruiter screen asks.
     var screening = ScreeningFacts()
     var customInstructions: String = ""
+    /// Added to the session snapshot for prompting and replay. The saved profile stays editable independently.
+    var priorRounds: [ContextDoc]?
     var extraDocs: [ContextDoc] = []
     var stories: [Story] = []
     var prep: PrepPack?
@@ -211,6 +213,7 @@ struct Profile: Codable, Hashable, Identifiable {
             screening.salary = old
         }
         customInstructions = (try? c.decode(String.self, forKey: .customInstructions)) ?? ""
+        priorRounds = try? c.decode([Lossy<ContextDoc>].self, forKey: .priorRounds).compactMap(\.value)
         extraDocs = (try? c.decode([ContextDoc].self, forKey: .extraDocs)) ?? []
         stories = (try? c.decode([Story].self, forKey: .stories)) ?? []
         prep = try? c.decode(PrepPack.self, forKey: .prep)
@@ -225,7 +228,7 @@ struct Profile: Codable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, candidateName, targetRole, company, stage, companyNotes, resumeText, resumeFileName
         case jobDescription, jdSourceURL, logistics, whyLeaving, screening, customInstructions
-        case extraDocs, stories, prep, updatedAt, city, region, country, timeZone, readyAnswers
+        case priorRounds, extraDocs, stories, prep, updatedAt, city, region, country, timeZone, readyAnswers
     }
 
     private enum LegacyKeys: String, CodingKey { case salaryExpectation }
