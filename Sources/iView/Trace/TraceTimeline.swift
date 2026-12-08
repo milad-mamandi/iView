@@ -25,6 +25,15 @@ struct TraceTimeline {
 
     func text(_ value: TraceValue?) -> String? { value?.string.flatMap(blob) }
 
+    /// Whole-session coaching and notes can be reused only if we can attribute the entire round.
+    func hasSingleProfile(_ id: UUID) -> Bool {
+        guard startEvent?["profileID"]?.uuid == id else { return false }
+        return !events.contains { event in
+            if event.type == TraceType.contextProfile { return event["profileID"]?.uuid != id }
+            return event.type == TraceType.uiAction && event["action"]?.string == "profileChanged"
+        }
+    }
+
     /// Settings in effect when the session started.
     var settings: AppSettings? {
         guard let json = startEvent?["settings"]?.string, let data = json.data(using: .utf8) else { return nil }

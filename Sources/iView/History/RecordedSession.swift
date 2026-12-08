@@ -42,8 +42,7 @@ struct RecordedSession {
             r.settingsSnapshot = p["settings"]?.string ?? r.settingsSnapshot
             r.promptVersion = p["promptVersion"]?.string ?? r.promptVersion
         }
-        let traced = tl.utterances
-        utterances = traced.isEmpty ? r.utterances : traced
+        utterances = Self.utterances(in: tl, fallback: r.utterances)
         answers = Self.merge(traced: tl.answers, saved: r.answers)
         if !finished {
             let manual = tl.flags
@@ -53,6 +52,12 @@ struct RecordedSession {
         r.answers = answers.filter { !$0.full.isEmpty }
         r.endedAt = max(tl.end ?? start, r.endedAt)
         record = r
+    }
+
+    /// Readers that need only speech can use the same merge rule without loading answer blobs.
+    static func utterances(in timeline: TraceTimeline, fallback: [Utterance]) -> [Utterance] {
+        let traced = timeline.utterances
+        return traced.isEmpty ? fallback : traced
     }
 
     /// Loads a saved session's trace and joins the two.
