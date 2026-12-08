@@ -101,11 +101,11 @@ extension DataFolderTests {
         let text = app.sessionContext.introduction
         let phrase = SpokenPhrase.words(in: text).prefix(4).joined(separator: " ")
         app.transcript.apply(.interim(phrase), from: .interviewer)
-        #expect(app.introPhrase == nil)
+        #expect(app.referencePhrase == nil)
         app.transcript.apply(.interim(phrase), from: .me)
-        #expect(app.introPhrase?.words == 0..<4)
+        #expect(app.referencePhrase?.words == 0..<4)
         app.overlayPage = .facts
-        #expect(app.introPhrase == nil)
+        #expect(app.referencePhrase == nil)
     }
 
     @Test func aMatchingQuestionShowsTheReadyAnswerInstantly() async throws {

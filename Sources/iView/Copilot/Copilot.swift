@@ -250,7 +250,7 @@ final class Copilot {
 
     /// Starts the answer to a detected question (in the locked mode, if there is one).
     private func startDetectedAnswer(_ question: String, _ mode: InterviewMode, _ isFollowUp: Bool, trigger: AnswerTrigger) -> UUID {
-        startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: trigger)
+        startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: trigger, detectedMode: mode)
     }
 
     /// Acts on a turn's decision: answers, or says why not. Returns the answer started, if any.
@@ -322,7 +322,7 @@ final class Copilot {
     @discardableResult
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
-                     trigger: AnswerTrigger = .manual) -> UUID {
+                     trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil) -> UUID {
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
         cancelStreaming(supersededBy: answer.id)
         logTeleprompter()
@@ -342,7 +342,7 @@ final class Copilot {
         ])
         answers.append(answer)
         currentIndex = answers.count - 1
-        if !(trigger.isAutomatic && mode == .smallTalk) { host.answerWillShow() }
+        if !(trigger.isAutomatic && (detectedMode ?? mode) == .smallTalk) { host.answerWillShow() }
         stageIndex = 0
         resetTracking()
         detectionNote = nil
@@ -440,7 +440,7 @@ final class Copilot {
                         }
                         if finishesAnswer { a.status = .streaming }
                     }
-                    if finishesAnswer, id == current?.id { retrack() }
+                    if id == current?.id { retrack() }
                 }
                 guard !Task.isCancelled, finishesAnswer else { return }
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -639,7 +639,8 @@ final class Copilot {
     /// Re-parses the current script while it streams, keeping coverage already earned.
     private func retrack() {
         guard let a = current else { return }
-        let points = ScriptParser.points(trackedText(a))
+        var points = ScriptParser.points(trackedText(a))
+        if !a.instant.isEmpty { points.append(.init(id: ScriptPoint.openerID, kind: .text, text: a.instant)) }
         guard points != trackedPoints || tracker == nil else { return }
         trackedPoints = points
         // Point ids are positional and the script only grows while streaming, so coverage carries over.
@@ -657,7 +658,7 @@ final class Copilot {
     private func publishTracking() {
         guard let t = tracker else { return }
         covered = t.covered
-        nextPoint = t.next(in: trackedPoints)
+        nextPoint = t.next(in: trackedPoints.filter { $0.id != ScriptPoint.openerID })
     }
 
     // MARK: Helpers

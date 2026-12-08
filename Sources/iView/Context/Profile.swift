@@ -181,8 +181,8 @@ struct Profile: Codable, Hashable, Identifiable {
     var readyAnswers: [ReadyAnswer] = []
     var prepSourceHash: String?
     var readySourceHash: String?
-    var prepNeedsRefresh: Bool { prep != nil && prepSourceHash.map { $0 != Tracer.hash(PrepGenerator.source(self)) } == true }
-    var readyNeedsRefresh: Bool { !readyAnswers.isEmpty && readySourceHash.map { $0 != Tracer.hash(ReadyAnswers.source(self)) } == true }
+    var prepNeedsRefresh: Bool { prep != nil && prepSourceHash.map { $0 != PrepGenerator.fingerprint(self) } == true }
+    var readyNeedsRefresh: Bool { !readyAnswers.isEmpty && readySourceHash.map { $0 != ReadyAnswers.fingerprint(self) } == true }
 
     var updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
 
@@ -303,8 +303,8 @@ final class ProfileStore {
         var p = profile
         // Older files have no generation baseline. The first edit gives us a known
         // before-state and can already be the edit that makes the material stale.
-        if p.prep != nil, p.prepSourceHash == nil { p.prepSourceHash = Tracer.hash(PrepGenerator.source(profiles[i])) }
-        if !p.readyAnswers.isEmpty, p.readySourceHash == nil { p.readySourceHash = Tracer.hash(ReadyAnswers.source(profiles[i])) }
+        if p.prep != nil, p.prepSourceHash == nil { p.prepSourceHash = PrepGenerator.fingerprint(profiles[i]) }
+        if !p.readyAnswers.isEmpty, p.readySourceHash == nil { p.readySourceHash = ReadyAnswers.fingerprint(profiles[i]) }
         // Whole seconds, so the on-disk copy (ISO-8601) compares equal to memory after a save.
         p.updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
         profiles[i] = p

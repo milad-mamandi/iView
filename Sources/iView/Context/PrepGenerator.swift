@@ -41,6 +41,8 @@ struct PrepGenerator {
     - ledger: every specific invented detail you used (names, numbers, team sizes, tools, outcomes), plus the most important real facts, so later answers stay consistent.
     """
 
+    static func fingerprint(_ profile: Profile) -> String { Tracer.hash(source(profile)) }
+
     static func source(_ profile: Profile) -> String {
         """
         \(profile.brief())

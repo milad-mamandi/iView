@@ -31,6 +31,11 @@ struct SessionContext {
         return "\(hello) Thanks for taking the time today. I'm looking forward to talking about \(topic) and sharing a bit about my background."
     }
 
+    var alternateIntroductions: [ReadyAnswer] {
+        let primary = introduction
+        return (profile?.readyAnswers ?? []).filter { $0.phase == .introduction && $0.answer != primary }
+    }
+
     /// The profile's ready answers plus the live location, time and weather ones.
     var readyAnswers: [ReadyAnswer] {
         (profile?.readyAnswers ?? []) + (localFacts.map { ReadyAnswers.live($0) } ?? [])

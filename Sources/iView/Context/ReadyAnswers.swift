@@ -113,6 +113,8 @@ enum ReadyAnswers {
 
     struct Output: Decodable { var readyAnswers: [ReadyAnswer]? }
 
+    static func fingerprint(_ profile: Profile) -> String { Tracer.hash(source(profile)) }
+
     static func source(_ profile: Profile) -> String {
         var user = profile.brief(maxResumeChars: 12_000, maxJDChars: 6_000)
         let place = LocalFacts(profile: profile).place

@@ -506,7 +506,7 @@ private struct PrepTab: View {
                 // Keep the user's own stories; add generated ones that don't duplicate titles.
                 let titles = Set(p.stories.map { $0.title.lowercased() })
                 p.stories += stories.filter { !titles.contains($0.title.lowercased()) }
-                p.prepSourceHash = Tracer.hash(PrepGenerator.source(p))
+                p.prepSourceHash = PrepGenerator.fingerprint(p)
                 state.profiles.update(p)
             } catch {
                 self.error = error.localizedDescription

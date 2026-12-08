@@ -24,10 +24,10 @@ struct CopilotPanel: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             let intro = state.sessionContext.introduction
-                            MarkedTextView(text: intro, size: 14, spokenWords: state.introPhrase?.words)
-                            ForEach(state.copilot.readyAnswers.filter { $0.phase == .introduction && $0.answer != intro }) { r in
+                            MarkedTextView(text: intro, size: 14, spokenWords: state.referencePhrase?.point == 0 ? state.referencePhrase?.words : nil)
+                            ForEach(Array(state.sessionContext.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
                                 Text(r.prompt).overlayEyebrow()
-                                MarkedTextView(text: r.answer)
+                                MarkedTextView(text: r.answer, spokenWords: state.referencePhrase?.point == index + 1 ? state.referencePhrase?.words : nil)
                             }
                         }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -312,11 +312,12 @@ struct AnswerCard: View {
 }
 
 private struct InstantBlock: View {
+    @Environment(AppState.self) private var state
     let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("OPTIONAL OPENER").overlayEyebrow()
-            MarkedTextView(text: text, size: 14)
+            MarkedTextView(text: text, size: 14, spokenWords: state.copilot.spokenPhrase?.point == ScriptPoint.openerID ? state.copilot.spokenPhrase?.words : nil)
         }
         .padding(.horizontal, 11).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -535,12 +536,12 @@ private struct SayNextNudge: View {
 /// your place, local time and today's weather for small talk.
 struct ReadyPanel: View {
     @Environment(AppState.self) private var state
-    @Local private var pinned: InterviewPhase?
+
 
     var body: some View {
         let copilot = state.copilot!
         let all = copilot.readyAnswers
-        let phase = pinned ?? .opening
+        let phase = state.readyPhase
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("READY").overlayEyebrow()
@@ -548,7 +549,7 @@ struct ReadyPanel: View {
                     HStack(spacing: 5) {
                         ForEach(InterviewPhase.allCases.filter { $0 != .introduction }) { p in
                             let count = all.filter { $0.phase == p }.count
-                            Button(p.label) { pinned = (pinned == p ? nil : p) }
+                            Button(p.label) { state.readyPhase = p }
                                 .chip(p == phase ? OV.accent : OV.dim)
                                 .disabled(count == 0)
                                 .tip("\(count) ready answers")
@@ -565,10 +566,10 @@ struct ReadyPanel: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(all.filter { $0.phase == phase }) { r in
+                        ForEach(Array(all.filter { $0.phase == phase }.enumerated()), id: \.offset) { index, r in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(r.prompt).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(OV.dim)
-                                MarkedTextView(text: r.answer, size: 13)
+                                MarkedTextView(text: r.answer, size: 13, spokenWords: state.referencePhrase?.point == index ? state.referencePhrase?.words : nil)
                             }
                         }
                     }

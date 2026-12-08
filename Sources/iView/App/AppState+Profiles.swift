@@ -17,10 +17,10 @@ extension AppState {
                 if Task.isCancelled { break }
                 guard let past = TraceTimeline.load(round).profile, past.id == id else { continue }
                 if checkReady, ready == nil, past.readyAnswers == original.readyAnswers {
-                    ready = Tracer.hash(ReadyAnswers.source(past))
+                    ready = ReadyAnswers.fingerprint(past)
                 }
                 if checkPrep, prep == nil, past.prep == original.prep {
-                    prep = Tracer.hash(PrepGenerator.source(past))
+                    prep = PrepGenerator.fingerprint(past)
                 }
                 if (!checkReady || ready != nil) && (!checkPrep || prep != nil) { break }
             }
@@ -51,7 +51,7 @@ extension AppState {
                     return
                 }
                 p.readyAnswers = answers
-                p.readySourceHash = Tracer.hash(ReadyAnswers.source(p))
+                p.readySourceHash = ReadyAnswers.fingerprint(p)
                 profiles.update(p)
             } catch {
                 show(.error, "Ready answers failed: \(error.localizedDescription)")

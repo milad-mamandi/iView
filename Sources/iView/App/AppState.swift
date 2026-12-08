@@ -95,16 +95,19 @@ final class AppState {
     var localFacts: LocalFacts?
     /// The ready-answers panel is open in the overlay.
     var warnedAboutMissingMicWords = false
-    @ObservationIgnored private var introTracker: TeleprompterTracker?
-    @ObservationIgnored private var trackedIntroduction = ""
-    private(set) var introPhrase: SpokenPhrase?
+    @ObservationIgnored private var referenceTracker: TeleprompterTracker?
+    @ObservationIgnored private var trackedReferenceScripts: [String] = []
+    private(set) var referencePhrase: SpokenPhrase?
     var overlayPage = OverlayPage.answer {
         didSet {
             if oldValue != overlayPage {
-                introTracker = nil
-                introPhrase = nil
+                referenceTracker = nil
+                referencePhrase = nil
             }
         }
+    }
+    var readyPhase = InterviewPhase.opening {
+        didSet { if oldValue != readyPhase { referencePhrase = nil; referenceTracker = nil } }
     }
     enum OverlayPage { case facts, introduction, answer }
 
@@ -157,16 +160,17 @@ final class AppState {
             switch self.overlayPage {
             case .answer:
                 self.copilot.heard(text, interim: interim)
-            case .introduction:
-                let intro = self.sessionContext.introduction
-                if self.introTracker == nil || intro != self.trackedIntroduction {
-                    self.trackedIntroduction = intro
-                    self.introTracker = TeleprompterTracker(points: [.init(id: 0, kind: .text, text: intro)])
+            case .introduction, .facts:
+                let context = self.sessionContext
+                let intro = self.overlayPage == .introduction
+                    ? [context.introduction] + context.alternateIntroductions.map(\.answer)
+                    : context.readyAnswers.filter { $0.phase == self.readyPhase }.map(\.answer)
+                if self.referenceTracker == nil || intro != self.trackedReferenceScripts {
+                    self.trackedReferenceScripts = intro
+                    self.referenceTracker = TeleprompterTracker(points: intro.enumerated().map { .init(id: $0.offset, kind: .text, text: $0.element) })
                 }
-                _ = self.introTracker?.hear(text, interim: interim)
-                self.introPhrase = self.introTracker?.phrase
-            case .facts:
-                break
+                _ = self.referenceTracker?.hear(text, interim: interim)
+                self.referencePhrase = self.referenceTracker?.phrase
             }
             if self.mock.active { self.mock.candidateIsSpeaking() }
         }

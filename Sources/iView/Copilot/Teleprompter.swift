@@ -2,6 +2,7 @@ import Foundation
 
 /// Splits a script into points and tracks which ones the candidate has already said.
 struct ScriptPoint: Identifiable, Hashable {
+    static let openerID = -1
     enum Kind { case text, header, code }
     var id: Int
     var kind: Kind
@@ -64,8 +65,10 @@ struct SpokenPhrase: Equatable {
     let point: Int
     let words: Range<Int>
 
+    static func separatesWords(_ character: Character) -> Bool { !character.isLetter && !character.isNumber }
+
     static func words(in text: String) -> [Substring] {
-        text.split { !$0.isLetter && !$0.isNumber }
+        text.split(whereSeparator: separatesWords)
     }
 }
 

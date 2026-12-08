@@ -73,6 +73,7 @@ extension AppState {
     /// Resets the copilot for a new session; returns what to warn about once listening starts.
     func sessionWillStart() -> [(kind: Notice.Kind, text: String)] {
         warnedAboutMissingMicWords = false
+        readyPhase = .opening
         overlayPage = .facts
         copilot.reset(context: sessionContext)
         refreshLocalFacts()
