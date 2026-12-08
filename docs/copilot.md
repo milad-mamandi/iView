@@ -180,7 +180,7 @@ When you move off an answer, its coverage is traced (`teleprompter`). The trace 
 - next steps;
 - a thank-you email.
 
-Starting a session with the same profile brings forward context from its three most recent finished, non-mock interviews. Each round contributes saved coaching improvements, session notes and excerpts from the spoken conversation. The answer prompt includes a short opening excerpt from each round and searches the longer excerpts for details relevant to the current question. Suggested scripts are excluded because they may never have been spoken. This also works with previously saved sessions and adds no separate model call. Replay uses the context captured when the interview ran.
+Starting a session with the same profile brings forward context from its three most recent finished, non-mock interviews with usable history. A round is eligible when its trace identifies the same profile throughout. Empty rounds and rounds with profile switches are skipped. Each round contributes saved coaching improvements, session notes and excerpts from the spoken conversation. The answer prompt includes a short opening excerpt from each round and searches the longer excerpts for details relevant to the current question. Each searchable fragment of a spoken reply includes its earlier interviewer question when available. Suggested scripts are excluded because they may never have been spoken. This also works with previously saved sessions and adds no separate model call. Replay uses the context captured when the interview ran.
 
 "Ask about past sessions" answers questions over up to 30 saved sessions.
 
