@@ -16,7 +16,7 @@ Nothing is sent anywhere else. iView has no telemetry.
 
 ## The data folder
 
-The default is `~/Library/Application Support/iView`. Set `IVIEW_DATA_DIR=<folder>` to use another one; tests and scratch runs do this. Settings → Privacy & Data → **Show in Finder** opens it.
+The default is `~/Library/Application Support/iView` (mode `0700`). Set `IVIEW_DATA_DIR=<folder>` to use another one; tests and scratch runs do this. Settings → Privacy & Data → **Show in Finder** opens it.
 
 ```
 iView/
@@ -59,10 +59,10 @@ The overlay and every iView window set `NSWindow.sharingType = .none`. macOS the
 Other properties:
 
 - The overlay is a non-activating panel, so clicking it doesn't take focus from your call app.
-- iView has no Dock icon and no ⌘-Tab entry.
+- During a session or when only the overlay is open, iView stays out of the Dock and ⌘-Tab (it appears in the Dock only while management windows like Settings or Profiles are open outside a session).
 - No bot joins the call, because audio is captured locally.
 
-**Self-test.** The first time you start a session after launch, iView checks that the overlay really is hidden. You can re-run the check any time by clicking the eye badge in the toolbar.
+**Self-test.** The first time you start a session after launch, iView checks that the overlay really is hidden. You can re-run the check any time by clicking the shield badge in the toolbar.
 
 1. It captures the overlay's screen area the way a screen-sharing app would.
 2. It hides the overlay and captures again.

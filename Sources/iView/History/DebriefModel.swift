@@ -40,10 +40,66 @@ struct DebriefModel {
     var timeline: TraceTimeline { recorded.timeline }
     let items: [DebriefItem]
     let answers: [UUID: CopilotAnswer]
+    private let callsByAnswer: [UUID: [TraceTimeline.Call]]
+    private let detectionByAnswer: [UUID: TraceEvent]
+    private let detectionByUtterance: [UUID: TraceEvent]
+    private let flagsByAnswer: [UUID: [SessionFlag]]
+    private let flagsByUtterance: [UUID: [SessionFlag]]
+    private let metricsByAnswer: [UUID: AnswerMetrics]
+    /// Summary counts shown above the timeline.
+    let summary: (manual: Int, auto: Int, answers: Int, medianTTFT: Int?)
 
     init(_ recorded: RecordedSession) {
         self.recorded = recorded
         answers = Dictionary(recorded.answers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var callsByAnswer: [UUID: [TraceTimeline.Call]] = [:]
+        for c in recorded.timeline.calls {
+            if let aid = c.answerID { callsByAnswer[aid, default: []].append(c) }
+        }
+        var detByAnswer: [UUID: TraceEvent] = [:]
+        var detByUtterance: [UUID: TraceEvent] = [:]
+        for e in recorded.timeline.events where Detection(event: e) != nil {
+            if let aid = e["answer"]?.uuid, detByAnswer[aid] == nil { detByAnswer[aid] = e }
+            if let uid = e["utterance"]?.uuid { detByUtterance[uid] = e }
+        }
+        var flagsByAnswer: [UUID: [SessionFlag]] = [:]
+        var flagsByUtterance: [UUID: [SessionFlag]] = [:]
+        for f in recorded.record.flags {
+            if let aid = f.answerID { flagsByAnswer[aid, default: []].append(f) }
+            if let uid = f.utteranceID { flagsByUtterance[uid, default: []].append(f) }
+        }
+        var metricsByAnswer: [UUID: AnswerMetrics] = [:]
+        for id in answers.keys {
+            var m = AnswerMetrics()
+            m.detectMs = detByAnswer[id]?["ms"]?.int
+            for c in callsByAnswer[id] ?? [] {
+                switch c.purpose {
+                case "instant": m.instantTTFTms = c.ttftMs
+                case "full", "refine", "update":
+                    if m.fullTTFTms == nil { m.fullTTFTms = c.ttftMs; m.fullTotalMs = c.totalMs }
+                default: break
+                }
+                m.inputTokens += c.inputTokens ?? 0
+                m.outputTokens += c.outputTokens ?? 0
+                m.cacheReadTokens += c.cacheReadTokens ?? 0
+                if !m.models.contains(c.model) { m.models.append(c.model) }
+            }
+            metricsByAnswer[id] = m
+        }
+
+        self.callsByAnswer = callsByAnswer
+        self.detectionByAnswer = detByAnswer
+        self.detectionByUtterance = detByUtterance
+        self.flagsByAnswer = flagsByAnswer
+        self.flagsByUtterance = flagsByUtterance
+        self.metricsByAnswer = metricsByAnswer
+
+        let ttfts = answers.keys.compactMap { metricsByAnswer[$0]?.instantTTFTms ?? metricsByAnswer[$0]?.fullTTFTms }.sorted()
+        self.summary = (recorded.record.flags.filter { !$0.isAuto }.count,
+                        recorded.record.flags.filter(\.isAuto).count,
+                        answers.count,
+                        ttfts.isEmpty ? nil : ttfts[ttfts.count / 2])
 
         var items: [DebriefItem] = []
         items += recorded.utterances.map { DebriefItem(id: "u-\($0.id)", at: $0.start, kind: .utterance($0)) }
@@ -72,10 +128,13 @@ struct DebriefModel {
         return String(format: "%02d:%02d", s / 60, s % 60)
     }
 
+    func calls(for answerID: UUID) -> [TraceTimeline.Call] { callsByAnswer[answerID] ?? [] }
+
     func metrics(for answerID: UUID) -> AnswerMetrics {
+        if let m = metricsByAnswer[answerID] { return m }
         var m = AnswerMetrics()
-        m.detectMs = timeline.detection(for: answerID)?["ms"]?.int
-        for c in timeline.calls(for: answerID) {
+        m.detectMs = detectionByAnswer[answerID]?["ms"]?.int
+        for c in callsByAnswer[answerID] ?? [] {
             switch c.purpose {
             case "instant": m.instantTTFTms = c.ttftMs
             case "full", "refine", "update":
@@ -90,12 +149,12 @@ struct DebriefModel {
         return m
     }
 
-    func flags(forAnswer id: UUID) -> [SessionFlag] { session.flags.filter { $0.answerID == id } }
-    func flags(forUtterance id: UUID) -> [SessionFlag] { session.flags.filter { $0.utteranceID == id } }
+    func flags(forAnswer id: UUID) -> [SessionFlag] { flagsByAnswer[id] ?? [] }
+    func flags(forUtterance id: UUID) -> [SessionFlag] { flagsByUtterance[id] ?? [] }
 
     /// What auto-detect decided for an interviewer turn (skip, no question, answered…).
     func detection(forUtterance id: UUID) -> TraceEvent? {
-        recorded.detection(forUtterance: id)
+        detectionByUtterance[id]
     }
 
     /// The interviewer's words just before an answer started (what was actually asked).
@@ -135,12 +194,5 @@ struct DebriefModel {
                let d = e["start"]?.string.flatMap(Tracer.parseTimestamp) { out[s] = d }
         }
         return out
-    }
-
-    /// Summary counts shown above the timeline.
-    var summary: (manual: Int, auto: Int, answers: Int, medianTTFT: Int?) {
-        let ttfts = answers.keys.compactMap { metrics(for: $0).instantTTFTms ?? metrics(for: $0).fullTTFTms }.sorted()
-        return (session.flags.filter { !$0.isAuto }.count, session.flags.filter(\.isAuto).count, answers.count,
-                ttfts.isEmpty ? nil : ttfts[ttfts.count / 2])
     }
 }

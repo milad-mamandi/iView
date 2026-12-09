@@ -135,6 +135,7 @@ struct SettingsView: View {
                 .navigationTitle(state.settingsPane.title)
         }
         .frame(minWidth: 760, minHeight: 520)
+        .safeAreaInset(edge: .top, spacing: 0) { WindowNoticeBanner() }
     }
 
     private var selection: Binding<SettingsPane?> {
@@ -302,9 +303,9 @@ struct ModelsSettings: View {
                 let builtIn = PriceBook().price(provider: ref.provider.rawValue, model: ref.model)
                 LabeledContent {
                     HStack(spacing: 6) {
-                        priceField(ref.model, \.input, placeholder: builtIn?.input)
+                        priceField(ref.model, provider: ref.provider.rawValue, \.input, placeholder: builtIn?.input)
                         Text("in").foregroundStyle(.secondary)
-                        priceField(ref.model, \.output, placeholder: builtIn?.output)
+                        priceField(ref.model, provider: ref.provider.rawValue, \.output, placeholder: builtIn?.output)
                         Text("out").foregroundStyle(.secondary)
                     }
                 } label: {
@@ -329,11 +330,11 @@ struct ModelsSettings: View {
         }
     }
 
-    private func priceField(_ model: String, _ key: WritableKeyPath<ModelPrice, Double>, placeholder: Double?) -> some View {
+    private func priceField(_ model: String, provider: String, _ key: WritableKeyPath<ModelPrice, Double>, placeholder: Double?) -> some View {
         let binding = Binding<Double?>(
             get: { state.settings.priceOverrides[model]?[keyPath: key] },
             set: { value in
-                let base = PriceBook().price(provider: "", model: model) ?? ModelPrice(0, 0)
+                let base = PriceBook().price(provider: provider, model: model) ?? ModelPrice(0, 0)
                 var price = state.settings.priceOverrides[model] ?? base
                 if let value {
                     price[keyPath: key] = value
@@ -702,6 +703,9 @@ private struct OverlaySettings: View {
                 set: { state.settings.captureDisplayID = $0 == 0 ? nil : $0 })) {
                 Text("The display the overlay is on").tag(UInt32(0))
                 ForEach(displays) { Text($0.name).tag($0.id) }
+                if let saved = state.settings.captureDisplayID, !displays.contains(where: { $0.id == saved }) {
+                    Text("Disconnected display (\(saved))").tag(saved)
+                }
             }
         } header: {
             Text("Screen analysis")
@@ -727,6 +731,7 @@ private struct ShortcutSettings: View {
     @Environment(AppState.self) private var state
     @Local private var recording: HotkeyAction?
     @Local private var monitor: Any?
+    @Local private var resignObserver: Any?
 
     private static let groups: [(String, [HotkeyAction])] = [
         ("Session", [.startStop, .flag, .toggleHidden, .toggleClickThrough]),
@@ -735,10 +740,22 @@ private struct ShortcutSettings: View {
         ("Screen", [.analyzeScreen, .addScreenshot]),
     ]
 
+    private var duplicateActions: Set<HotkeyAction> {
+        var counts: [KeyCombo: [HotkeyAction]] = [:]
+        for (action, combo) in state.settings.hotkeys { counts[combo, default: []].append(action) }
+        return Set(counts.values.filter { $0.count > 1 }.flatMap { $0 })
+    }
+
     var body: some View {
+        let dupes = duplicateActions
         ForEach(Self.groups, id: \.0) { title, actions in
             Section(title) {
-                ForEach(actions) { row($0) }
+                ForEach(actions) { row($0, duplicate: dupes.contains($0)) }
+            }
+        }
+        if !dupes.isEmpty {
+            Section {
+                StatusLine(kind: .warning, text: "Two actions share the same shortcut; only one will fire.")
             }
         }
         Section {
@@ -751,27 +768,34 @@ private struct ShortcutSettings: View {
         .onDisappear { stopRecording() }
     }
 
-    private func row(_ action: HotkeyAction) -> some View {
+    private func row(_ action: HotkeyAction, duplicate: Bool) -> some View {
         LabeledContent(action.label) {
-            Button { recording == action ? stopRecording() : startRecording(action) } label: {
-                Group {
-                    if recording == action {
-                        Text("Press keys…").foregroundStyle(Color.accentColor)
-                    } else if let combo = state.settings.hotkeys[action] {
-                        Text(combo.display).kerning(1.5)
-                    } else {
-                        Text("None").foregroundStyle(.secondary)
-                    }
+            HStack(spacing: 6) {
+                if duplicate {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .help("This shortcut is already used by another action")
                 }
-                .font(.system(.body, design: .rounded).weight(.medium))
-                .frame(minWidth: 84, minHeight: 22)
-                .padding(.horizontal, 8)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary.opacity(0.7)))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(recording == action ? Color.accentColor : .clear, lineWidth: 1.5))
-                .contentShape(Rectangle())
+                Button { recording == action ? stopRecording() : startRecording(action) } label: {
+                    Group {
+                        if recording == action {
+                            Text("Press keys…").foregroundStyle(Color.accentColor)
+                        } else if let combo = state.settings.hotkeys[action] {
+                            Text(combo.display).kerning(1.5)
+                        } else {
+                            Text("None").foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.system(.body, design: .rounded).weight(.medium))
+                    .frame(minWidth: 84, minHeight: 22)
+                    .padding(.horizontal, 8)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary.opacity(0.7)))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(recording == action ? Color.accentColor : (duplicate ? .orange : .clear), lineWidth: 1.5))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -779,6 +803,9 @@ private struct ShortcutSettings: View {
         stopRecording()
         recording = action
         HotkeyManager.shared.suspend()
+        resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { stopRecording() }
+        }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { stopRecording(); return nil } // Escape cancels
             let mods = HotkeyManager.carbonModifiers(event.modifierFlags)
@@ -792,6 +819,8 @@ private struct ShortcutSettings: View {
     private func stopRecording() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
         recording = nil
         if HotkeyManager.shared.isSuspended { HotkeyManager.shared.resume() }
     }
@@ -834,6 +863,7 @@ private struct PrivacySettings: View {
         Section {
             LabeledContent {
                 Button("Delete All Data…", role: .destructive) { confirmDelete = true }
+                    .disabled(state.isRunning || state.stopping)
             } label: {
                 Text("Delete everything")
                 Text("Profiles, sessions, settings and API keys.")
@@ -841,10 +871,13 @@ private struct PrivacySettings: View {
         }
         .confirmationDialog("Delete all iView data?", isPresented: $confirmDelete) {
             Button("Delete Profiles, Sessions, Settings and API Keys", role: .destructive) {
-                Store.deleteAll()
+                let removed = Store.deleteAll()
                 Secrets.removeAll()
                 state.settings = AppSettings()
                 state.dataWasReset()
+                if !removed {
+                    state.show(.error, "Some files couldn't be removed from the data folder.")
+                }
             }
         } message: {
             Text("This permanently removes every profile, resume, saved session and API key. It can't be undone.")

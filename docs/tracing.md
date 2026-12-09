@@ -58,16 +58,13 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score`, `force` | `Copilot.onInterviewerTurn` |
 | `detect.call` | `force`, `utterance`, `early` (a check while the turn is still going) | `Copilot.detect` |
 | `detect.result` | `action` (`answered`, `noQuestion`, `similarToLast`, `emptyTranscript`, `superseded`), `force`, `utterance`, `ms`, `needsAnswer`, `question`, `mode`, `isFollowUp`, `answer`, `early`; at the end of a turn answered early, `earlyAnswer` and `earlyOutcome` (`kept`, `updated`, `replaced`) | `Copilot.detect` |
-
-What prompted a decision (`force`, `early`) is written and read by `DetectionTrigger` (`turnEnd`, `earlyCheck`, `answerNow`), and `earlyAnswer` / `earlyOutcome` by `EarlyOutcome`, so no reader matches these fields by hand.
 | `detect.error` | `error`, `force`, `utterance`, `ms`, `answer` and `question` (the fallback answer, if any) | `Copilot.detect` |
-
-The three `detect.*` decision events are written and read by one type, `Detection` (`Detection.trace` and `Detection(event:)`). Readers (`Replayer`, `SignalDetector`, `Insights`, `CopilotQA`, the debrief) decode through it, never by matching `action` strings, and `Detection.describe` gives the one human-readable sentence for a recorded decision. A fallback is recognised by its `question` (or, in older traces, its `answer`). `superseded` is not a decision and decodes to nil. A `detect.error` with an `answer` decodes as a fallback answer, including in traces written before the `question` field existed.
 | `llm.call` | `call`, `purpose`, `role`, `provider`, `model`, `system` (blob), `messages` (blob), `images`, `maxTokens`, `effort`, `minimalLatency` | `LLMClient.stream` |
 | `llm.first` | `call`, `ttftMs` | `LLMClient.stream` |
 | `llm.done` | `call`, `purpose`, `model`, `ttftMs`, `totalMs`, `chars`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `stopReason`, `servedModel`, `response` (blob) | `LLMClient.stream` |
 | `llm.error` / `llm.cancelled` | As `llm.done`, plus `error`; no `response` | `LLMClient.stream` |
 | `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `early`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model` | `Copilot.startAnswer` |
+| `answer.ready` | `prompt`, `live` | `Copilot.startAnswer`, when a prepared Ready Answer matches the question |
 | `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
 | `answer.failed` | `error` | Full-answer stream |
 | `answer.cancelled` | `supersededBy`, `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming` |
@@ -81,6 +78,8 @@ The three `detect.*` decision events are written and read by one type, `Detectio
 | `notice` | `kind`, `text` | `AppState.show` |
 | `flag` | `flag`, `at`, `source`, `category`, `signal`, `note`, `answer`, `utterance` | `AppState.flag` |
 | `flag.update` | `flag`, `category`, `note` | `AppState.updateFlag` |
+
+What prompted a decision (`force`, `early`) is written and read by `DetectionTrigger` (`turnEnd`, `earlyCheck`, `answerNow`), and `earlyAnswer` / `earlyOutcome` by `EarlyOutcome`, so no reader matches these fields by hand. The three `detect.*` decision events are written and read by `Detection` (`Detection.trace` and `Detection(event:)`). Readers (`Replayer`, `SignalDetector`, `Insights`, `CopilotQA`, the debrief) decode through it, never by matching `action` strings, and `Detection.describe` gives the human-readable sentence for a recorded decision. A fallback is recognised by its `question` (or, in older traces, its `answer`). `superseded` is not a decision and decodes to nil. A `detect.error` with an `answer` decodes as a fallback answer, including in traces written before the `question` field existed.
 
 The type names are constants in `TraceType`. Use them instead of string literals.
 
@@ -115,7 +114,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 
 ## Automatic signals
 
-`SignalDetector.flags(in:)` turns trace patterns into `SessionFlag`s with `source: auto` and a stable `signal` name. Thresholds are in `SignalDetector.Thresholds`, and descriptions in `SignalDetector.descriptions`. Five of them come from the user's `AppSettings.autoFlags` (Settings → Answers → Automatic flags), read from the session's own recorded settings: slow first line, slow answer, slow coding or system-design answer, silent-channel length, and the other side's turns. The defaults follow the plan; the rest are fixed.
+`SignalDetector.flags(in:)` turns trace patterns into `SessionFlag`s with `source: auto` and a stable `signal` name. Thresholds are in `SignalDetector.Thresholds`, and descriptions in `SignalDetector.descriptions`. Five of them come from the user's `AppSettings.autoFlags` (Settings → Automatic Flags), read from the session's own recorded settings: slow first line, slow answer, slow coding or system-design answer, silent-channel length, and the other side's turns. The defaults follow the plan; the rest are fixed.
 
 | Signal | Category | Rule |
 |---|---|---|

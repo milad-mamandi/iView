@@ -12,7 +12,7 @@ enum StealthCheck {
     }
 
     @MainActor
-    static func run(overlay: NSWindow) async -> Result {
+    static func run(overlay: NSWindow, shouldRestore: @MainActor () -> Bool = { true }) async -> Result {
         guard overlay.isVisible else { return .unavailable("Show the overlay to run the check.") }
         let frame = overlay.frame
         do {
@@ -27,18 +27,23 @@ enum StealthCheck {
             let local = CGRect(x: frame.minX - screen.frame.minX,
                                y: screen.frame.maxY - frame.maxY,
                                width: frame.width, height: frame.height)
+            let bounds = CGRect(origin: .zero, size: screen.frame.size)
+            let clamped = local.intersection(bounds)
+            guard !clamped.isNull, clamped.width >= 8, clamped.height >= 8 else {
+                return .unavailable("Move the overlay onto the display to run the check.")
+            }
             let filter = SCContentFilter(display: display, excludingWindows: [])
             let config = SCStreamConfiguration()
-            config.sourceRect = local
+            config.sourceRect = clamped
             config.width = 128
-            config.height = max(16, Int(128 * local.height / max(local.width, 1)))
+            config.height = max(16, Int(128 * clamped.height / max(clamped.width, 1)))
             config.showsCursor = false
 
             let withOverlay = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
             overlay.orderOut(nil)
             try? await Task.sleep(for: .milliseconds(180))
             let without = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-            overlay.orderFrontRegardless()
+            if shouldRestore() { overlay.orderFrontRegardless() }
             guard let without else { return .unavailable("Capture failed.") }
             return difference(withOverlay, without) < 4 ? .hidden : .visible
         } catch {

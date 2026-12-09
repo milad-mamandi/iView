@@ -8,7 +8,7 @@ extension AppState {
         guard !stealthChecking, let overlay = windows?.overlay else { return }
         stealthChecking = true
         Task {
-            let result = await StealthCheck.run(overlay: overlay)
+            let result = await StealthCheck.run(overlay: overlay) { !self.overlayHidden }
             stealth = result
             stealthChecking = false
             if result == .visible {

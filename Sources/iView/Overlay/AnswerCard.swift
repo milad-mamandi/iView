@@ -210,8 +210,9 @@ struct AnswerCard: View {
                     if !answer.instant.isEmpty {
                         InstantBlock(text: answer.instant)
                     }
-                    if answer.mode == .systemDesign, ScriptParser.stages(answer.full).count > 1 {
-                        StagedScript(answer: answer, stageIndex: copilot.stageIndex)
+                    let stages = answer.mode == .systemDesign ? ScriptParser.stages(answer.full) : []
+                    if stages.count > 1 {
+                        StagedScript(stages: stages, stageIndex: copilot.stageIndex)
                     } else {
                         ScriptView(text: answer.full, covered: copilot.covered, next: copilot.nextPoint)
                     }
@@ -362,6 +363,7 @@ struct ScriptView: View {
 struct CodeBlock: View {
     let code: String
     @Local private var copied = false
+    @Local private var resetTask: Task<Void, Never>?
 
     var body: some View {
         let lines = code.components(separatedBy: "\n")
@@ -379,11 +381,18 @@ struct CodeBlock: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(body, forType: .string)
                 copied = true
+                resetTask?.cancel()
+                resetTask = Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    guard !Task.isCancelled else { return }
+                    copied = false
+                }
             } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc") }
                 .iconButton(OV.dim)
                 .padding(4)
                 .tip("Copy code")
         }
+        .onDisappear { resetTask?.cancel() }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
     }
@@ -391,11 +400,10 @@ struct CodeBlock: View {
 
 private struct StagedScript: View {
     @Environment(AppState.self) private var state
-    let answer: CopilotAnswer
+    let stages: [(title: String, body: String)]
     let stageIndex: Int
 
     var body: some View {
-        let stages = ScriptParser.stages(answer.full)
         let i = min(stageIndex, stages.count - 1)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {

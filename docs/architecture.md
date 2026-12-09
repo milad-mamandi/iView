@@ -2,7 +2,7 @@
 
 iView is a single Swift package (`Package.swift`). It has one executable target, `iView`, and one test target, `iViewTests`. There are no third-party dependencies, only Apple frameworks and `URLSession`. `scripts/bundle.sh` wraps the binary in `build/iView.app`.
 
-## One binary, four modes
+## One binary, eight modes
 
 `Sources/iView/App/main.swift` picks the mode from the command line:
 
@@ -12,8 +12,12 @@ iView is a single Swift package (`Package.swift`). It has one executable target,
 | `iView --mcp` | An MCP server over stdio for Claude and other clients ([mcp.md](mcp.md)). No UI. |
 | `iView --replay …` | The replay tool ([tuning.md](tuning.md)). No UI. |
 | `iView --eval …` | The regression suite ([tuning.md](tuning.md)). No UI. |
+| `iView --import-transcript …` | Imports third-party word-timed transcripts into detection eval cases ([tuning.md](tuning.md)). No UI. |
+| `iView --costs` | Prints estimated model and Deepgram costs across saved sessions and `usage.jsonl` ([tuning.md](tuning.md)). No UI. |
+| `iView --extract <file>…` | Prints extracted resume text, parsed header facts, and resolved time zone ([development.md](development.md#scripts)). No UI. |
+| `iView --audio-check [--play]` | Tests microphone and system-audio capture from the CLI ([development.md](development.md#scripts)). No UI. |
 
-All four read and write the same data folder ([data-and-privacy.md](data-and-privacy.md)). The running app watches that folder (`DataWatcher`), so changes made by the MCP server show up live. It compares file modification dates against its own writes (`OwnWrites` in `Store.swift`) and reloads only what another process changed, so autosaves during an interview don't trigger reloads.
+All modes read and write the same data folder ([data-and-privacy.md](data-and-privacy.md)). The running app watches that folder (`DataWatcher`), so changes made by the MCP server show up live. It compares file modification dates against its own writes (`OwnWrites` in `Store.swift`) and reloads only what another process changed, so autosaves during an interview don't trigger reloads.
 
 ## Source map
 
@@ -109,4 +113,4 @@ Every session is kept, even an empty one. On launch, `SessionRecovery` finishes 
 
 `WindowManager` (in `AppDelegate.swift`) owns the overlay `OverlayPanel` and lazily created `AppWindow`s for Settings, Profiles & Prep, Session History and Mock Interview.
 
-All windows use `sharingType = .none`, so they are hidden from capture. The app is `LSUIElement`, so it has no Dock icon and no ⌘-Tab entry.
+Every window keeps `sharingType = .none` (enforced via `applyStealth` on panels, sheets, and open/save dialogs), so macOS excludes them from capture. During sessions or when only the overlay is open, the app runs as `.accessory` with no Dock icon or ⌘-Tab entry (switching to `.regular` only while a management window is open outside an interview).

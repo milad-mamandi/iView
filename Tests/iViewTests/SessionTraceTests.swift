@@ -336,6 +336,11 @@ struct DebriefModelTests {
         #expect(m.metrics(for: a).detectMs == 900)
         #expect(m.metrics(for: a).instantTTFTms == 600)
         #expect(m.metrics(for: a).inputTokens == 3000)
+        #expect(m.calls(for: a).count == 1)
+        #expect(m.flags(forAnswer: a).count == 1)
+        #expect(m.summary.answers == 1 && m.summary.manual == 1)
+        #expect(m.timeline.hasBlob(Tracer.hash("Answer text")))
+        #expect(!m.timeline.hasBlob("nonexistent-blob-hash"))
         #expect(m.detection(forUtterance: u)?["action"]?.string == "answered")
         #expect(m.filtered(.flags).count == 1)
         // The flagged answer, the flag and the STT drop.

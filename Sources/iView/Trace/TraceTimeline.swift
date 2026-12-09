@@ -25,6 +25,11 @@ struct TraceTimeline {
 
     func text(_ value: TraceValue?) -> String? { value?.string.flatMap(blob) }
 
+    func hasBlob(_ hash: String) -> Bool {
+        let disk = Tracer.directory(for: sessionID).appendingPathComponent("blobs/\(hash).txt").path
+        return FileManager.default.fileExists(atPath: disk) || blob(hash) != nil
+    }
+
     /// Whole-session coaching and notes can be reused only if we can attribute the entire round.
     func hasSingleProfile(_ id: UUID) -> Bool {
         guard startEvent?["profileID"]?.uuid == id else { return false }

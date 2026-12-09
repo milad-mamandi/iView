@@ -24,7 +24,7 @@ swift build                    # debug build
 ```
 
 - Run tests with the sandbox **disabled**. They use temp folders and localhost listeners.
-- All tests must pass before a merge. There are about 100, and they take under a second once built.
+- All tests must pass before a merge. There are over 300, and they take under 2 seconds once built.
 - For key-free runs, use `IVIEW_FAKE_LLM=1` (scripted model), `IVIEW_NO_AUDIO=1` (typed input only) and `IVIEW_DATA_DIR=<tmp>` (scratch data). Launch the binary directly (`build/iView.app/Contents/MacOS/iView`), because `open` drops environment variables.
 - The other modes of the same binary are `--mcp` (MCP server on stdio), `--replay …`, `--eval …`, `--import-transcript …` and `--costs` ([docs/tuning.md](docs/tuning.md)), plus `--extract <file>` (what a resume imports as) and `--audio-check [--play]` ([docs/development.md](docs/development.md#scripts)).
 - You can't see the screen unless the user grants screen recording. To check UI changes, run with `IVIEW_SNAPSHOT_DIR=<tmp>` (plus the variables above) and read the PNGs it writes ([docs/development.md](docs/development.md#looking-at-the-ui-without-screen-recording)). Verify behavior through tests, the CLI, `--mcp` over stdio, and the data folder.

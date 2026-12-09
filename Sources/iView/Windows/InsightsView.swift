@@ -4,6 +4,7 @@ import SwiftUI
 struct InsightsView: View {
     @Environment(AppState.self) private var state
     @Local private var groups: [InsightsGroup]?
+    @Local private var loadTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -74,6 +75,7 @@ struct InsightsView: View {
         }
         .padding()
         .task { load() }
+        .onDisappear { loadTask?.cancel() }
     }
 
     private func rate(_ g: InsightsGroup, _ n: Int) -> some View {
@@ -81,6 +83,14 @@ struct InsightsView: View {
     }
 
     private func load() {
-        groups = Insights.compute(sessions: state.sessions.sessions)
+        loadTask?.cancel()
+        let sessions = state.sessions.sessions
+        loadTask = Task {
+            let computed = await Task.detached(priority: .userInitiated) {
+                Insights.compute(sessions: sessions)
+            }.value
+            guard !Task.isCancelled else { return }
+            groups = computed
+        }
     }
 }

@@ -163,10 +163,11 @@ private struct SessionContextMenu: View {
             }
             Menu("Model: \(ModelName.short(main.model))") {
                 Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)
-                if main.provider == .anthropic {
+                let models = main.provider.suggestedModels
+                if !models.isEmpty {
                     Section("Main model") {
-                        ForEach(AnthropicProvider.defaultModels, id: \.self) { m in
-                            Button { state.settings.models[.main] = ModelRef(provider: .anthropic, model: m) } label: {
+                        ForEach(models, id: \.self) { m in
+                            Button { state.settings.models[.main] = ModelRef(provider: main.provider, model: m) } label: {
                                 if m == main.model { Label(m, systemImage: "checkmark") } else { Text(m) }
                             }
                         }
@@ -275,6 +276,8 @@ struct FlagToast: View {
                 Spacer()
                 Button { state.pendingFlag = nil } label: { Image(systemName: "xmark") }
                     .buttonStyle(.plain).foregroundStyle(OV.dim)
+                    .accessibilityLabel("Dismiss")
+                    .tip("Dismiss")
             }
             FlowChips(items: SessionFlag.Category.allCases) { c in
                 Button(c.label) { state.updateFlag(flag.id, category: c) }.chip()
