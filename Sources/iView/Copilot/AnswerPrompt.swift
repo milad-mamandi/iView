@@ -51,6 +51,7 @@ struct AnswerPrompt {
         }
         out += "\n" + PromptLibrary.creativityRules(settings.answer.creativity)
         out += "\n\n" + PromptLibrary.markerRules
+        out += "\n\n" + PromptLibrary.spokenVoiceRules
         out += "\n\n" + Self.questionRules
         out += "\n\n" + PromptLibrary.styleRules(settings.answer)
         let lang = PromptLibrary.languageRule(settings.language)
@@ -270,6 +271,8 @@ enum PromptRegistry {
             Entry(name: "copilot.followUps", text: AnswerPrompt.followUpsTask, file: answer),
             Entry(name: "copilot.verify", text: AnswerPrompt.verifyInstruction, file: answer),
             Entry(name: "copilot.markers", text: PromptLibrary.markerRules, file: "Sources/iView/Copilot/PromptLibrary.swift (markerRules)"),
+            Entry(name: "copilot.voice", text: PromptLibrary.spokenVoiceRules,
+                  file: "Sources/iView/Copilot/PromptLibrary.swift (spokenVoiceRules)"),
             Entry(name: "detector.system", text: QuestionDetector.systemPrompt, file: "Sources/iView/Copilot/QuestionDetector.swift (systemPrompt)"),
             Entry(name: "detector.answerNow", text: QuestionDetector.answerNowInstruction,
                   file: "Sources/iView/Copilot/QuestionDetector.swift (answerNowInstruction)"),

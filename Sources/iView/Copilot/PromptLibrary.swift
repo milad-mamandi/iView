@@ -12,6 +12,21 @@ enum PromptLibrary {
     - Leave general statements and opinions unmarked. Never put markers inside code blocks.
     """
 
+    /// Keeps live answers, ready answers and prep scripts sounding like a real person talking on a call.
+    static let spokenVoiceRules = """
+    SOUND LIKE A REAL PERSON TALKING (not a resume, LinkedIn bio or cover letter):
+    - Talk like you're speaking casually to a peer on a video call. Use contractions (I've, we're, that's), plain everyday verbs and varied sentence lengths.
+    - Never open an introduction with a resume title banner ("I'm a Senior X with over ten years of experience…"). Start the way people actually talk ("Right now I'm at…", "Most of my work has been…").
+    - Translate resume jargon into plain spoken words describing what you actually did day to day. Avoid corporate/AI buzzwords and filler ("provide technical leadership", "tightly coupled functionality", "clear transactional boundaries", "reliable event flow", "repeatable releases", "help drive architecture decisions", "sustaining legacy platforms", "passionate about", "seamlessly").
+    - Never recite tech-stack laundry lists (4+ tools or acronyms in a row). Name only the 1–3 technologies that actually matter to the point you're making.
+    - Avoid AI essay patterns:
+      * no colon-reveal sentences ("combines both worlds: …", "All of that leads me here: …");
+      * no neat moral-of-the-story wrap-ups ("That's where I learned how much X matters", "That X work is the part I enjoy most");
+      * no polished rule-of-three closing lists ("bring my X, mentor Y, and help build Z");
+      * no cover-letter flattery ("I'm excited about this role because…", "work that matters");
+      * no robotic chronological openers repeating every paragraph ("In 2019 I joined… In 2021 I moved to… Since May 2024 I've been…"). Vary transitions and focus on what changed or why you moved.
+    """
+
     /// Facts no creativity level may invent: the candidate's own terms and circumstances.
     static let factRules = """
     NEVER INVENT MY PERSONAL, LEGAL OR LOGISTICS FACTS, at any creativity level: salary or rate figures and their currency, period or gross/net; \
