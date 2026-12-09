@@ -55,7 +55,7 @@ final class SessionAudioRecorder: @unchecked Sendable {
         let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatInt16, interleaved: true)
         files[speaker] = file
         Trace.log(TraceType.audioStart, ["speaker": .string(speaker.traceName), "file": .string(Self.fileName(speaker)),
-                                         "start": .string(Tracer.timestamp.string(from: start))])
+                                         "start": .string(Tracer.formatTimestamp(start))])
         return file
     }
 

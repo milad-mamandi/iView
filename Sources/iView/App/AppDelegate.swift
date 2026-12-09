@@ -146,8 +146,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openMock() { windows.showMock() }
     @objc private func openSettings() { windows.showSettings() }
     @objc private func quit() {
-        state.stopSession()
         NSApp.terminate(nil)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        NotificationCenter.default.post(name: .iViewFlushPendingSaves, object: nil)
+        if state.isRunning || state.stopping {
+            state.stopSession()
+            Task { @MainActor in
+                let deadline = ContinuousClock.now + .seconds(3)
+                while state.stopping && ContinuousClock.now < deadline {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                UsageLog.shared?.flush()
+                Log.flush()
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
+        UsageLog.shared?.flush()
+        Log.flush()
+        return .terminateNow
     }
 }
 

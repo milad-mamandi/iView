@@ -187,7 +187,7 @@ final class Transcript {
 
     static func traceData(_ u: Utterance) -> [String: TraceValue] {
         ["utterance": .id(u.id), "speaker": .string(u.speaker.traceName), "text": .string(u.text),
-         "start": .string(Tracer.timestamp.string(from: u.start)), "end": .string(Tracer.timestamp.string(from: u.end))]
+         "start": .string(Tracer.formatTimestamp(u.start)), "end": .string(Tracer.formatTimestamp(u.end))]
     }
 }
 

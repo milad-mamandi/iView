@@ -29,8 +29,8 @@ struct TraceBuilder {
     mutating func utterance(_ speaker: Speaker, _ text: String, from: Double, to: Double, id: UUID = UUID()) {
         add(TraceType.sttFinal, at: to, ["utterance": .id(id), "speaker": .string(speaker.traceName), "text": .string(text)])
         add(TraceType.sttTurnEnd, at: to, ["utterance": .id(id), "speaker": .string(speaker.traceName), "text": .string(text),
-                                           "start": .string(Tracer.timestamp.string(from: at(from))),
-                                           "end": .string(Tracer.timestamp.string(from: at(to)))])
+                                           "start": .string(Tracer.formatTimestamp(at(from))),
+                                           "end": .string(Tracer.formatTimestamp(at(to)))])
     }
 
     mutating func answer(_ id: UUID = UUID(), at s: Double, question: String = "Q?", trigger: String = "auto",
@@ -198,7 +198,7 @@ struct SignalDetectorTests {
     @Test func silentChannelAndSTTDrops() {
         var b = TraceBuilder()
         b.add(TraceType.audioSilent, at: 55, ["speaker": "interviewer", "state": "silent",
-                                              "since": .string(Tracer.timestamp.string(from: b.at(10)))])
+                                              "since": .string(Tracer.formatTimestamp(b.at(10)))])
         for i in 0..<2 { b.utterance(.me, "hello are you there \(i)", from: Double(20 + i * 15), to: Double(30 + i * 15)) }
         b.add(TraceType.audioSilent, at: 60, ["speaker": "interviewer", "state": "resumed"])
         b.add(TraceType.sttEngine, at: 70, ["state": "lost", "error": "socket closed"])
@@ -208,7 +208,7 @@ struct SignalDetectorTests {
     @Test func silenceDuringOneLongAnswerIsNotFlagged() {
         var b = TraceBuilder()
         b.add(TraceType.audioSilent, at: 55, ["speaker": "interviewer", "state": "silent",
-                                              "since": .string(Tracer.timestamp.string(from: b.at(10)))])
+                                              "since": .string(Tracer.formatTimestamp(b.at(10)))])
         b.utterance(.me, "a long answer about the architecture", from: 12, to: 70)
         b.add(TraceType.audioSilent, at: 72, ["speaker": "interviewer", "state": "resumed"])
         #expect(b.signals().isEmpty)
@@ -349,7 +349,7 @@ struct DeadChannelTests {
     @Test func channelThatNeverHadSoundIsFlagged() {
         var b = TraceBuilder()
         b.add(TraceType.audioSilent, at: 47, ["speaker": "interviewer", "state": "silent", "neverHeard": true,
-                                              "since": .string(Tracer.timestamp.string(from: b.at(2)))])
+                                              "since": .string(Tracer.formatTimestamp(b.at(2)))])
         #expect(b.signals().isEmpty)
         b.utterance(.me, "Hello, can you hear me?", from: 5, to: 8)
         #expect(b.signals().isEmpty)
@@ -360,7 +360,7 @@ struct DeadChannelTests {
         // A channel that went quiet after working also needs the other side to keep talking.
         var quiet = TraceBuilder()
         quiet.add(TraceType.audioSilent, at: 60, ["speaker": "interviewer", "state": "silent", "neverHeard": false,
-                                                  "since": .string(Tracer.timestamp.string(from: quiet.at(15)))])
+                                                  "since": .string(Tracer.formatTimestamp(quiet.at(15)))])
         #expect(quiet.signals().isEmpty)
     }
 }

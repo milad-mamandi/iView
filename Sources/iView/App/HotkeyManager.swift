@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 
 /// System-wide hotkeys through Carbon's RegisterEventHotKey, which (unlike event taps)
 /// needs no Accessibility permission and works while another app is focused.
+@MainActor
 final class HotkeyManager {
     static let shared = HotkeyManager()
 
@@ -15,17 +16,22 @@ final class HotkeyManager {
 
     private init() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
             guard let event, let userData else { return OSStatus(eventNotHandledErr) }
             var hk = EventHotKeyID()
             let status = GetEventParameter(event, EventParamName(kEventParamDirectObject),
                                            EventParamType(typeEventHotKeyID), nil,
                                            MemoryLayout<EventHotKeyID>.size, nil, &hk)
             guard status == noErr else { return status }
-            let mgr = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
-            mgr.fire(hk.id)
+            MainActor.assumeIsolated {
+                let mgr = Unmanaged<HotkeyManager>.fromOpaque(userData).takeUnretainedValue()
+                mgr.fire(hk.id)
+            }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
+        if status != noErr {
+            Log.warning(.hotkeys, "Could not install Carbon hotkey handler (\(status))")
+        }
     }
 
     func register(_ map: [HotkeyAction: KeyCombo], handler: @escaping (HotkeyAction) -> Void) {

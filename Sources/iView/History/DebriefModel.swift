@@ -132,7 +132,7 @@ struct DebriefModel {
         var out: [Speaker: Date] = [:]
         for e in timeline.events where e.type == TraceType.audioStart {
             if let s = e["speaker"]?.string.flatMap(Speaker.init(traceName:)),
-               let d = e["start"]?.string.flatMap(Tracer.timestamp.date(from:)) { out[s] = d }
+               let d = e["start"]?.string.flatMap(Tracer.parseTimestamp) { out[s] = d }
         }
         return out
     }

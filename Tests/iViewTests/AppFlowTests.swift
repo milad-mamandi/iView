@@ -158,5 +158,31 @@ extension DataFolderTests {
         #expect(r.endReason == .completed && r.utterances.isEmpty)
         #expect(TraceTimeline.load(id).stopped)
     }
+
+    @Test func dataResetAndExternalReloadPreserveSettings() throws {
+        useFreshDataDir()
+        let app = AppState()
+        var p = app.profiles.add()
+        p.name = "Target"
+        app.profiles.update(p)
+        app.settings.activeProfileID = p.id
+        app.queuedShots = [LLMImage(data: Data([1, 2]))]
+        app.priorRounds = [ContextDoc(name: "Round", text: "Q")]
+        app.localFacts = LocalFacts(profile: p)
+
+        // Writing a profile externally must not clobber settings.json even if settings.json is unreadable.
+        try Data("{corrupt".utf8).write(to: AppSettings.fileURL)
+        var extProfile = Profile()
+        extProfile.name = "External"
+        try Store.encoder.encode(extProfile).write(to: Store.dir("profiles").appendingPathComponent("\(extProfile.id.uuidString).json"))
+        app.reloadExternalChanges()
+        #expect(app.settings.activeProfileID == p.id)
+        #expect(try String(contentsOf: AppSettings.fileURL, encoding: .utf8) == "{corrupt")
+
+        Store.deleteAll()
+        app.settings = AppSettings()
+        app.dataWasReset()
+        #expect(app.queuedShots.isEmpty && app.priorRounds.isEmpty && app.localFacts == nil)
+    }
 }
 }

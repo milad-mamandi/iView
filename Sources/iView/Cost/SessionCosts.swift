@@ -10,20 +10,35 @@ final class SessionCosts {
     @ObservationIgnored private var loading: [UUID: UUID] = [:]
     @ObservationIgnored private var outsideRequest: UUID?
     @ObservationIgnored private var outsideNeedsRefresh = false
-    @ObservationIgnored private var prices = PriceBook()
+    @ObservationIgnored private var prices: PriceBook
+
+    init(prices: PriceBook = PriceBook()) {
+        self.prices = prices
+    }
 
     func cost(_ id: UUID) -> SessionCost? { costs[id] }
 
+    func updatePrices(_ prices: PriceBook) {
+        guard prices != self.prices else { return }
+        self.prices = prices
+        costs = [:]
+        outside = nil
+        loading = [:]
+        outsideRequest = nil
+        outsideNeedsRefresh = false
+    }
+
+    func reset() {
+        costs = [:]
+        outside = nil
+        loading = [:]
+        outsideRequest = nil
+        outsideNeedsRefresh = false
+    }
+
     /// Starts computing any of these sessions not computed yet.
     func ensure(_ ids: [UUID], prices: PriceBook) {
-        if prices != self.prices {
-            self.prices = prices
-            costs = [:]
-            outside = nil
-            loading = [:]
-            outsideRequest = nil
-            outsideNeedsRefresh = false
-        }
+        updatePrices(prices)
         if outside == nil && outsideRequest == nil { refreshOutside() }
         let missing = ids.filter { costs[$0] == nil && loading[$0] == nil }
         guard !missing.isEmpty else { return }

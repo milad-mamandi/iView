@@ -74,10 +74,16 @@ extension AppState {
         let llm = self.llm
         Task {
             defer { setupInProgress.remove(p.id) }
-            if !p.jdSourceURL.isEmpty, p.jobDescription.isEmpty, let text = try? await DocumentImporter.text(fromWeb: p.jdSourceURL) {
-                if var current = profiles.profile(p.id), current.jobDescription.isEmpty {
-                    current.jobDescription = text
-                    profiles.update(current)
+            if !p.jdSourceURL.isEmpty, p.jobDescription.isEmpty {
+                do {
+                    let text = try await DocumentImporter.text(fromWeb: p.jdSourceURL)
+                    if var current = profiles.profile(p.id), current.jobDescription.isEmpty {
+                        current.jobDescription = text
+                        profiles.update(current)
+                    }
+                } catch {
+                    Log.warning(.app, "Job page import failed: \(error.localizedDescription)")
+                    show(.warning, "Couldn't fetch the job posting: \(error.localizedDescription)")
                 }
             }
             if let current = profiles.profile(p.id) {

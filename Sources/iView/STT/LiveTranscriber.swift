@@ -581,7 +581,7 @@ final class LiveTranscriber {
         switch change {
         case .silent(let speaker, let since, let neverHeard)?:
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "silent",
-                                              "since": .string(Tracer.timestamp.string(from: since)), "neverHeard": .bool(neverHeard)])
+                                              "since": .string(Tracer.formatTimestamp(since)), "neverHeard": .bool(neverHeard)])
             Log.warning(.audio, "No \(speaker.traceName) audio for \(Int(silence.reportAfter)) s")
         case .resumed(let speaker, let seconds)?:
             Trace.log(TraceType.audioSilent, ["speaker": .string(speaker.traceName), "state": "resumed", "seconds": .n(seconds)])

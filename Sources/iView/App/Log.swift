@@ -44,7 +44,7 @@ enum Log {
         case .error: logger.error("\(message, privacy: .public)")
         }
         guard mirrorFiles, level == .warning || level == .error else { return }
-        let line = "\(Tracer.timestamp.string(from: Date())) [\(level.rawValue)] [\(c.rawValue)] \(message)\n"
+        let line = "\(Tracer.formatTimestamp(Date())) [\(level.rawValue)] [\(c.rawValue)] \(message)\n"
         fileQueue.async { append(line) }
     }
 

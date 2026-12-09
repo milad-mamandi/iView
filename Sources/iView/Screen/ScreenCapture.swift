@@ -4,11 +4,13 @@ import ScreenCaptureKit
 enum ScreenCaptureError: LocalizedError {
     case permission(Error)
     case noDisplay
+    case encodeFailed
     var errorDescription: String? {
         switch self {
         case .permission:
             "Screen capture isn't allowed. Turn on iView in System Settings → Privacy & Security → Screen & System Audio Recording, then try again."
         case .noDisplay: "No display found to capture."
+        case .encodeFailed: "Couldn't encode the captured screen image."
         }
     }
 }
@@ -21,6 +23,7 @@ enum ScreenCapture {
         var name: String
     }
 
+    @MainActor
     static func displays() async -> [DisplayInfo] {
         guard let content = try? await SCShareableContent.current else { return [] }
         return content.displays.map { d in
@@ -44,11 +47,26 @@ enum ScreenCapture {
         let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
         let config = SCStreamConfiguration()
         let scale = CGFloat(filter.pointPixelScale)
-        config.width = Int(CGFloat(display.width) * scale)
-        config.height = Int(CGFloat(display.height) * scale)
+        let rawW = CGFloat(display.width) * scale
+        let rawH = CGFloat(display.height) * scale
+        let factor = min(1, 2000 / max(1, max(rawW, rawH)))
+        config.width = max(1, Int((rawW * factor).rounded()))
+        config.height = max(1, Int((rawH * factor).rounded()))
         config.showsCursor = false
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        return encode(image)
+        let image: CGImage
+        do {
+            image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        } catch {
+            let ns = error as NSError
+            if ns.domain == SCStreamErrorDomain &&
+                (ns.code == SCStreamError.userDeclined.rawValue || ns.code == SCStreamError.systemStoppedStream.rawValue) {
+                throw ScreenCaptureError.permission(error)
+            }
+            throw error
+        }
+        return try await Task.detached(priority: .userInitiated) {
+            try ScreenCapture.encode(image)
+        }.value
     }
 
     private static func overlayDisplay(_ frame: NSRect?) -> CGDirectDisplayID? {
@@ -59,19 +77,26 @@ enum ScreenCapture {
     }
 
     /// Downscales to at most 2000 px on the long edge (plenty for code) and encodes as JPEG.
-    static func encode(_ image: CGImage, maxEdge: CGFloat = 2000) -> LLMImage {
+    static func encode(_ image: CGImage, maxEdge: CGFloat = 2000) throws -> LLMImage {
+        guard image.width > 0, image.height > 0, maxEdge > 0 else { throw ScreenCaptureError.encodeFailed }
         let w = CGFloat(image.width), h = CGFloat(image.height)
         let factor = min(1, maxEdge / max(w, h))
         var cg = image
-        if factor < 1, let ctx = CGContext(data: nil, width: Int(w * factor), height: Int(h * factor), bitsPerComponent: 8,
-                                           bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                           bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
-            ctx.interpolationQuality = .high
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w * factor, height: h * factor))
-            cg = ctx.makeImage() ?? image
+        if factor < 1 {
+            let tw = max(1, Int((w * factor).rounded()))
+            let th = max(1, Int((h * factor).rounded()))
+            if let ctx = CGContext(data: nil, width: tw, height: th, bitsPerComponent: 8,
+                                   bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+                ctx.interpolationQuality = .high
+                ctx.draw(image, in: CGRect(x: 0, y: 0, width: tw, height: th))
+                cg = ctx.makeImage() ?? image
+            }
         }
         let rep = NSBitmapImageRep(cgImage: cg)
-        let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]) ?? Data()
+        guard let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]), !data.isEmpty else {
+            throw ScreenCaptureError.encodeFailed
+        }
         return LLMImage(data: data, mediaType: "image/jpeg")
     }
 }

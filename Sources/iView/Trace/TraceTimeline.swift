@@ -76,8 +76,8 @@ struct TraceTimeline {
             guard let id = e["utterance"]?.uuid, let speaker = e["speaker"]?.string.flatMap(Speaker.init(traceName:)) else { continue }
             let text = e["text"]?.string ?? ""
             if e.type == TraceType.sttTurnEnd {
-                let start = e["start"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? byID[id]?.start ?? e.t
-                let end = e["end"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+                let start = e["start"]?.string.flatMap(Tracer.parseTimestamp) ?? byID[id]?.start ?? e.t
+                let end = e["end"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t
                 if byID[id] == nil { order.append(id) }
                 byID[id] = Utterance(id: id, speaker: speaker, text: text, start: start, end: end)
             } else if var u = byID[id] {
@@ -188,7 +188,7 @@ struct TraceTimeline {
         var byID: [UUID: SessionFlag] = [:]
         for e in events {
             if e.type == TraceType.flag, let id = e["flag"]?.uuid {
-                let at = e["at"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+                let at = e["at"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t
                 byID[id] = SessionFlag(id: id, at: at, source: SessionFlag.Source(rawValue: e["source"]?.string ?? "") ?? .hotkey,
                                        category: e["category"]?.string.flatMap(SessionFlag.Category.init(rawValue:)),
                                        signal: e["signal"]?.string, note: e["note"]?.string ?? "",
