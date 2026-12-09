@@ -74,16 +74,20 @@ struct ReadyAnswerTests {
         #expect(ReadyAnswers.outputSpec.contains("60–90 second"))
         #expect(ReadyAnswers.outputSpec.contains("3–4 short paragraphs"))
         #expect(PrepGenerator.outputSpec.contains("3–4 short paragraphs"))
+    }
 
+    @Test func readyAnswersRequestAppliesSettingsAndLanguage() {
         var profile = Profile()
         profile.resumeText = "Backend developer"
         var settings = AppSettings()
         settings.answer.tone = .casual
         settings.answer.customInstructions = "Keep answers concrete"
+        settings.language = "de-DE"
         let req = ReadyAnswers.request(profile: profile, settings: settings)
         let userText = req.messages.last?.text ?? ""
         #expect(userText.contains("Tone: casual."))
         #expect(userText.contains("Keep answers concrete"))
+        #expect(userText.contains("Answer in German"))
         #expect(!ReadyAnswers.source(profile).contains("Keep answers concrete"))
     }
 

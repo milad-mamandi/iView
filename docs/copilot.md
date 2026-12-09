@@ -51,7 +51,7 @@ The third column shows which interview type in the original request each mode se
 | Mode | Playbook in brief | Interview type in the request or plan |
 |---|---|---|
 | `smallTalk` | One or two warm sentences; fast model; no instant line | Small talk (a short reply only) |
-| `screening` | A 45–60 s present→past→future pitch; logistics straight from the profile, with its exact figures and terms; positive about leaving | Recruiter screening |
+| `screening` | A 60–90 s conversational pitch (now → earlier roles → why this role); logistics straight from the profile, with its exact figures and terms; positive about leaving | Recruiter screening |
 | `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it | Hiring manager ("why this company", goals, strengths and weaknesses) |
 | `behavioral` | STAR, CARL (Context, Action, Result, Learning), or freeform: pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
 | `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
@@ -61,7 +61,7 @@ The third column shows which interview type in the original request each mode se
 | `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance | SQL and data |
 | `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math | Product and case |
 | `assessment` | The answer alone in bold on line 1, then at most two short sentences of why; overrides the STYLE format and length (the style rules say "unless the MODE says otherwise"), not your standing instructions; no instant line and no ready answer before it | Online assessments, quizzes and rapid-fire questions with one right answer |
-| `salary` | Enthusiasm → defer → anchor at the top of your stated range (its currency, gross or net and period) as total compensation; with no range, no number: ask the role's range | Salary negotiation |
+| `salary` | Warm, matter-of-fact tone → defer → anchor at the top of your stated range (its currency, gross or net and period) as total compensation; with no range, no number: ask the role's range | Salary negotiation |
 | `culture` | Company values plus one specific example | Culture fit |
 | `aiTools` | Which tools I use for which tasks of my role, how I check their output, keeping confidential data out of unapproved tools, where they don't help, one example; tools from the resume, JD or ledger first, others marked invented; productive, not dependent | "How do you use AI tools?" |
 | `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation | Reverse questions |

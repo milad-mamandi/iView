@@ -87,9 +87,9 @@ enum ReadyAnswers {
 
     static let system = """
     You prepare a job candidate for the questions that come up in almost every interview, and the ones that catch people off \
-    guard. Write what the candidate would actually say aloud: first person, grounded, conversational spoken language, specific \
-    to this candidate's resume, location and the job. No preambles. Keep most answers crisp (one to four short sentences), \
-    except the main self-introduction and resume walkthrough, which should be full multi-paragraph spoken scripts.
+    guard. Write what the candidate would say: first person, natural spoken language, specific to this candidate's resume, \
+    location and the job. No preambles. Keep most answers crisp (one to four short sentences), except the main self-introduction \
+    and resume walkthrough, which must be full multi-paragraph spoken scripts.
 
     \(PromptLibrary.spokenVoiceRules)
 
@@ -102,8 +102,8 @@ enum ReadyAnswers {
     Cover, at least:
     - opening: how are you / how's your day or week going; what do you like about where you live; something you did recently (light, personal, safe).
     - introduction:
-      * "Tell me about yourself": a natural 60–90 second (~140–190 words) spoken script in 3–4 short paragraphs separated by blank lines (\\n\\n). Start directly with what you're working on day to day right now (no resume-title opener), briefly touch on 1–2 earlier roles or concrete problems you solved that relate to this job (plain English, no tech laundry lists), and finish simply with what caught your eye about this role (no cover-letter flattery or bow-tie summary). Never compress this into one short paragraph.
-      * "Walk me through your resume": a natural 90–120 second (~170–220 words) spoken story of your career in 3–4 short paragraphs separated by blank lines (\\n\\n)—how you got started, the main shifts between roles and what you actually worked on, and why this role makes sense next. Vary how each paragraph starts (never repeat "In <year> I joined…") and skip exhaustive tool lists.
+      * "Tell me about yourself": a 60–90 second (~140–190 words) spoken script in 3–4 short paragraphs separated by blank lines (\\n\\n): what you're working on day to day right now, 1–2 earlier roles or concrete problems you solved that relate to this job, and what caught your eye about this role. Never compress this into one short paragraph.
+      * "Walk me through your resume": a 90–120 second (~170–220 words) spoken story of your career in 3–4 short paragraphs separated by blank lines (\\n\\n): how you got started, the main shifts between roles and what you actually worked on, and why this role makes sense next.
       * "Describe your current role in one sentence": one plain, conversational sentence you'd say to a peer.
     - background: one highlight per recent role; biggest achievement; a project you're proud of; why you're leaving; why this company and role.
     - logistics: notice period and start date; remote, hybrid or relocation; work authorization or visa; salary expectations (deflect, then anchor on the \
@@ -140,9 +140,7 @@ enum ReadyAnswers {
 
     static func request(profile: Profile, settings: AppSettings) -> LLMRequest {
         var guidance: [String] = ["Tone: \(settings.answer.tone.label.lowercased())."]
-        if !settings.answer.customInstructions.isEmpty {
-            guidance.append("CANDIDATE'S STANDING INSTRUCTIONS: \(settings.answer.customInstructions.prefix(2_000))")
-        }
+        if let custom = PromptLibrary.standingInstructionsLine(settings.answer) { guidance.append(custom) }
         let lang = PromptLibrary.languageRule(settings.language)
         if !lang.isEmpty { guidance.append(lang) }
         let user = source(profile) + "\n" + guidance.joined(separator: "\n") + "\n\n" + outputSpec
