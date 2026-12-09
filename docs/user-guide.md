@@ -71,7 +71,7 @@ From top to bottom:
   - on the right: the stealth shield (click it to re-test), 📖 **Ready answers** (⇧⌘G), ⚑ flag (while a session is running), Settings, and Hide (—).
 - **Notices:** short messages, plus the flag toast after ⇧⌘B.
 - **Transcript:** the last two lines of the conversation (YOU in green, THEM in yellow), one line each with the newest words visible, under live level bars for both channels.
-- **Opening tabs.** Local facts shows the city, date, time and available weather. Introduction has a prepared self-introduction, prep pitch or offline greeting. Both tabs stay available during the call. Greetings leave your opening tab visible. A detected interview question selects Answer. Use ⇧⌘G to toggle between ready answers and the script.
+- **Section tabs.** **Local facts**, **Introduction**, and **Answer** stay visible as a separate section bar below the action bar before, during, and after a session. **Local facts** shows your profile's city, local time (with weather fetched at session start), and ready answers by phase. **Introduction** shows your full 60–90 second multi-paragraph self-introduction and walkthrough (or a **Generate introduction** button plus an offline fallback greeting when none are prepared yet). Greetings leave the selected **Local facts** or **Introduction** tab visible; a detected interview question selects **Answer**. Use ⇧⌘G to toggle between ready answers and the script.
 - **Answer card:**
   - the question, its type, the model that answered, and ‹ 1 of 3 › to step through earlier answers;
   - the **instant line** (what to say right now) and three key points;
@@ -143,7 +143,7 @@ Some questions come up in almost every interview, and a few catch people off gua
 | Phase | Examples |
 |---|---|
 | Opening | How are you? Where are you based? What time is it there? How's the weather? |
-| Introduction | Tell me about yourself; walk me through your resume; your current role in one line |
+| Introduction | Tell me about yourself (full 60–90 s multi-paragraph script); walk me through your resume (multi-paragraph narrative); your current role in one line |
 | Experience | Highlights per role; biggest achievement; why you're leaving; why this company |
 | Logistics | Notice period; remote or relocation; work authorization; salary; time-zone overlap |
 | Curveballs | Weakness; failure; resume gaps; why hire you; five years; what you know about us; hobbies |

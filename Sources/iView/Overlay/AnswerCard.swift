@@ -9,29 +9,21 @@ struct CopilotPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ActionBar()
-            if state.isRunning || state.copilot.current != nil || state.overlayPage != .answer {
-                HStack(spacing: 6) {
-                    pageButton("Local facts", .facts)
-                    pageButton("Introduction", .introduction)
-                    pageButton("Answer", .answer)
-                }
+            HStack(spacing: 4) {
+                pageButton("Local facts", .facts, tip: "Local facts and ready answers")
+                pageButton("Introduction", .introduction, tip: "Prepared self-introduction and walkthrough")
+                pageButton("Answer", .answer, tip: "Current question and answer script")
+                Spacer(minLength: 0)
             }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
             Group {
                 switch state.overlayPage {
                 case .facts:
                     ReadyPanel()
                 case .introduction:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            let intro = state.sessionContext.introduction
-                            MarkedTextView(text: intro, size: 14, spokenWords: state.referencePhrase?.point == 0 ? state.referencePhrase?.words : nil)
-                            ForEach(Array(state.sessionContext.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
-                                Text(r.prompt).overlayEyebrow()
-                                MarkedTextView(text: r.answer, spokenWords: state.referencePhrase?.point == index + 1 ? state.referencePhrase?.words : nil)
-                            }
-                        }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    IntroductionPanel()
                 case .answer:
                     if let answer = state.copilot.current {
                         AnswerCard(answer: answer, compact: compact)
@@ -45,9 +37,10 @@ struct CopilotPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-    private func pageButton(_ title: String, _ page: AppState.OverlayPage) -> some View {
+    private func pageButton(_ title: String, _ page: AppState.OverlayPage, tip: String) -> some View {
         Button(title) { state.overlayPage = page }
             .chip(state.overlayPage == page ? OV.accent : OV.dim, prominent: state.overlayPage == page)
+            .tip(tip)
     }
 
 }
@@ -540,6 +533,105 @@ private struct SayNextNudge: View {
     }
 }
 
+/// Button to generate or refresh a profile's ready answers (including self-introductions).
+private struct GenerateReadyButton: View {
+    @Environment(AppState.self) private var state
+    let profileID: UUID
+    let title: String
+    var tint: Color = OV.accent
+    var prominent: Bool = true
+    var showSparkles: Bool = true
+    var tip: String
+
+    var body: some View {
+        let generating = state.readyInProgress.contains(profileID)
+        Button { state.generateReadyAnswers(for: profileID) } label: {
+            HStack(spacing: 4) {
+                if generating {
+                    ProgressView().controlSize(.mini)
+                } else if showSparkles {
+                    Image(systemName: "sparkles")
+                }
+                Text(generating ? "Generating…" : title)
+            }
+        }
+        .chip(tint, prominent: prominent)
+        .disabled(generating)
+        .tip(tip)
+    }
+}
+
+/// Prepared self-introductions for the Introduction section, with quick generation when none exist yet.
+private struct IntroductionPanel: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let context = state.sessionContext
+        let intro = context.introduction
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let entry = context.preparedIntroductionEntry {
+                    HStack {
+                        Text(entry.title.uppercased()).overlayEyebrow()
+                        Spacer()
+                        if let profile = state.activeProfile, profile.readyNeedsRefresh {
+                            GenerateReadyButton(
+                                profileID: profile.id,
+                                title: "Refresh",
+                                tint: OV.invented,
+                                prominent: false,
+                                showSparkles: false,
+                                tip: "Profile changed — regenerate ready answers and introductions"
+                            )
+                        }
+                    }
+                    MarkedTextView(text: entry.body, size: 14, spokenWords: spokenWords(point: 0))
+                        .lineSpacing(3)
+                    ForEach(Array(context.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
+                        Text(r.prompt).overlayEyebrow()
+                        MarkedTextView(text: r.answer, size: 13.5, spokenWords: spokenWords(point: index + 1))
+                            .lineSpacing(2.5)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let profile = state.activeProfile, !profile.isEmpty {
+                            Text("No tailored introduction generated for this profile yet.")
+                                .font(.system(size: 12)).foregroundStyle(OV.dim)
+                            HStack(spacing: 6) {
+                                GenerateReadyButton(
+                                    profileID: profile.id,
+                                    title: "Generate introduction",
+                                    tip: "Generate ready answers including a multi-paragraph introduction"
+                                )
+                                Button("Profiles…") { state.windows?.showProfiles() }
+                                    .chip()
+                                    .tip("Open Profiles & Prep")
+                            }
+                        } else {
+                            Text("Add your resume in Profiles & Prep to generate a tailored introduction.")
+                                .font(.system(size: 12)).foregroundStyle(OV.dim)
+                            Button("Open Profiles…") { state.windows?.showProfiles() }
+                                .chip(OV.accent)
+                                .tip("Open Profiles & Prep to add a resume")
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.invented.opacity(0.1)))
+                    Text("QUICK GREETING (FALLBACK)").overlayEyebrow(OV.dim)
+                    MarkedTextView(text: intro, size: 13.5, spokenWords: spokenWords(point: 0))
+                        .lineSpacing(3)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func spokenWords(point: Int) -> Range<Int>? {
+        state.referencePhrase?.point == point ? state.referencePhrase?.words : nil
+    }
+}
+
 /// Prepared answers grouped by phase, opening with
 /// your place, local time and today's weather for small talk.
 struct ReadyPanel: View {
@@ -565,8 +657,22 @@ struct ReadyPanel: View {
                     }
                 }
             }
-            if phase == .opening && state.localFacts?.zone == nil {
+            if phase == .opening && state.sessionContext.effectiveLocalFacts?.zone == nil {
                 Text(Date.now.formatted(date: .complete, time: .shortened) + " (Mac time)").font(.system(size: 13))
+            }
+            if let p = state.activeProfile, !p.isEmpty, p.readyAnswers.isEmpty {
+                HStack(spacing: 8) {
+                    Text("No ready answers generated yet.")
+                        .font(.system(size: 11.5)).foregroundStyle(OV.dim)
+                    Spacer(minLength: 4)
+                    GenerateReadyButton(
+                        profileID: p.id,
+                        title: "Generate",
+                        tip: "Generate ready answers for all interview phases"
+                    )
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.invented.opacity(0.1)))
             }
             if !all.contains(where: { $0.phase == phase }) {
                 Text("No ready answers yet. Open Profiles & Prep → Ready answers and click Generate, and add your city for small talk.")

@@ -20,10 +20,36 @@ struct SessionContext {
     var profile: Profile?
     var localFacts: LocalFacts?
 
+    /// Live local facts (with weather) during a session, or place and time zone derived directly from the profile.
+    var effectiveLocalFacts: LocalFacts? {
+        localFacts ?? profile.flatMap(LocalFacts.forProfile)
+    }
+
+    /// The profile's prepared self-introduction entry (from Ready Answers or Prep Pack), or `nil` when none is prepared yet.
+    var preparedIntroductionEntry: (title: String, body: String)? {
+        let prepared = profile?.readyAnswers.filter {
+            $0.phase == .introduction && !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } ?? []
+        if let answer = ReadyAnswers.match("Tell me about yourself", in: prepared) {
+            let title = answer.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (title.isEmpty ? "Tell me about yourself" : title, answer.answer.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if let pitch = profile?.prep?.pitch.trimmingCharacters(in: .whitespacesAndNewlines), !pitch.isEmpty {
+            return ("Tell me about yourself", pitch)
+        }
+        if let first = prepared.first {
+            let title = first.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (title.isEmpty ? "Introduction" : title, first.answer.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return nil
+    }
+
+    var preparedIntroduction: String? { preparedIntroductionEntry?.body }
+
+    var hasPreparedIntroduction: Bool { preparedIntroductionEntry != nil }
+
     var introduction: String {
-        let prepared = profile?.readyAnswers.filter { $0.phase == .introduction && !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? []
-        if let answer = ReadyAnswers.match("Tell me about yourself", in: prepared) { return answer.answer }
-        if let pitch = profile?.prep?.pitch.trimmingCharacters(in: .whitespacesAndNewlines), !pitch.isEmpty { return pitch }
+        if let prepared = preparedIntroduction { return prepared }
         let name = profile?.candidateName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let role = profile?.targetRole.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hello = name.isEmpty ? "It's good to meet you." : "Hi, I'm \(name)."
@@ -33,12 +59,15 @@ struct SessionContext {
 
     var alternateIntroductions: [ReadyAnswer] {
         let primary = introduction
-        return (profile?.readyAnswers ?? []).filter { $0.phase == .introduction && $0.answer != primary }
+        return (profile?.readyAnswers ?? []).filter {
+            let trimmed = $0.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            return $0.phase == .introduction && !trimmed.isEmpty && trimmed != primary
+        }
     }
 
     /// The profile's ready answers plus the live location, time and weather ones.
     var readyAnswers: [ReadyAnswer] {
-        (profile?.readyAnswers ?? []) + (localFacts.map { ReadyAnswers.live($0) } ?? [])
+        (profile?.readyAnswers ?? []) + (effectiveLocalFacts.map { ReadyAnswers.live($0) } ?? [])
     }
 }
 

@@ -31,14 +31,48 @@ struct LocalFactsTests {
 struct ReadyAnswerTests {
     @Test func introductionAvailableWithOrWithoutPrep() {
         #expect(!SessionContext().introduction.isEmpty)
+        #expect(!SessionContext().hasPreparedIntroduction)
         var p = Profile()
         p.candidateName = "Jane"
         p.targetRole = "Engineer"
         #expect(SessionContext(profile: p).introduction.contains("Jane"))
+        #expect(!SessionContext(profile: p).hasPreparedIntroduction)
         p.prep = PrepPack(pitch: "My prepared pitch")
+        #expect(SessionContext(profile: p).hasPreparedIntroduction)
         #expect(SessionContext(profile: p).introduction == "My prepared pitch")
         p.readyAnswers = [.init(phase: .introduction, prompt: "Tell me about yourself", answer: "My edited introduction")]
+        #expect(SessionContext(profile: p).hasPreparedIntroduction)
         #expect(SessionContext(profile: p).introduction == "My edited introduction")
+
+        var altOnly = Profile()
+        altOnly.readyAnswers = [.init(phase: .introduction, prompt: "Walk me through your resume", answer: "First paragraph.\n\nSecond paragraph.")]
+        #expect(SessionContext(profile: altOnly).hasPreparedIntroduction)
+        #expect(SessionContext(profile: altOnly).preparedIntroductionEntry?.title == "Walk me through your resume")
+        #expect(SessionContext(profile: altOnly).introduction == "First paragraph.\n\nSecond paragraph.")
+        #expect(SessionContext(profile: altOnly).alternateIntroductions.isEmpty)
+    }
+
+    @Test func effectiveLocalFactsWorkBeforeSessionStart() {
+        #expect(SessionContext().effectiveLocalFacts == nil)
+        #expect(SessionContext(profile: Profile()).effectiveLocalFacts == nil)
+        var badZone = Profile()
+        badZone.timeZone = "Not/ATimeZone"
+        #expect(SessionContext(profile: badZone).effectiveLocalFacts == nil)
+        var p = Profile()
+        p.city = "Lisbon"
+        p.country = "Portugal"
+        let ctx = SessionContext(profile: p)
+        #expect(ctx.effectiveLocalFacts?.place == "Lisbon, Portugal")
+        #expect(ctx.effectiveLocalFacts?.zone?.identifier == "Europe/Lisbon")
+        #expect(ctx.readyAnswers.contains { $0.phase == .opening && $0.answer == "I'm in Lisbon, Portugal." })
+    }
+
+    @Test func introductionPromptsAskForMultiParagraphScripts() {
+        #expect(ReadyAnswers.system.contains(PromptLibrary.factRules))
+        #expect(ReadyAnswers.system.contains("multi-paragraph"))
+        #expect(ReadyAnswers.outputSpec.contains("60–90 second"))
+        #expect(ReadyAnswers.outputSpec.contains("3–4 distinct paragraphs"))
+        #expect(PrepGenerator.outputSpec.contains("3–4 distinct paragraphs"))
     }
 
     let facts: LocalFacts = {
@@ -110,6 +144,35 @@ extension DataFolderTests {
         #expect(app.referencePhrase?.words == 0..<4)
         app.overlayPage = .facts
         #expect(app.referencePhrase == nil)
+    }
+
+    @Test func micHighlightsMultiParagraphIntroduction() {
+        useFreshDataDir()
+        let app = AppState()
+        var p = Profile()
+        p.readyAnswers = [ReadyAnswer(phase: .introduction, prompt: "Tell me about yourself",
+                                      answer: "First paragraph covers my current backend leadership role.\n\nSecond paragraph highlights scaling payments reliability by forty percent.")]
+        _ = app.profiles.add(p)
+        app.settings.activeProfileID = p.id
+        app.overlayPage = .introduction
+        app.transcript.apply(.interim("highlights scaling payments reliability"), from: .me)
+        #expect(app.referencePhrase?.point == 0)
+        #expect(app.referencePhrase != nil)
+    }
+
+    @Test func switchingProfileWhileIdleClearsStaleLocalFacts() {
+        useFreshDataDir()
+        let app = AppState()
+        app.settings.fetchWeather = false
+        var a = Profile(); a.city = "Berlin"; a.country = "Germany"
+        var b = Profile(); b.city = "Lisbon"; b.country = "Portugal"
+        _ = app.profiles.add(a); _ = app.profiles.add(b)
+        app.settings.activeProfileID = a.id
+        app.refreshLocalFacts()
+        #expect(app.localFacts?.city == "Berlin")
+        app.settings.activeProfileID = b.id
+        #expect(app.localFacts == nil)
+        #expect(app.sessionContext.effectiveLocalFacts?.city == "Lisbon")
     }
 
     @Test func aMatchingQuestionShowsTheReadyAnswerInstantly() async throws {

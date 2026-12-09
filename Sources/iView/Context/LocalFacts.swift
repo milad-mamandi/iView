@@ -51,6 +51,13 @@ struct LocalFacts: Codable, Equatable, Sendable {
         }
     }
 
+    /// Place and time zone configured on `profile`, or `nil` if the profile has neither.
+    static func forProfile(_ profile: Profile) -> LocalFacts? {
+        let derived = LocalFacts(profile: profile)
+        let hasExplicitZone = TimeZone(identifier: profile.timeZone.trimmingCharacters(in: .whitespaces)) != nil
+        return derived.isEmpty && !hasExplicitZone ? nil : derived
+    }
+
     func localTime(_ now: Date = Date()) -> String {
         guard let zone else { return "" }
         let f = DateFormatter()

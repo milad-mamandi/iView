@@ -48,7 +48,7 @@ All modes read and write the same data folder ([data-and-privacy.md](data-and-pr
 - `transcript: Transcript` and `transcriber: LiveTranscriber`.
 - `copilot: Copilot`: answers, current answer, mode lock, Story Ledger, teleprompter state. Copilot sees the app only through `CopilotHost` (settings in effect, model client, transcript, `SessionContext`, notices); `AppState` is that host live, and tests use `TestHost`.
 - `profiles: ProfileStore`, `sessions: SessionStore`, `mock: MockInterviewer`.
-- `localFacts`: place, local time and weather for small talk (refreshed at session start); `overlayPage` selects local facts, introduction or the current answer.
+- `localFacts`: place, local time and weather for small talk (refreshed at session start); `overlayPage` selects local facts, introduction or the current answer from a persistent section bar.
 - `session: InterviewSession?`: the interview being recorded. It owns the `Tracer`, flags, autosave timers, the audio recorder and settings overrides for that session only (`effectiveSettings` applies them; a mock interview turns auto-answer off this way, without touching saved settings).
 - `llm`: a fresh `LLMClient` for the current settings (`LLMService`, or `FakeLLM` with `IVIEW_FAKE_LLM=1`). Tests can override it with `llmOverride`.
 
