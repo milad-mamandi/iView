@@ -76,13 +76,13 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             return "Small talk. Reply warmly and naturally in one or two short sentences. No bullets, no markers."
         case .screening:
             return """
-            Recruiter screen: crisp, positive, concise. For "tell me about yourself", give a 45–60s present→past→future pitch aimed at this JD. \
+            Recruiter screen: crisp, positive, concise. For "tell me about yourself", speak naturally for 60–90s about what you're doing now, 1–2 relevant earlier roles in plain English, and why this role caught your eye (no resume-title opener or cover-letter closing). \
             Answer logistics (notice period, location, visa, start date, contract, working hours) directly from the profile, with its exact figures and terms. For "why are you looking", stay positive and forward-looking; never criticize an employer.
             """
         case .motivation:
             return """
             Motivation / hiring-manager question. Tie the answer to specifics of this company, product and team from the JD and company notes, \
-            and to concrete moments in the candidate's career. Weaknesses: a real but non-critical one, with what I'm actively doing about it.
+            and to concrete moments in the candidate's career. Keep it grounded and specific—no flattery or "I'm excited because…" clichés. Weaknesses: a real but non-critical one, with what I'm actively doing about it.
             """
         case .behavioral:
             return """
@@ -147,7 +147,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             """
         case .salary:
             return """
-            Compensation. Express enthusiasm, then deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
+            Compensation. Stay warm and matter-of-fact (no fake hype), deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
             in its currency, period and gross or net as the profile gives them, framed as total compensation and flexible on structure. \
             With no stated range, name no number: ask what range the role has. Never reveal current salary unless the profile says it's fine. Keep it short.
             """
