@@ -194,4 +194,11 @@ struct ModelPresetTests {
         settings.models[.vision] = ModelRef(provider: .anthropic, model: "claude-sonnet-5-5")
         #expect(ModelPreset.matching(settings.models) == nil)
     }
+
+    @Test func modelNameShortStripsVendorAndClaudePrefix() {
+        #expect(ModelName.short("claude-sonnet-5-5") == "sonnet-5-5")
+        #expect(ModelName.short("anthropic/claude-haiku-5.5") == "haiku-5.5")
+        #expect(ModelName.short("deepseek/deepseek-v4.1-flash") == "deepseek-v4.1-flash")
+        #expect(ModelName.short("gpt-5") == "gpt-5")
+    }
 }

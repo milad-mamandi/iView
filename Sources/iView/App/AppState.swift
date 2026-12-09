@@ -244,6 +244,13 @@ final class AppState {
     /// Replaces the model client (tests).
     @ObservationIgnored var llmOverride: (any LLMClient)?
 
+    func applyModelPreset(_ preset: ModelPreset) {
+        preset.apply(to: &settings)
+        if isRunning {
+            Trace.log(TraceType.uiAction, ["action": "modelPreset", "preset": .string(preset.rawValue)])
+        }
+    }
+
     func registerHotkeys() {
         HotkeyManager.shared.register(settings.hotkeys) { [weak self] action in
             self?.handle(action)

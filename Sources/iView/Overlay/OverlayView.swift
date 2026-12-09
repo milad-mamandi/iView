@@ -130,6 +130,7 @@ private struct SessionContextMenu: View {
         @Bindable var state = state
         let active = state.activeProfile
         let main = state.settings.models[.main] ?? AppSettings().models[.main]!
+        let activePreset = ModelPreset.matching(state.settings.models)
         let language = InterviewLanguage.all.first { $0.code == state.settings.language }?.name ?? state.settings.language
         Menu {
             Section(state.isRunning ? "Profile (stop the session to switch)" : "Profile") {
@@ -161,7 +162,15 @@ private struct SessionContextMenu: View {
                     }
                 }
             }
-            Menu("Model: \(ModelName.short(main.model))") {
+            Menu("Model: \(activePreset?.label ?? ModelName.short(main.model))") {
+                Section("Preset") {
+                    ForEach(ModelPreset.allCases) { preset in
+                        Button { state.applyModelPreset(preset) } label: {
+                            if activePreset == preset { Label(preset.label, systemImage: "checkmark") } else { Text(preset.label) }
+                        }
+                    }
+                }
+                Divider()
                 Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)
                 let models = main.provider.suggestedModels
                 if !models.isEmpty {
@@ -340,9 +349,10 @@ struct WrapLayout: Layout {
 }
 
 enum ModelName {
-    /// "claude-sonnet-5-5" → "sonnet-5-5".
+    /// "claude-sonnet-5-5" → "sonnet-5-5", "anthropic/claude-haiku-5.5" → "haiku-5.5".
     static func short(_ model: String) -> String {
-        model.hasPrefix("claude-") ? String(model.dropFirst(7)) : model
+        let base = model.lastIndex(of: "/").map { String(model[model.index(after: $0)...]) } ?? model
+        return base.hasPrefix("claude-") ? String(base.dropFirst(7)) : base
     }
 
     static func truncate(_ name: String, max: Int = 18) -> String {

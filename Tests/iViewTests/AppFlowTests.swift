@@ -184,5 +184,32 @@ extension DataFolderTests {
         app.dataWasReset()
         #expect(app.queuedShots.isEmpty && app.priorRounds.isEmpty && app.localFacts == nil)
     }
+
+    @Test func applyingModelPresetPersistsAndTracesWhenRunning() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.transcriber.audioEnabled = false
+
+        app.applyModelPreset(.introBudget)
+        #expect(app.settings.models == ModelPreset.introBudget.models)
+        #expect(AppSettings.load().models == ModelPreset.introBudget.models)
+
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        let id = try #require(app.currentSessionID)
+
+        app.applyModelPreset(.standard)
+        #expect(app.settings.models == ModelPreset.standard.models)
+        #expect(AppSettings.load().models == ModelPreset.standard.models)
+
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+
+        let tl = TraceTimeline.load(id)
+        #expect(tl.events.contains {
+            $0.type == TraceType.uiAction && $0["action"]?.string == "modelPreset" && $0["preset"]?.string == "default"
+        })
+    }
 }
 }
