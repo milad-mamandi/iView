@@ -19,25 +19,42 @@ final class AppleSpeechEngine: STTEngine {
     private let lock = NSLock()
     private var lastFinalAt: Date?
     private var pendingEnd = false
+    private var hasVolatile = false
+    private var stopped = false
     /// The SpeechAnalyzer emits finals at its own pace, so a pause is inferred from quiet time.
     private let silenceGap: TimeInterval = 1.1
 
     init(language: String) { self.locale = Locale(identifier: language) }
 
+    deinit {
+        silenceTimer?.cancel()
+        resultsTask?.cancel()
+    }
+
     func start() async throws {
+        guard SpeechTranscriber.isAvailable else {
+            throw LLMError.badResponse("On-device speech isn't available on this Mac")
+        }
         guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else {
             throw LLMError.badResponse("On-device speech doesn't support \(locale.identifier)")
         }
         let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [],
                                             reportingOptions: [.volatileResults], attributeOptions: [])
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await request.downloadAndInstall()
+            try await withTaskCancellationHandler {
+                try await request.downloadAndInstall()
+            } onCancel: {
+                request.progress.cancel()
+            }
         }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
             ?? AudioResampler.speech16k
-        let (stream, builder) = AsyncStream<AnalyzerInput>.makeStream()
+        let (stream, builder) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(64))
         lock.withLock {
+            stopped = false
+            pendingEnd = false
+            hasVolatile = false
             resampler = AudioResampler(target: format)
             inputBuilder = builder
         }
@@ -53,14 +70,25 @@ final class AppleSpeechEngine: STTEngine {
                     guard !text.isEmpty else { continue }
                     if result.isFinal {
                         self.onEvent?(.final(text))
-                        self.lock.withLock { self.lastFinalAt = Date(); self.pendingEnd = true }
+                        self.lock.withLock {
+                            self.lastFinalAt = Date()
+                            self.hasVolatile = false
+                            self.pendingEnd = true
+                        }
                     } else {
                         self.onEvent?(.interim(text))
-                        self.lock.withLock { self.lastFinalAt = Date() }
+                        self.lock.withLock {
+                            self.lastFinalAt = Date()
+                            self.hasVolatile = true
+                        }
                     }
                 }
             } catch {
-                self?.onError?(error)
+                guard let self else { return }
+                let isStopped = self.lock.withLock { self.stopped }
+                if !isStopped, !Task.isCancelled, !(error is CancellationError) {
+                    self.onError?(error)
+                }
             }
         }
         startSilenceTimer()
@@ -72,9 +100,18 @@ final class AppleSpeechEngine: STTEngine {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             let fire: Bool = self.lock.withLock {
-                guard self.pendingEnd, let t = self.lastFinalAt, Date().timeIntervalSince(t) >= self.silenceGap else { return false }
-                self.pendingEnd = false
-                return true
+                guard !self.stopped, let t = self.lastFinalAt else { return false }
+                let elapsed = Date().timeIntervalSince(t)
+                if self.pendingEnd && !self.hasVolatile && elapsed >= self.silenceGap {
+                    self.pendingEnd = false
+                    return true
+                }
+                if self.hasVolatile && elapsed >= self.silenceGap * 2 {
+                    self.hasVolatile = false
+                    self.pendingEnd = false
+                    return true
+                }
+                return false
             }
             if fire { self.onEvent?(.utteranceEnd) }
         }
@@ -93,6 +130,7 @@ final class AppleSpeechEngine: STTEngine {
         silenceTimer?.cancel()
         silenceTimer = nil
         let builder = lock.withLock { () -> AsyncStream<AnalyzerInput>.Continuation? in
+            stopped = true
             let b = inputBuilder
             inputBuilder = nil
             resampler = nil
@@ -101,6 +139,14 @@ final class AppleSpeechEngine: STTEngine {
         builder?.finish()
         try? await analyzer?.finalizeAndFinishThroughEndOfInput()
         resultsTask?.cancel()
+        _ = await resultsTask?.value
+        let flushEnd = lock.withLock { () -> Bool in
+            let p = pendingEnd || hasVolatile
+            pendingEnd = false
+            hasVolatile = false
+            return p
+        }
+        if flushEnd { onEvent?(.utteranceEnd) }
         analyzer = nil
         transcriber = nil
     }

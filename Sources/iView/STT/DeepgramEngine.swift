@@ -21,6 +21,8 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
     private var keepAlive: Timer?
     private var opened: CheckedContinuation<Void, Error>?
     private var closedByUs = false
+    private var errorReported = false
+    private var consecutiveSendErrors = 0
 
     init(apiKey: String, language: String) {
         self.apiKey = apiKey
@@ -63,9 +65,37 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
         let socket = session.webSocketTask(with: request)
         self.session = session
         self.socket = socket
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            opened = c
-            socket.resume()
+        let timeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, let self else { return }
+            self.failOpen(LLMError.badResponse("Deepgram connection timed out"))
+            session.invalidateAndCancel()
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                    let startNow = lock.withLock { () -> Bool in
+                        guard !closedByUs else { return false }
+                        opened = c
+                        return true
+                    }
+                    if startNow {
+                        socket.resume()
+                    } else {
+                        c.resume(throwing: CancellationError())
+                    }
+                }
+            } onCancel: {
+                self.failOpen(CancellationError())
+                session.invalidateAndCancel()
+            }
+            timeoutTask.cancel()
+        } catch {
+            timeoutTask.cancel()
+            lock.withLock { closedByUs = true; _socket = nil }
+            session.invalidateAndCancel()
+            self.session = nil
+            throw error
         }
         receive()
         await MainActor.run {
@@ -77,14 +107,32 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
 
     func append(_ buffer: AVAudioPCMBuffer) {
         guard let socket, let out = resampler.convert(buffer), let data = AudioResampler.int16Data(out) else { return }
-        socket.send(.data(data)) { _ in }
+        socket.send(.data(data)) { [weak self] error in
+            guard let self else { return }
+            let fail: Error? = self.lock.withLock {
+                if let error {
+                    self.consecutiveSendErrors += 1
+                    return self.consecutiveSendErrors >= 3 ? error : nil
+                } else {
+                    self.consecutiveSendErrors = 0
+                    return nil
+                }
+            }
+            if let fail { self.failOnce(fail) }
+        }
     }
 
     func stop() async {
-        closedByUs = true
+        let alreadyClosed = lock.withLock {
+            let was = closedByUs || errorReported
+            closedByUs = true
+            return was
+        }
         await MainActor.run { keepAlive?.invalidate(); keepAlive = nil }
-        socket?.send(.string(#"{"type":"CloseStream"}"#)) { _ in }
-        try? await Task.sleep(for: .milliseconds(300))
+        if !alreadyClosed {
+            socket?.send(.string(#"{"type":"CloseStream"}"#)) { _ in }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
         socket?.cancel(with: .normalClosure, reason: nil)
         session?.invalidateAndCancel()
         socket = nil
@@ -99,7 +147,7 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
                 if case .string(let text) = message { self.handle(text) }
                 self.receive()
             case .failure(let error):
-                if !self.closedByUs { self.onError?(error) }
+                self.failOnce(error)
             }
         }
     }
@@ -122,21 +170,47 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
         for e in Self.events(from: text) { onEvent?(e) }
     }
 
+    private func failOpen(_ error: Error) {
+        let cont = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            let c = opened
+            opened = nil
+            return c
+        }
+        cont?.resume(throwing: error)
+    }
+
+    private func failOnce(_ error: Error) {
+        let shouldReport = lock.withLock { () -> Bool in
+            guard !closedByUs, !errorReported else { return false }
+            errorReported = true
+            return true
+        }
+        if shouldReport { onError?(error) }
+    }
+
     // MARK: URLSessionWebSocketDelegate
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        opened?.resume()
-        opened = nil
+        let cont = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            let c = opened
+            opened = nil
+            return c
+        }
+        cont?.resume()
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let status = (task.response as? HTTPURLResponse)?.statusCode
         let err = error ?? (status.map { LLMError.http($0, "Deepgram connection closed") })
-        if let opened {
-            opened.resume(throwing: err ?? LLMError.badResponse("Deepgram connection failed"))
-            self.opened = nil
-        } else if let err, !closedByUs {
-            onError?(err)
+        let cont = lock.withLock { () -> CheckedContinuation<Void, Error>? in
+            let c = opened
+            opened = nil
+            return c
+        }
+        if let cont {
+            cont.resume(throwing: err ?? LLMError.badResponse("Deepgram connection failed"))
+        } else if let err {
+            failOnce(err)
         }
     }
 }

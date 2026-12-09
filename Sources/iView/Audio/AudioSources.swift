@@ -88,7 +88,12 @@ final class MicCapture: AudioSource {
             self?.onBuffer?(buffer)
         }
         engine.prepare()
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            stop()
+            throw error
+        }
     }
 
     func stop() {
@@ -96,6 +101,8 @@ final class MicCapture: AudioSource {
         engine.stop()
         if echoCancellation { try? engine.inputNode.setVoiceProcessingEnabled(false) }
     }
+
+    deinit { stop() }
 }
 
 // MARK: System audio (Core Audio process tap)
@@ -105,14 +112,18 @@ final class MicCapture: AudioSource {
 /// Requires the "System Audio Recording" permission (macOS 14.2+).
 final class SystemAudioTap: AudioSource {
     var onBuffer: ((AVAudioPCMBuffer) -> Void)?
+    var onFormatChange: (() -> Void)?
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
     private var format: AVAudioFormat?
+    private var tapFormatListener: (AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)?
     private let queue = DispatchQueue(label: "iView.systemAudio", qos: .userInteractive)
+    private let dispatchQueue = DispatchQueue(label: "iView.systemAudio.process", qos: .userInteractive)
 
     func start() throws {
+        stop()
         // Exclude our own process so mock-interview speech isn't transcribed twice.
         var excluded: [AudioObjectID] = []
         if let own = Self.processObject(pid: getpid()) { excluded.append(own) }
@@ -138,6 +149,14 @@ final class SystemAudioTap: AudioSource {
         }
         format = fmt
 
+        let tapBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.onFormatChange?()
+        }
+        var listenerAddr = addr
+        if AudioObjectAddPropertyListenerBlock(tapID, &listenerAddr, .main, tapBlock) == noErr {
+            tapFormatListener = (tapID, listenerAddr, tapBlock)
+        }
+
         // A tap-only aggregate exposes just the interviewer stream, even when the
         // output device also has microphone inputs or changes profile during a call.
         let aggDesc: [String: Any] = [
@@ -158,7 +177,9 @@ final class SystemAudioTap: AudioSource {
             guard let self, let format = self.format,
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input, deallocator: nil),
                   let copy = buffer.deepCopy() else { return }
-            self.onBuffer?(copy)
+            self.dispatchQueue.async { [weak self] in
+                self?.onBuffer?(copy)
+            }
         }
         guard status == noErr else { stop(); throw AudioError.coreAudio("attach to the capture device", status) }
 
@@ -167,10 +188,16 @@ final class SystemAudioTap: AudioSource {
     }
 
     func stop() {
+        if let (id, addr, block) = tapFormatListener {
+            var a = addr
+            AudioObjectRemovePropertyListenerBlock(id, &a, .main, block)
+            tapFormatListener = nil
+        }
         if aggregateID != kAudioObjectUnknown {
             if let procID {
                 AudioDeviceStop(aggregateID, procID)
                 AudioDeviceDestroyIOProcID(aggregateID, procID)
+                queue.sync {}
             }
             AudioHardwareDestroyAggregateDevice(aggregateID)
         }
@@ -207,8 +234,9 @@ extension SystemAudioTap {
         guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return false }
         var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &objects) == noErr else { return false }
+        let count = Int(size) / MemoryLayout<AudioObjectID>.size
         let own = getpid()
-        for object in objects {
+        for object in objects.prefix(count) {
             var pid: pid_t = 0
             var running: UInt32 = 0
             var pidSize = UInt32(MemoryLayout<pid_t>.size), runSize = UInt32(MemoryLayout<UInt32>.size)
@@ -257,7 +285,7 @@ final class DefaultDeviceListener {
 enum SystemAudioPermission {
     enum Status: String { case authorized, denied, unknown }
 
-    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int
+    private typealias Preflight = @convention(c) (CFString, CFDictionary?) -> Int32
     private typealias Request = @convention(c) (CFString, CFDictionary?, @escaping (Bool) -> Void) -> Void
     private static let service = "kTCCServiceAudioCapture" as CFString
     private static let tcc = dlopen("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC", RTLD_NOW)
@@ -309,11 +337,13 @@ final class AudioResampler {
     static let speech16k = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
 
     func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard buffer.format.sampleRate > 0, buffer.frameLength > 0 else { return nil }
         if sourceFormat != buffer.format {
             sourceFormat = buffer.format
             converter = AVAudioConverter(from: buffer.format, to: target)
+            converter?.downmix = true
         }
-        guard let converter, buffer.frameLength > 0 else { return nil }
+        guard let converter else { return nil }
         let ratio = target.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 64)
         guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
@@ -325,7 +355,11 @@ final class AudioResampler {
             status.pointee = .haveData
             return buffer
         }
-        return error == nil && out.frameLength > 0 ? out : nil
+        if error != nil {
+            converter.reset()
+            return nil
+        }
+        return out.frameLength > 0 ? out : nil
     }
 
     /// Little-endian Int16 bytes, as Deepgram's `linear16` encoding expects.

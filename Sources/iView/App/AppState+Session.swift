@@ -113,7 +113,7 @@ extension AppState {
         guard let s = session else { return }
         weatherTask?.cancel()
         queuedShots = []
-        transcript.endHeldTurns() // a turn held for the rest of a sentence ends with the session, not after it
+        transcript.finishOpenTurns(notify: false) // finish any open/held turns cleanly without triggering copilot during teardown
         copilot.logTeleprompter()
         copilot.cancelAll()
         mock.sessionEnded()

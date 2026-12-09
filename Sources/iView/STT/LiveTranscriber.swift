@@ -2,6 +2,11 @@ import AVFoundation
 import Foundation
 import Observation
 
+private struct UncheckedBox<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) { self.value = value }
+}
+
 /// Thread-safe holder so the audio thread can feed whichever engine is current.
 final class EngineSlot: @unchecked Sendable {
     private let lock = NSLock()
@@ -50,6 +55,16 @@ final class EngineSlot: @unchecked Sendable {
         }
     }
 
+    func installAsync(_ replacement: STTEngine) async {
+        let box = UncheckedBox(replacement)
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.install(box.value)
+                c.resume()
+            }
+        }
+    }
+
     func detach(bufferDuringHandoff: Bool) -> STTEngine? {
         lock.withLock {
             let previous = engine
@@ -90,7 +105,7 @@ final class LiveTranscriber {
     @ObservationIgnored private let slots: [Speaker: EngineSlot] = [.me: EngineSlot(), .interviewer: EngineSlot()]
     @ObservationIgnored private var settings = AppSettings()
     @ObservationIgnored private var switchingToLocal = false
-    @ObservationIgnored private var levelAccumulator: [Speaker: Float] = [:]
+    @ObservationIgnored private var pendingLanguageSettings: AppSettings?
     @ObservationIgnored private var levelTimer: Timer?
     @ObservationIgnored private let levelLock = NSLock()
     @ObservationIgnored private nonisolated(unsafe) var rawLevels: [Speaker: Float] = [:]
@@ -212,6 +227,7 @@ final class LiveTranscriber {
     }
 
     private func startMic(voiceProcessing: Bool) throws {
+        stopMic()
         let mic = MicCapture(echoCancellation: voiceProcessing)
         mic.onBuffer = { [weak self, slot = slots[.me]!, rec = recorderSlot] buffer in
             slot.append(buffer)
@@ -242,6 +258,7 @@ final class LiveTranscriber {
     }
 
     private func startSystemAudio() async {
+        stopSystemAudio()
         let id = captureID
         switch SystemAudioPermission.status {
         case .denied:
@@ -257,6 +274,9 @@ final class LiveTranscriber {
         }
         guard !Task.isCancelled else { return }
         let system = SystemAudioTap()
+        system.onFormatChange = { [weak self] in
+            self?.scheduleRestart(.interviewer, reason: "system audio format changed")
+        }
         system.onBuffer = { [weak self, slot = slots[.interviewer]!, rec = recorderSlot] buffer in
             slot.append(buffer)
             rec.recorder?.append(buffer, from: .interviewer)
@@ -361,7 +381,10 @@ final class LiveTranscriber {
                 reported.insert("micVoiceProcessing")
                 levelLock.withLock { buffersSeen[.me] = 0 }
                 notify(.warning, "Your microphone was silent with echo cancellation on. Turned it off for this session.")
-                Task { await restart(.me, reason: "silent with voice processing", voiceProcessing: false) }
+                restartTask[.me]?.cancel()
+                restartTask[.me] = Task { [weak self] in
+                    await self?.restart(.me, reason: "silent with voice processing", voiceProcessing: false)
+                }
             } else if reported.contains("micVoiceProcessing") || mic?.echoCancellation == false {
                 report("micSilent", .error, counts[.me, default: 0] == 0
                        ? "No audio from your microphone. Check the input device in System Settings → Sound."
@@ -372,7 +395,10 @@ final class LiveTranscriber {
             if counts[.interviewer, default: 0] == 0 {
                 if !reported.contains("tapRestarted") {
                     reported.insert("tapRestarted")
-                    Task { await restart(.interviewer, reason: "no buffers") }
+                    restartTask[.interviewer]?.cancel()
+                    restartTask[.interviewer] = Task { [weak self] in
+                        await self?.restart(.interviewer, reason: "no buffers")
+                    }
                 } else {
                     report("tapDead", .error, "System audio capture isn't delivering any audio, so the interviewer can't be heard. Stop and start the session; if it persists, restart the Mac's audio (or the Mac).")
                 }
@@ -387,13 +413,13 @@ final class LiveTranscriber {
                 }
                 silentWhilePlaying += 1
                 if silentWhilePlaying >= 3 {
-                    report("interviewerQuiet", .warning, "Another app is playing audio but iView hears only silence. If the interviewer is talking, iView probably lacks permission to record system audio. \(SystemAudioPermission.howToAllow)")
+                    report("interviewerPermission", .warning, "Another app is playing audio but iView hears only silence. If the interviewer is talking, iView probably lacks permission to record system audio. \(SystemAudioPermission.howToAllow)")
                 }
             } else {
                 silentWhilePlaying = 0
             }
         }
-        return sound.contains(.me) && (!captureInterviewer || sound.contains(.interviewer))
+        return (mic == nil || sound.contains(.me)) && (!captureInterviewer || system == nil || sound.contains(.interviewer))
     }
 
     private func report(_ key: String, _ kind: NoticeKind, _ text: String) {
@@ -437,24 +463,48 @@ final class LiveTranscriber {
 
     /// Restarts both speech engines in a new language, mid-session (the toolbar's language menu).
     func changeLanguage(to settings: AppSettings) async {
-        guard running, audioEnabled, settings.language != self.settings.language, !switchingToLocal else {
+        guard running, audioEnabled else {
+            self.settings = settings
+            return
+        }
+        if switchingToLocal {
+            pendingLanguageSettings = settings
+            return
+        }
+        guard settings.language != self.settings.language else {
             self.settings = settings
             return
         }
         let id = captureID
         let keepDeepgram = onDeepgram
+        let previousSettings = self.settings
         self.settings = settings
         switchingToLocal = true // blocks fallback handling while engines restart
-        defer { if id == captureID { switchingToLocal = false } }
-        await stopEngines()
+        await stopEngines(bufferDuringHandoff: true)
         do {
             try await startEngines(useDeepgram: keepDeepgram, id: id)
             Trace.log(TraceType.sttEngine, ["state": "languageChanged", "engine": .string(engineName), "language": .string(settings.language)])
             Log.info(.stt, "Transcription language changed to \(settings.language)")
         } catch {
-            guard id == captureID else { return }
-            Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
+            guard id == captureID else {
+                if id == captureID { switchingToLocal = false }
+                return
+            }
+            self.settings = previousSettings
+            if (try? await startEngines(useDeepgram: keepDeepgram, id: id)) == nil {
+                await stopEngines()
+                Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
+            }
             onNotice?(.error, "Couldn't switch transcription language: \(error.localizedDescription)")
+        }
+        if id == captureID {
+            switchingToLocal = false
+            if let next = pendingLanguageSettings {
+                pendingLanguageSettings = nil
+                if next.language != self.settings.language {
+                    await changeLanguage(to: next)
+                }
+            }
         }
     }
 
@@ -467,7 +517,12 @@ final class LiveTranscriber {
 
     private func stopEngines(bufferDuringHandoff: Bool = false) async {
         let previous = slots.values.compactMap { $0.detach(bufferDuringHandoff: bufferDuringHandoff) }
-        for engine in previous { await engine.stop() }
+        await withTaskGroup(of: Void.self) { group in
+            for engine in previous {
+                let box = UncheckedBox(engine)
+                group.addTask { await box.value.stop() }
+            }
+        }
     }
 
     /// Starts one engine per speaker. With Auto, a Deepgram engine that can't start falls back to on-device.
@@ -476,18 +531,23 @@ final class LiveTranscriber {
         let key = engines.deepgramKey()
         if settings.stt == .deepgram && key == nil { throw STTError.deepgramKeyMissing }
         let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0) } ?? .onDevice : .onDevice
+        var startedSpeakers: [Speaker] = []
         for speaker in [Speaker.me, .interviewer] where captures(speaker) {
             let engine = engines.make(kind, settings.language)
             engine.onEvent = { [weak self] event in
-                Task { @MainActor in
-                    guard let self, self.transcriptID == id else { return }
-                    self.transcript.apply(event, from: speaker)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.transcriptID == id else { return }
+                        self.transcript.apply(event, from: speaker)
+                    }
                 }
             }
             engine.onError = { [weak self] error in
-                Task { @MainActor in
-                    guard let self, self.captureID == id else { return }
-                    self.engineFailed(error)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.captureID == id else { return }
+                        self.engineFailed(error)
+                    }
                 }
             }
             do {
@@ -495,6 +555,11 @@ final class LiveTranscriber {
                 try checkCapture(id)
             } catch {
                 await engine.stop()
+                for s in startedSpeakers {
+                    if let installed = slots[s]?.detach(bufferDuringHandoff: false) {
+                        await installed.stop()
+                    }
+                }
                 try checkCapture(id)
                 guard kind != .onDevice, settings.stt == .auto else { throw error }
                 notify(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
@@ -502,7 +567,8 @@ final class LiveTranscriber {
                 try await fallBackToOnDevice(after: error, id: id)
                 return
             }
-            slots[speaker]!.install(engine)
+            await slots[speaker]!.installAsync(engine)
+            startedSpeakers.append(speaker)
             engineName = engine.name
         }
         onDeepgram = kind != .onDevice
@@ -522,16 +588,42 @@ final class LiveTranscriber {
                                         "error": .string(error.localizedDescription)])
     }
 
-    /// Mid-session failure (network drop): fall back to on-device if allowed.
+    /// Mid-session failure (network drop): fall back to on-device if allowed, or reconnect Deepgram with backoff.
     private func engineFailed(_ error: Error) {
         guard running, !switchingToLocal else { return }
         Trace.log(TraceType.sttEngine, ["state": "lost", "engine": .string(engineName), "error": .string(error.localizedDescription)])
         Log.error(.stt, "\(engineName) failed mid-session: \(error.localizedDescription)")
+        let id = captureID
+        if settings.stt == .deepgram, onDeepgram {
+            switchingToLocal = true
+            onNotice?(.warning, "Lost Deepgram connection. Reconnecting…")
+            Task {
+                defer { if id == captureID { switchingToLocal = false } }
+                var lastError: Error = error
+                for attempt in 1...3 {
+                    guard id == captureID, running else { return }
+                    try? await Task.sleep(for: .milliseconds(500 * attempt))
+                    guard id == captureID, running else { return }
+                    await stopEngines(bufferDuringHandoff: true)
+                    do {
+                        try await startEngines(useDeepgram: true, id: id)
+                        onNotice?(.info, "Reconnected to Deepgram.")
+                        return
+                    } catch {
+                        lastError = error
+                    }
+                }
+                guard id == captureID else { return }
+                await stopEngines()
+                Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(lastError.localizedDescription)])
+                onNotice?(.error, "Deepgram disconnected: \(lastError.localizedDescription)")
+            }
+            return
+        }
         guard settings.stt == .auto, onDeepgram else {
             onNotice?(.error, "Transcription error: \(error.localizedDescription)")
             return
         }
-        let id = captureID
         switchingToLocal = true
         onNotice?(.warning, "Lost Deepgram connection. Switching to on-device speech.")
         Task {
@@ -549,6 +641,7 @@ final class LiveTranscriber {
     // MARK: Levels
 
     private nonisolated func recordLevel(_ buffer: AVAudioPCMBuffer, _ speaker: Speaker) {
+        guard buffer.frameLength > 0 else { return }
         let rms = Self.rms(buffer)
         levelLock.withLock {
             rawLevels[speaker] = max(rawLevels[speaker] ?? 0, rms)
@@ -592,16 +685,50 @@ final class LiveTranscriber {
 
     nonisolated static func rms(_ buffer: AVAudioPCMBuffer) -> Float {
         let n = Int(buffer.frameLength)
+        let channels = max(1, Int(buffer.format.channelCount))
+        let stride = max(1, buffer.stride)
+        let interleaved = buffer.format.isInterleaved
         guard n > 0 else { return 0 }
+        let sampleCount = Float(n * channels)
         if let data = buffer.floatChannelData {
             var sum: Float = 0
-            for i in 0..<n { sum += data[0][i] * data[0][i] }
-            return (sum / Float(n)).squareRoot()
+            if interleaved {
+                let p = data[0]
+                for i in 0..<(n * channels) { let v = p[i]; sum += v * v }
+            } else {
+                for ch in 0..<channels {
+                    let p = data[ch]
+                    for i in 0..<n { let v = p[i * stride]; sum += v * v }
+                }
+            }
+            return (sum / sampleCount).squareRoot()
         }
         if let data = buffer.int16ChannelData {
             var sum: Float = 0
-            for i in 0..<n { let v = Float(data[0][i]) / 32768; sum += v * v }
-            return (sum / Float(n)).squareRoot()
+            if interleaved {
+                let p = data[0]
+                for i in 0..<(n * channels) { let v = Float(p[i]) / 32768; sum += v * v }
+            } else {
+                for ch in 0..<channels {
+                    let p = data[ch]
+                    for i in 0..<n { let v = Float(p[i * stride]) / 32768; sum += v * v }
+                }
+            }
+            return (sum / sampleCount).squareRoot()
+        }
+        if let data = buffer.int32ChannelData {
+            var sum: Float = 0
+            let scale = Float(Int32.max)
+            if interleaved {
+                let p = data[0]
+                for i in 0..<(n * channels) { let v = Float(p[i]) / scale; sum += v * v }
+            } else {
+                for ch in 0..<channels {
+                    let p = data[ch]
+                    for i in 0..<n { let v = Float(p[i * stride]) / scale; sum += v * v }
+                }
+            }
+            return (sum / sampleCount).squareRoot()
         }
         return 0
     }

@@ -11,6 +11,7 @@ final class SessionAudioRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var files: [Speaker: AVAudioFile] = [:]
     private var resamplers: [Speaker: AudioResampler] = [:]
+    private var lastEnd: [Speaker: Date] = [:]
     private var failed: Set<Speaker> = []
     private var finished = false
 
@@ -27,23 +28,47 @@ final class SessionAudioRecorder: @unchecked Sendable {
 
     /// Called on the audio thread of each source.
     func append(_ buffer: AVAudioPCMBuffer, from speaker: Speaker) {
-        let resampler: AudioResampler = lock.withLock {
-            if let r = resamplers[speaker] { return r }
-            let r = AudioResampler(target: AudioResampler.speech16k)
-            resamplers[speaker] = r
-            return r
-        }
-        guard let out = resampler.convert(buffer) else { return }
+        guard buffer.frameLength > 0, let copy = buffer.deepCopy() else { return }
         let arrived = Date()
         queue.async { [self] in
             guard !finished, !failed.contains(speaker) else { return }
+            let resampler = resamplers[speaker] ?? {
+                let r = AudioResampler(target: AudioResampler.speech16k)
+                resamplers[speaker] = r
+                return r
+            }()
+            guard let out = resampler.convert(copy) else { return }
             do {
                 let file = try files[speaker] ?? open(speaker, startingAt: arrived)
+                if let prev = lastEnd[speaker] {
+                    let duration = Double(out.frameLength) / AudioResampler.speech16k.sampleRate
+                    let gap = arrived.timeIntervalSince(prev) - duration
+                    if gap > 0.5 {
+                        try writeSilence(seconds: min(gap, 300), to: file)
+                    }
+                }
                 try file.write(from: out)
+                lastEnd[speaker] = arrived
             } catch {
+                files.removeValue(forKey: speaker)?.close()
                 failed.insert(speaker)
                 Log.error(.audio, "Recording \(speaker.traceName) audio failed: \(error.localizedDescription)")
             }
+        }
+    }
+
+    private func writeSilence(seconds: TimeInterval, to file: AVAudioFile) throws {
+        var remaining = Int(seconds * AudioResampler.speech16k.sampleRate)
+        let chunkFrames = 16_000
+        guard let silence = AVAudioPCMBuffer(pcmFormat: AudioResampler.speech16k, frameCapacity: AVAudioFrameCount(chunkFrames)) else { return }
+        while remaining > 0 {
+            let count = min(remaining, chunkFrames)
+            silence.frameLength = AVAudioFrameCount(count)
+            if let ch = silence.int16ChannelData {
+                memset(ch[0], 0, count * MemoryLayout<Int16>.size)
+            }
+            try file.write(from: silence)
+            remaining -= count
         }
     }
 
