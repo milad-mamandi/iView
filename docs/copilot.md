@@ -77,7 +77,7 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI.
 2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers (the salary expectation with its currency, gross or net and period, or "no figure set" when only the terms are; then each screening fact that's set, and other logistics) and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
-3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), question rules (`copilot.questionRules`: answer every part of a question that asks several things, in order; give only new points when asked for more), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
+3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), spoken-voice rules (`copilot.voice`, `PromptLibrary.spokenVoiceRules`), question rules (`copilot.questionRules`: answer every part of a question that asks several things, in order; give only new points when asked for more), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
 
 **User prompt** (`AnswerPrompt.user(...)`) contains:
 
