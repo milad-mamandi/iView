@@ -162,6 +162,7 @@ final class LiveTranscriber {
         captureID = id
         transcriptID = id
         switchingToLocal = false
+        pendingLanguageSettings = nil
         startWarnings = []
         self.settings = settings
         guard audioEnabled else {
@@ -444,6 +445,8 @@ final class LiveTranscriber {
         let stoppedID = UUID()
         captureID = stoppedID
         running = false
+        switchingToLocal = false
+        pendingLanguageSettings = nil
         levelTimer?.invalidate()
         levelTimer = nil
         healthTask?.cancel()
@@ -486,10 +489,7 @@ final class LiveTranscriber {
             Trace.log(TraceType.sttEngine, ["state": "languageChanged", "engine": .string(engineName), "language": .string(settings.language)])
             Log.info(.stt, "Transcription language changed to \(settings.language)")
         } catch {
-            guard id == captureID else {
-                if id == captureID { switchingToLocal = false }
-                return
-            }
+            guard id == captureID else { return }
             self.settings = previousSettings
             if (try? await startEngines(useDeepgram: keepDeepgram, id: id)) == nil {
                 await stopEngines()
@@ -497,13 +497,16 @@ final class LiveTranscriber {
             }
             onNotice?(.error, "Couldn't switch transcription language: \(error.localizedDescription)")
         }
-        if id == captureID {
-            switchingToLocal = false
-            if let next = pendingLanguageSettings {
-                pendingLanguageSettings = nil
-                if next.language != self.settings.language {
-                    await changeLanguage(to: next)
-                }
+        await finishSwitching(for: id)
+    }
+
+    private func finishSwitching(for id: UUID) async {
+        guard id == captureID else { return }
+        switchingToLocal = false
+        if let next = pendingLanguageSettings {
+            pendingLanguageSettings = nil
+            if running, next.language != settings.language {
+                await changeLanguage(to: next)
             }
         }
     }
@@ -601,13 +604,14 @@ final class LiveTranscriber {
                 defer { if id == captureID { switchingToLocal = false } }
                 var lastError: Error = error
                 for attempt in 1...3 {
-                    guard id == captureID, running else { return }
+                    guard id == captureID, running else { await finishSwitching(for: id); return }
                     try? await Task.sleep(for: .milliseconds(500 * attempt))
-                    guard id == captureID, running else { return }
+                    guard id == captureID, running else { await finishSwitching(for: id); return }
                     await stopEngines(bufferDuringHandoff: true)
                     do {
                         try await startEngines(useDeepgram: true, id: id)
                         onNotice?(.info, "Reconnected to Deepgram.")
+                        await finishSwitching(for: id)
                         return
                     } catch {
                         lastError = error
@@ -617,6 +621,7 @@ final class LiveTranscriber {
                 await stopEngines()
                 Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(lastError.localizedDescription)])
                 onNotice?(.error, "Deepgram disconnected: \(lastError.localizedDescription)")
+                await finishSwitching(for: id)
             }
             return
         }
@@ -631,10 +636,12 @@ final class LiveTranscriber {
             do {
                 try await fallBackToOnDevice(after: error, id: id)
             } catch {
-                guard id == captureID else { return }
-                Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
-                onNotice?(.error, "Transcription stopped: \(error.localizedDescription)")
+                if id == captureID {
+                    Trace.log(TraceType.sttEngine, ["state": "error", "error": .string(error.localizedDescription)])
+                    onNotice?(.error, "Transcription stopped: \(error.localizedDescription)")
+                }
             }
+            await finishSwitching(for: id)
         }
     }
 
@@ -689,47 +696,40 @@ final class LiveTranscriber {
         let stride = max(1, buffer.stride)
         let interleaved = buffer.format.isInterleaved
         guard n > 0 else { return 0 }
-        let sampleCount = Float(n * channels)
         if let data = buffer.floatChannelData {
-            var sum: Float = 0
-            if interleaved {
-                let p = data[0]
-                for i in 0..<(n * channels) { let v = p[i]; sum += v * v }
-            } else {
-                for ch in 0..<channels {
-                    let p = data[ch]
-                    for i in 0..<n { let v = p[i * stride]; sum += v * v }
-                }
-            }
-            return (sum / sampleCount).squareRoot()
+            return channelRMS(data, frames: n, channels: channels, stride: stride, interleaved: interleaved) { $0 }
         }
         if let data = buffer.int16ChannelData {
-            var sum: Float = 0
-            if interleaved {
-                let p = data[0]
-                for i in 0..<(n * channels) { let v = Float(p[i]) / 32768; sum += v * v }
-            } else {
-                for ch in 0..<channels {
-                    let p = data[ch]
-                    for i in 0..<n { let v = Float(p[i * stride]) / 32768; sum += v * v }
-                }
-            }
-            return (sum / sampleCount).squareRoot()
+            return channelRMS(data, frames: n, channels: channels, stride: stride, interleaved: interleaved) { Float($0) / 32768 }
         }
         if let data = buffer.int32ChannelData {
-            var sum: Float = 0
             let scale = Float(Int32.max)
-            if interleaved {
-                let p = data[0]
-                for i in 0..<(n * channels) { let v = Float(p[i]) / scale; sum += v * v }
-            } else {
-                for ch in 0..<channels {
-                    let p = data[ch]
-                    for i in 0..<n { let v = Float(p[i * stride]) / scale; sum += v * v }
-                }
-            }
-            return (sum / sampleCount).squareRoot()
+            return channelRMS(data, frames: n, channels: channels, stride: stride, interleaved: interleaved) { Float($0) / scale }
         }
         return 0
+    }
+
+    private nonisolated static func channelRMS<Sample>(
+        _ data: UnsafePointer<UnsafeMutablePointer<Sample>>,
+        frames: Int, channels: Int, stride: Int, interleaved: Bool,
+        toFloat: (Sample) -> Float
+    ) -> Float {
+        var sum: Float = 0
+        if interleaved {
+            let p = data[0]
+            for i in 0..<(frames * channels) {
+                let v = toFloat(p[i])
+                sum += v * v
+            }
+        } else {
+            for ch in 0..<channels {
+                let p = data[ch]
+                for i in 0..<frames {
+                    let v = toFloat(p[i * stride])
+                    sum += v * v
+                }
+            }
+        }
+        return (sum / Float(frames * channels)).squareRoot()
     }
 }

@@ -95,20 +95,7 @@ final class Tracer: @unchecked Sendable {
         queue.async { [self] in
             guard !closed, fd >= 0, var line = try? Self.encoder.encode(event) else { return }
             line.append(0x0A)
-            let ok = line.withUnsafeBytes { raw -> Bool in
-                guard let base = raw.baseAddress, !raw.isEmpty else { return true }
-                var offset = 0
-                while offset < raw.count {
-                    let n = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
-                    if n < 0 {
-                        if errno == EINTR { continue }
-                        return false
-                    }
-                    if n == 0 { return false }
-                    offset += n
-                }
-                return true
-            }
+            let ok = Store.writeAllPOSIX(fd, line)
             if !ok { Log.error(.trace, "Trace write failed") }
         }
     }

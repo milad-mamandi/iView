@@ -318,6 +318,11 @@ struct EvalTests {
         let back = try? Store.decoder.decode(EvalCase.self, from: Store.encoder.encode(c))
         #expect(back?.id == c.id && back?.wanted == c.wanted && back?.settings == c.settings && back?.conversation == c.conversation)
         #expect(back?.rightNow == "Friday afternoon, London")
+
+        // Older EvalCase JSON missing `rightNow` decodes with empty default.
+        let oldJSON = #"{"id":"\#(UUID().uuidString)","kind":"answer","title":"T","question":"Q?"}"#
+        let legacy = try? Store.decoder.decode(EvalCase.self, from: Data(oldJSON.utf8))
+        #expect(legacy?.rightNow == "")
     }
 }
 

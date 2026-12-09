@@ -66,12 +66,21 @@ enum DocumentImporter {
         req.timeoutInterval = 15
         req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
                      forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (bytes, response) = try await URLSession.shared.bytes(for: req)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw LLMError.http(http.statusCode, "The page refused the request. Copy and paste the job description instead.")
         }
-        guard data.count <= 5_000_000 else {
+        let maxBytes = 5_000_000
+        if response.expectedContentLength > Int64(maxBytes) {
             throw ImportError.unreadable(host)
+        }
+        var data = Data()
+        if response.expectedContentLength > 0 {
+            data.reserveCapacity(min(maxBytes, Int(response.expectedContentLength)))
+        }
+        for try await byte in bytes {
+            if data.count >= maxBytes { throw ImportError.unreadable(host) }
+            data.append(byte)
         }
         let html = String(decoding: data, as: UTF8.self)
         let text = clean(htmlToText(html))

@@ -195,20 +195,7 @@ enum Secrets {
         guard fd >= 0 else { return false }
         var closed = false
         defer { if !closed { close(fd) } }
-        let ok = data.withUnsafeBytes { raw -> Bool in
-            guard let base = raw.baseAddress, !raw.isEmpty else { return true }
-            var written = 0
-            while written < raw.count {
-                let n = Darwin.write(fd, base.advanced(by: written), raw.count - written)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    return false
-                }
-                if n == 0 { return false }
-                written += n
-            }
-            return true
-        }
+        let ok = Store.writeAllPOSIX(fd, data)
         closed = true
         if close(fd) != 0 { return false }
         if !ok { unlink(path) }

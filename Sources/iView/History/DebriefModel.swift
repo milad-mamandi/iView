@@ -71,21 +71,7 @@ struct DebriefModel {
         }
         var metricsByAnswer: [UUID: AnswerMetrics] = [:]
         for id in answers.keys {
-            var m = AnswerMetrics()
-            m.detectMs = detByAnswer[id]?["ms"]?.int
-            for c in callsByAnswer[id] ?? [] {
-                switch c.purpose {
-                case "instant": m.instantTTFTms = c.ttftMs
-                case "full", "refine", "update":
-                    if m.fullTTFTms == nil { m.fullTTFTms = c.ttftMs; m.fullTotalMs = c.totalMs }
-                default: break
-                }
-                m.inputTokens += c.inputTokens ?? 0
-                m.outputTokens += c.outputTokens ?? 0
-                m.cacheReadTokens += c.cacheReadTokens ?? 0
-                if !m.models.contains(c.model) { m.models.append(c.model) }
-            }
-            metricsByAnswer[id] = m
+            metricsByAnswer[id] = Self.computeMetrics(for: id, detByAnswer: detByAnswer, callsByAnswer: callsByAnswer)
         }
 
         self.callsByAnswer = callsByAnswer
@@ -131,9 +117,13 @@ struct DebriefModel {
     func calls(for answerID: UUID) -> [TraceTimeline.Call] { callsByAnswer[answerID] ?? [] }
 
     func metrics(for answerID: UUID) -> AnswerMetrics {
-        if let m = metricsByAnswer[answerID] { return m }
+        metricsByAnswer[answerID] ?? Self.computeMetrics(for: answerID, detByAnswer: detectionByAnswer, callsByAnswer: callsByAnswer)
+    }
+
+    private static func computeMetrics(for answerID: UUID, detByAnswer: [UUID: TraceEvent],
+                                       callsByAnswer: [UUID: [TraceTimeline.Call]]) -> AnswerMetrics {
         var m = AnswerMetrics()
-        m.detectMs = detectionByAnswer[answerID]?["ms"]?.int
+        m.detectMs = detByAnswer[answerID]?["ms"]?.int
         for c in callsByAnswer[answerID] ?? [] {
             switch c.purpose {
             case "instant": m.instantTTFTms = c.ttftMs

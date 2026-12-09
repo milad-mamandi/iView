@@ -21,10 +21,7 @@ struct DebriefTab: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: session.id) { await loadTimeline() }
-        .onChange(of: session.endedAt) {
-            Task { await loadTimeline() }
-        }
+        .task(id: "\(session.id)-\(session.endedAt.timeIntervalSince1970)") { await loadTimeline() }
         .onChange(of: session) {
             if let timeline {
                 model = DebriefModel(RecordedSession(record: session, timeline: timeline))

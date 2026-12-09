@@ -138,8 +138,14 @@ final class AppleSpeechEngine: STTEngine {
         }
         builder?.finish()
         try? await analyzer?.finalizeAndFinishThroughEndOfInput()
-        resultsTask?.cancel()
-        _ = await resultsTask?.value
+        if let task = resultsTask {
+            let timeout = Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                task.cancel()
+            }
+            _ = await task.value
+            timeout.cancel()
+        }
         let flushEnd = lock.withLock { () -> Bool in
             let p = pendingEnd || hasVolatile
             pendingEnd = false

@@ -28,28 +28,7 @@ struct AnswerJudge {
         var scoreB: Int
         var reason: String
 
-        private enum CodingKeys: String, CodingKey { case winner, scoreA, scoreB, reason }
-
-        init(winner: String, scoreA: Int, scoreB: Int, reason: String) {
-            self.winner = winner
-            self.scoreA = scoreA
-            self.scoreB = scoreB
-            self.reason = reason
-        }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            winner = (try? c.decode(String.self, forKey: .winner)) ?? ""
-            scoreA = Self.decodeInt(c, forKey: .scoreA)
-            scoreB = Self.decodeInt(c, forKey: .scoreB)
-            reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
-        }
-
-        private static func decodeInt(_ c: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) -> Int {
-            if let n = try? c.decode(Int.self, forKey: key) { return n }
-            if let d = try? c.decode(Double.self, forKey: key), d.isFinite { return Int(d.rounded()) }
-            return 0
-        }
+        fileprivate enum CodingKeys: String, CodingKey { case winner, scoreA, scoreB, reason }
     }
 
     struct Grade: Decodable, Equatable {
@@ -57,27 +36,7 @@ struct AnswerJudge {
         var pass: Bool
         var reason: String
 
-        private enum CodingKeys: String, CodingKey { case score, pass, reason }
-
-        init(score: Int, pass: Bool, reason: String) {
-            self.score = score
-            self.pass = pass
-            self.reason = reason
-        }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            let s: Int = if let n = try? c.decode(Int.self, forKey: .score) {
-                n
-            } else if let d = try? c.decode(Double.self, forKey: .score), d.isFinite {
-                Int(d.rounded())
-            } else {
-                0
-            }
-            score = s
-            pass = (try? c.decode(Bool.self, forKey: .pass)) ?? (s >= 7)
-            reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
-        }
+        fileprivate enum CodingKeys: String, CodingKey { case score, pass, reason }
     }
 
     var llm: any LLMClient
@@ -122,5 +81,37 @@ struct AnswerJudge {
         \(Self.gradeInstruction)
         """)], maxTokens: 600, effort: .low)
         return try await llm.completeJSON(.main, request, as: Grade.self, purpose: .judge)
+    }
+}
+
+extension AnswerJudge.Comparison {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        winner = (try? c.decode(String.self, forKey: .winner)) ?? ""
+        scoreA = Self.decodeInt(c, forKey: .scoreA)
+        scoreB = Self.decodeInt(c, forKey: .scoreB)
+        reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+    }
+
+    private static func decodeInt(_ c: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) -> Int {
+        if let n = try? c.decode(Int.self, forKey: key) { return n }
+        if let d = try? c.decode(Double.self, forKey: key), d.isFinite { return Int(d.rounded()) }
+        return 0
+    }
+}
+
+extension AnswerJudge.Grade {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let s: Int = if let n = try? c.decode(Int.self, forKey: .score) {
+            n
+        } else if let d = try? c.decode(Double.self, forKey: .score), d.isFinite {
+            Int(d.rounded())
+        } else {
+            0
+        }
+        score = s
+        pass = (try? c.decode(Bool.self, forKey: .pass)) ?? (s >= 7)
+        reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
     }
 }

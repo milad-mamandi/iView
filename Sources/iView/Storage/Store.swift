@@ -146,4 +146,23 @@ extension Store {
         }
         return changed
     }
+
+    /// Writes every byte of `data` to an open file descriptor, retrying on `EINTR`.
+    @discardableResult
+    static func writeAllPOSIX(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress, !raw.isEmpty else { return true }
+            var offset = 0
+            while offset < raw.count {
+                let n = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { return false }
+                offset += n
+            }
+            return true
+        }
+    }
 }

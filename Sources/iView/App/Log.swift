@@ -62,20 +62,7 @@ enum Log {
         let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
         guard fd >= 0 else { return }
         defer { close(fd) }
-        let data = Data(line.utf8)
-        data.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress, !raw.isEmpty else { return }
-            var offset = 0
-            while offset < raw.count {
-                let n = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    break
-                }
-                if n == 0 { break }
-                offset += n
-            }
-        }
+        _ = Store.writeAllPOSIX(fd, Data(line.utf8))
     }
 
     /// Deletes log files older than `days`.

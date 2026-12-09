@@ -55,7 +55,7 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    func end() {
+    private func resetPlaybackAndTasks() {
         runID = UUID()
         advanceTask?.cancel()
         advanceTask = nil
@@ -63,6 +63,10 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         speaking = false
         activeUtterance = nil
         currentQuestion = ""
+    }
+
+    func end() {
+        resetPlaybackAndTasks()
         guard active else { return }
         active = false
         app.stopSession()
@@ -70,13 +74,7 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
 
     /// The session ended underneath the mock (a failed start, or a stop from elsewhere): stop asking.
     func sessionEnded() {
-        runID = UUID()
-        advanceTask?.cancel()
-        advanceTask = nil
-        synth.stopSpeaking(at: .immediate)
-        speaking = false
-        activeUtterance = nil
-        currentQuestion = ""
+        resetPlaybackAndTasks()
         active = false
     }
 
