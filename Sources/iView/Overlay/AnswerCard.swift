@@ -9,29 +9,21 @@ struct CopilotPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ActionBar()
-            if state.isRunning || state.copilot.current != nil || state.overlayPage != .answer {
-                HStack(spacing: 6) {
-                    pageButton("Local facts", .facts)
-                    pageButton("Introduction", .introduction)
-                    pageButton("Answer", .answer)
-                }
+            HStack(spacing: 4) {
+                pageButton("Local facts", .facts)
+                pageButton("Introduction", .introduction)
+                pageButton("Answer", .answer)
+                Spacer(minLength: 0)
             }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
             Group {
                 switch state.overlayPage {
                 case .facts:
                     ReadyPanel()
                 case .introduction:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            let intro = state.sessionContext.introduction
-                            MarkedTextView(text: intro, size: 14, spokenWords: state.referencePhrase?.point == 0 ? state.referencePhrase?.words : nil)
-                            ForEach(Array(state.sessionContext.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
-                                Text(r.prompt).overlayEyebrow()
-                                MarkedTextView(text: r.answer, spokenWords: state.referencePhrase?.point == index + 1 ? state.referencePhrase?.words : nil)
-                            }
-                        }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    IntroductionPanel()
                 case .answer:
                     if let answer = state.copilot.current {
                         AnswerCard(answer: answer, compact: compact)
@@ -540,6 +532,74 @@ private struct SayNextNudge: View {
     }
 }
 
+/// Prepared self-introductions for the Introduction section, with quick generation when none exist yet.
+private struct IntroductionPanel: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let context = state.sessionContext
+        let intro = context.introduction
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if !context.hasPreparedIntroduction {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let profile = state.activeProfile, !profile.isEmpty {
+                            let generating = state.readyInProgress.contains(profile.id)
+                            Text("No tailored introduction generated for this profile yet.")
+                                .font(.system(size: 12)).foregroundStyle(OV.dim)
+                            HStack(spacing: 6) {
+                                Button { state.generateReadyAnswers(for: profile.id) } label: {
+                                    HStack(spacing: 4) {
+                                        if generating { ProgressView().controlSize(.mini) } else { Image(systemName: "sparkles") }
+                                        Text(generating ? "Generating…" : "Generate introduction")
+                                    }
+                                }
+                                .chip(OV.accent, prominent: true)
+                                .disabled(generating)
+                                Button("Profiles…") { state.windows?.showProfiles() }.chip()
+                            }
+                        } else {
+                            Text("Add your resume in Profiles & Prep to generate a tailored introduction.")
+                                .font(.system(size: 12)).foregroundStyle(OV.dim)
+                            Button("Open Profiles…") { state.windows?.showProfiles() }.chip(OV.accent)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.invented.opacity(0.1)))
+                    Text("QUICK GREETING (FALLBACK)").overlayEyebrow(OV.dim)
+                    MarkedTextView(text: intro, size: 13.5, spokenWords: state.referencePhrase?.point == 0 ? state.referencePhrase?.words : nil)
+                        .lineSpacing(3)
+                } else {
+                    HStack {
+                        Text("TELL ME ABOUT YOURSELF").overlayEyebrow()
+                        Spacer()
+                        if let profile = state.activeProfile, profile.readyNeedsRefresh {
+                            let generating = state.readyInProgress.contains(profile.id)
+                            Button { state.generateReadyAnswers(for: profile.id) } label: {
+                                HStack(spacing: 4) {
+                                    if generating { ProgressView().controlSize(.mini) }
+                                    Text(generating ? "Generating…" : "Refresh")
+                                }
+                            }
+                            .chip(OV.invented)
+                            .disabled(generating)
+                        }
+                    }
+                    MarkedTextView(text: intro, size: 14, spokenWords: state.referencePhrase?.point == 0 ? state.referencePhrase?.words : nil)
+                        .lineSpacing(3)
+                    ForEach(Array(context.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
+                        Text(r.prompt).overlayEyebrow()
+                        MarkedTextView(text: r.answer, size: 13.5, spokenWords: state.referencePhrase?.point == index + 1 ? state.referencePhrase?.words : nil)
+                            .lineSpacing(2.5)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// Prepared answers grouped by phase, opening with
 /// your place, local time and today's weather for small talk.
 struct ReadyPanel: View {
@@ -565,12 +625,25 @@ struct ReadyPanel: View {
                     }
                 }
             }
-            if phase == .opening && state.localFacts?.zone == nil {
+            if phase == .opening && state.sessionContext.effectiveLocalFacts?.zone == nil {
                 Text(Date.now.formatted(date: .complete, time: .shortened) + " (Mac time)").font(.system(size: 13))
             }
             if !all.contains(where: { $0.phase == phase }) {
-                Text("No ready answers yet. Open Profiles & Prep → Ready answers and click Generate, and add your city for small talk.")
-                    .font(.system(size: 12)).foregroundStyle(OV.dim)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("No ready answers yet. Open Profiles & Prep → Ready answers and click Generate, and add your city for small talk.")
+                        .font(.system(size: 12)).foregroundStyle(OV.dim)
+                    if let p = state.activeProfile, !p.isEmpty, p.readyAnswers.isEmpty {
+                        let generating = state.readyInProgress.contains(p.id)
+                        Button { state.generateReadyAnswers(for: p.id) } label: {
+                            HStack(spacing: 4) {
+                                if generating { ProgressView().controlSize(.mini) } else { Image(systemName: "sparkles") }
+                                Text(generating ? "Generating…" : "Generate ready answers")
+                            }
+                        }
+                        .chip(OV.accent, prominent: true)
+                        .disabled(generating)
+                    }
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {

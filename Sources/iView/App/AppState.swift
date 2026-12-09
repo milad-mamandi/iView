@@ -20,13 +20,18 @@ final class AppState {
             if !suppressSettingsSave { settings.save() }
             if settings.hotkeys != oldValue.hotkeys { registerHotkeys() }
             if settings.priceBook != oldValue.priceBook { costs.updatePrices(settings.priceBook) }
-            if settings.activeProfileID != oldValue.activeProfileID, isRunning {
-                // The UI only switches profiles between sessions; this keeps an outside change
-                // (e.g. Claude via MCP) consistent if one happens mid-session.
-                Trace.log(TraceType.uiAction, ["action": "profileChanged", "profile": .id(settings.activeProfileID)])
-                refreshPriorRounds()
-                copilot.profileDidChange()
-                refreshLocalFacts()
+            if settings.activeProfileID != oldValue.activeProfileID {
+                if isRunning {
+                    // The UI only switches profiles between sessions; this keeps an outside change
+                    // (e.g. Claude via MCP) consistent if one happens mid-session.
+                    Trace.log(TraceType.uiAction, ["action": "profileChanged", "profile": .id(settings.activeProfileID)])
+                    refreshPriorRounds()
+                    copilot.profileDidChange()
+                    refreshLocalFacts()
+                } else {
+                    weatherTask?.cancel()
+                    localFacts = nil
+                }
             }
             if settings.language != oldValue.language, isRunning {
                 // Answers follow the new language immediately; transcription restarts in it too.
