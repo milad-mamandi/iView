@@ -27,12 +27,57 @@ struct AnswerJudge {
         var scoreA: Int
         var scoreB: Int
         var reason: String
+
+        private enum CodingKeys: String, CodingKey { case winner, scoreA, scoreB, reason }
+
+        init(winner: String, scoreA: Int, scoreB: Int, reason: String) {
+            self.winner = winner
+            self.scoreA = scoreA
+            self.scoreB = scoreB
+            self.reason = reason
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            winner = (try? c.decode(String.self, forKey: .winner)) ?? ""
+            scoreA = Self.decodeInt(c, forKey: .scoreA)
+            scoreB = Self.decodeInt(c, forKey: .scoreB)
+            reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+        }
+
+        private static func decodeInt(_ c: KeyedDecodingContainer<CodingKeys>, forKey key: CodingKeys) -> Int {
+            if let n = try? c.decode(Int.self, forKey: key) { return n }
+            if let d = try? c.decode(Double.self, forKey: key), d.isFinite { return Int(d.rounded()) }
+            return 0
+        }
     }
 
     struct Grade: Decodable, Equatable {
         var score: Int
         var pass: Bool
         var reason: String
+
+        private enum CodingKeys: String, CodingKey { case score, pass, reason }
+
+        init(score: Int, pass: Bool, reason: String) {
+            self.score = score
+            self.pass = pass
+            self.reason = reason
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            let s: Int = if let n = try? c.decode(Int.self, forKey: .score) {
+                n
+            } else if let d = try? c.decode(Double.self, forKey: .score), d.isFinite {
+                Int(d.rounded())
+            } else {
+                0
+            }
+            score = s
+            pass = (try? c.decode(Bool.self, forKey: .pass)) ?? (s >= 7)
+            reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+        }
     }
 
     var llm: any LLMClient
@@ -61,8 +106,10 @@ struct AnswerJudge {
         \(Self.compareInstruction)
         """)], maxTokens: 800, effort: .low)
         let c = try await llm.completeJSON(.main, request, as: Comparison.self, purpose: .judge)
-        let w = c.winner.uppercased()
-        let winner: Int? = w.hasPrefix("A") ? (swap ? 2 : 1) : w.hasPrefix("B") ? (swap ? 1 : 2) : nil
+        let w = c.winner.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let winner: Int? = (w == "A" || w == "SCRIPT A") ? (swap ? 2 : 1)
+                         : (w == "B" || w == "SCRIPT B") ? (swap ? 1 : 2)
+                         : nil
         return (winner, c)
     }
 

@@ -18,7 +18,7 @@ enum CLI {
       --stage    detect (default): re-run question detection on every interviewer turn (cheap: small fast-model calls)
                  answer: regenerate answers and have the main model judge old vs new (2 calls per answer)
       --flagged  only moments you labeled (flags, 👎 ratings)
-      --model    e.g. --model main=anthropic:claude-opus-5-5 (roles: fast, main, vision; providers: anthropic, openai, gemini, ollama)
+      --model    e.g. --model main=anthropic:claude-opus-5-5 (roles: fast, main, vision; providers: anthropic, openai, gemini, xai, mistral, deepseek, openrouter, ollama)
       --from-flags  (eval) first turn every labeled flag and 👎 rating into a test case
       --yes      allow more than 10 answer replays or answer cases, or more than 200 detection cases
       --suite    (eval) run imported cases instead of your own: a file name, "transcript" for every import, or "all"
@@ -30,7 +30,10 @@ enum CLI {
     Reports are written to <data folder>/evals/runs/<timestamp>-replay|eval/ (report.md, results.json).
     """
 
+    enum Mode: Equatable { case replay, eval, costs, importTranscript }
+
     struct Options {
+        var mode: Mode = .replay
         var target: String?
         var stage = "detect"
         var kind: String?
@@ -74,9 +77,14 @@ enum CLI {
             let a = args[i]
             switch a {
             case "--replay":
+                o.mode = .replay
                 if i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.target = try value(a) } else { o.target = "last" }
-            case "--eval", "--costs": break
+            case "--eval":
+                o.mode = .eval
+            case "--costs":
+                o.mode = .costs
             case "--import-transcript":
+                o.mode = .importTranscript
                 while i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.importing.paths.append(try value(a)) }
                 guard !o.importing.paths.isEmpty else { throw UsageError(description: "--import-transcript needs a file or folder") }
             case "--candidate": o.importing.candidate = try value(a)
@@ -98,7 +106,7 @@ enum CLI {
                 let parts = spec.split(separator: "=", maxSplits: 1).map(String.init)
                 let ref = parts.count == 2 ? parts[1].split(separator: ":", maxSplits: 1).map(String.init) : []
                 guard parts.count == 2, let role = ModelRole(rawValue: parts[0]), ref.count == 2,
-                      let provider = ProviderID(rawValue: ref[0]) else {
+                      !ref[1].isEmpty, let provider = ProviderID(rawValue: ref[0]) else {
                     throw UsageError(description: "--model expects role=provider:model, e.g. main=anthropic:claude-opus-5-5")
                 }
                 o.models[role] = ModelRef(provider: provider, model: ref[1])
@@ -122,19 +130,22 @@ enum CLI {
             FileHandle.standardError.write(Data(((msg.isEmpty ? "" : "error: \(msg)\n\n") + usage + "\n").utf8))
             return msg.isEmpty ? 0 : 64
         }
-        if !o.importing.paths.isEmpty { return importTranscripts(o.importing) }
+        if o.mode == .importTranscript { return importTranscripts(o.importing) }
         var settings = AppSettings.load()
-        if args.contains("--costs") { return costs(prices: settings.priceBook) }
+        if o.mode == .costs { return costs(prices: settings.priceBook) }
         for (role, ref) in o.models { settings.models[role] = ref }
         let llm = LLMService.client(settings: settings)
         let modelsLine = ModelRole.allCases.map { "\($0.rawValue)=\(llm.model($0).provider.rawValue):\(llm.model($0).model)" }.joined(separator: " ")
         print("Data: \(Store.root.path)\nModels: \(modelsLine)\(llm is FakeLLM ? " (FAKE: IVIEW_FAKE_LLM=1)" : "") · prompts \(PromptRegistry.version)")
         do {
-            if args.contains("--eval") { return try await eval(o, llm: llm) }
-            return try await replay(o, llm: llm)
+            switch o.mode {
+            case .eval: return try await eval(o, llm: llm)
+            case .replay: return try await replay(o, llm: llm)
+            case .costs, .importTranscript: return 0
+            }
         } catch {
             FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
-            return 1
+            return error is UsageError ? 64 : 1
         }
     }
 
@@ -252,11 +263,13 @@ enum CLI {
         let calls = Replayer.detectionCalls(detection) + answers.count * 2
         print("Replaying \(detection.count) interviewer turns and \(answers.count) answers from \(used.count) session(s): about \(calls) model calls.")
         if needsConfirmation(answers.count, over: 10, o, llm,
-                             "That's \(answers.count * 2) calls for answers. Re-run with --yes to confirm, or narrow it with --flagged / --limit.") {
+                             "That's \(answers.count * 2) calls for answers. Re-run with --yes to confirm, or narrow it with --flagged / --limit.")
+            || needsConfirmation(Replayer.detectionCalls(detection), over: detectionCasesWithoutConfirm, o, llm,
+                                 "That's \(Replayer.detectionCalls(detection)) fast-model calls for detection. Re-run with --yes, or narrow with --flagged.") {
             return 2
         }
         var report = Replayer.Report(sessions: used)
-        report.detection = await replayer.replayDetection(detection)
+        report.detection = await replayer.replayDetection(detection, jobs: detectionJobs)
         report.answers = await replayer.replayAnswers(answers)
         let dir = try report.write(to: o.out)
         let v = report.detection.map(\.verdict)

@@ -8,7 +8,7 @@ struct TraceTimeline {
     let blob: (String) -> String?
 
     var start: Date? { events.first { $0.type == TraceType.sessionStart }?.t ?? events.first?.t }
-    var end: Date? { events.last?.t }
+    var end: Date? { events.last { $0.type == TraceType.sessionStop }?.t ?? events.last?.t }
     var stopped: Bool { events.contains { $0.type == TraceType.sessionStop } }
     var startEvent: TraceEvent? { events.first { $0.type == TraceType.sessionStart } }
 
@@ -292,5 +292,10 @@ struct TraceTimeline {
               let start = events.first(where: { $0.type == TraceType.answerStart && $0.answerID == answerID }) else { return nil }
         return AnswerUpdate(askedFirst: start["question"]?.string ?? "", draft: text(e["previous"]) ?? "",
                             question: e["question"]?.string ?? "")
+    }
+
+    func firstRefinePrevious(of answerID: UUID) -> String? {
+        guard let e = events.first(where: { $0.type == TraceType.answerRefine && $0.answerID == answerID }) else { return nil }
+        return text(e["previous"])
     }
 }

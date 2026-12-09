@@ -20,7 +20,16 @@ private final class BlockingResult<T>: @unchecked Sendable { var value: T? }
 /// `report.md` and `results.json`.
 enum RunReport {
     static func folder(kind: String, override: URL? = nil) -> URL {
-        override ?? Store.dir("evals").appendingPathComponent("runs/\(stamp())-\(kind)", isDirectory: true)
+        if let override { return override }
+        let runs = Store.dir("evals").appendingPathComponent("runs", isDirectory: true)
+        let base = "\(stamp())-\(kind)"
+        var url = runs.appendingPathComponent(base, isDirectory: true)
+        var n = 2
+        while FileManager.default.fileExists(atPath: url.path) {
+            url = runs.appendingPathComponent("\(base)-\(n)", isDirectory: true)
+            n += 1
+        }
+        return url
     }
 
     @discardableResult
@@ -28,7 +37,7 @@ enum RunReport {
         let dir = folder(kind: kind, override: override)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try markdown.write(to: dir.appendingPathComponent("report.md"), atomically: true, encoding: .utf8)
-        try json.write(to: dir.appendingPathComponent("results.json"))
+        try json.write(to: dir.appendingPathComponent("results.json"), options: .atomic)
         return dir
     }
 

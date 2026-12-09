@@ -145,6 +145,46 @@ extension DataFolderTests {
         let msgs = (r["result"] as? [String: Any])?["messages"] as? [[String: Any]]
         #expect(((msgs?.first?["content"] as? [String: Any])?["text"] as? String)?.contains("Hooli") == true)
     }
+
+    @Test func serverValidatesJsonRpcRequestsAndToolsRejectBadInput() throws {
+        useFreshDataDir()
+        let s = MCPServer()
+        // Empty batch, wrong jsonrpc, missing method, non-object params -> error; client response -> nil.
+        let emptyBatch = try call(s, "[]")
+        #expect((emptyBatch["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let badVer = try call(s, #"{"jsonrpc":"1.0","id":1,"method":"tools/list"}"#)
+        #expect((badVer["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let missingMethod = try call(s, #"{"jsonrpc":"2.0","id":2}"#)
+        #expect((missingMethod["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let badParams = try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":[1,2]}"#)
+        #expect((badParams["error"] as? [String: Any])?["code"] as? Int == -32602)
+        #expect(s.handle(#"{"jsonrpc":"2.0","id":4,"result":{}}"#) == nil)
+
+        // Tool validation: create profile then test unknown field, non-string, missing add_story fields, readResource scheme.
+        _ = try call(s, #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"A"}}}"#)
+        let (_, unknownFieldErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_profile","arguments":{"unknown_key":"x"}}}"#))
+        #expect(unknownFieldErr)
+        let (_, badTypeErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"update_profile","arguments":{"company":123}}}"#))
+        #expect(badTypeErr)
+        let (_, storyErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"add_story","arguments":{"title":"T","situation":"s","action":"a"}}}"#))
+        #expect(storyErr)
+        #expect(s.tools.readResource("https://profiles/\(UUID().uuidString)") == nil)
+
+        // Session prefix ambiguity, bad category/source, invalid around mm:ss.
+        let shared = "11111111"
+        let s1 = SessionRecord(id: UUID(uuidString: "\(shared)-0000-0000-0000-000000000001")!, startedAt: Date(), endedAt: Date(), profileName: "P", role: "R", company: "C", language: "en", utterances: [], answers: [], ledger: [])
+        let s2 = SessionRecord(id: UUID(uuidString: "\(shared)-0000-0000-0000-000000000002")!, startedAt: Date(), endedAt: Date(), profileName: "P", role: "R", company: "C", language: "en", utterances: [], answers: [], ledger: [])
+        let store = SessionStore()
+        store.save(s1); store.save(s2)
+        let (ambigText, ambigErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_session","arguments":{"session_id":"11111111"}}}"#))
+        #expect(ambigErr && ambigText.contains("matches 2 sessions"))
+        let (_, catErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"list_flags","arguments":{"category":"bogus"}}}"#))
+        #expect(catErr)
+        let (_, srcErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"list_flags","arguments":{"source":"bot"}}}"#))
+        #expect(srcErr)
+        let (_, aroundErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"get_session_trace","arguments":{"session_id":"11111111-0000-0000-0000-000000000001","around":"1:99"}}}"#))
+        #expect(aroundErr)
+    }
 }
 
 }
@@ -186,6 +226,19 @@ extension DataFolderTests {
     @Test func shellQuoting() {
         #expect(ConnectorInstaller.shellQuote("/Applications/iView.app/Contents/MacOS/iView") == "/Applications/iView.app/Contents/MacOS/iView")
         #expect(ConnectorInstaller.shellQuote("/Users/a b/iView") == "'/Users/a b/iView'")
+    }
+
+    @Test func checksArgsRejectsBadMcpServersAndBacksUpOnUninstall() throws {
+        let badArgs = try tempConfig(#"{"mcpServers":{"iview":{"command":"/A/iView","args":["--other"]}}}"#)
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: badArgs, executable: "/A/iView") == .outdated("/A/iView --other"))
+
+        let badServers = try tempConfig(#"{"mcpServers":"oops"}"#)
+        #expect(throws: (any Error).self) { try ConnectorInstaller.installInClaudeDesktop(configURL: badServers, executable: "/A/iView") }
+
+        let valid = try tempConfig(#"{"mcpServers":{"iview":{"command":"/A/iView","args":["--mcp"]}}}"#)
+        try ConnectorInstaller.uninstallFromClaudeDesktop(configURL: valid)
+        #expect(FileManager.default.fileExists(atPath: valid.path + ".bak"))
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: valid, executable: "/A/iView") == .notInstalled)
     }
 }
 

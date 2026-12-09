@@ -94,7 +94,7 @@ struct SessionCost: Equatable, Sendable {
                     closeSpeech(at: e.t)
                     language = e["language"]?.string ?? language
                     if wasOn { deepgramSince = e.t }
-                case "fallback", "lost", "stopped":
+                case "fallback", "lost", "stopped", "error":
                     closeSpeech(at: e.t)
                 default: break
                 }
@@ -110,11 +110,19 @@ struct SessionCost: Equatable, Sendable {
                 inputTokens += input ?? 0
                 outputTokens += output ?? 0
                 cacheReadTokens += read
-                guard input != nil || output != nil,
-                      let dollars = prices.cost(provider: call.provider, model: call.model, input: input ?? 0,
+                let price = prices.price(provider: call.provider, model: call.model)
+                let isFree = price.map {
+                    $0.input == 0 && $0.output == 0 && ($0.cacheRead ?? 0) == 0 && ($0.cacheWrite ?? 0) == 0
+                        && ($0.longInput ?? 0) == 0 && ($0.longOutput ?? 0) == 0
+                } ?? false
+                guard input != nil || output != nil else {
+                    // A failed/cancelled call that never received tokens, or a zero-cost call (e.g. Ollama), is not unpriced.
+                    if !isFree && e.type != TraceType.llmError && e.type != TraceType.llmCancelled { unpricedCalls += 1 }
+                    continue
+                }
+                guard let dollars = prices.cost(provider: call.provider, model: call.model, input: input ?? 0,
                                                 output: output ?? 0, cacheRead: read, cacheWrite: write) else {
-                    // A failed call that never reached the provider costs nothing; anything else is unpriced.
-                    if e.type != TraceType.llmError || input != nil { unpricedCalls += 1 }
+                    unpricedCalls += 1
                     continue
                 }
                 models += dollars
@@ -129,9 +137,10 @@ struct SessionCost: Equatable, Sendable {
     /// "$0.42", "<$0.01" or "$0.00"; without the dollar sign when `symbol` is false.
     static func format(_ dollars: Double, symbol: Bool = true) -> String {
         let sign = symbol ? "$" : ""
-        if dollars == 0 { return "\(sign)0.00" }
-        if dollars < 0.01 { return "<\(sign)0.01" }
-        return sign + String(format: "%.2f", dollars)
+        let d = dollars.isFinite ? max(0, dollars) : 0
+        if d == 0 { return "\(sign)0.00" }
+        if d < 0.01 { return "<\(sign)0.01" }
+        return sign + String(format: "%.2f", d)
     }
 
     /// "1 call", "3 calls".

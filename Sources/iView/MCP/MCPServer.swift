@@ -17,12 +17,17 @@ final class MCPServer {
 
     /// Reads requests from stdin until EOF. Only protocol messages go to stdout; logs go to stderr.
     static func runStdio() {
+        signal(SIGPIPE, SIG_IGN)
         let server = MCPServer()
         let out = FileHandle.standardOutput
         while let line = readLine(strippingNewline: true) {
             guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
             if let response = server.handle(line) {
-                out.write(Data((response + "\n").utf8))
+                do {
+                    try out.write(contentsOf: Data((response + "\n").utf8))
+                } catch {
+                    break
+                }
             }
         }
     }
@@ -34,25 +39,47 @@ final class MCPServer {
             return encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]])
         }
         // Batches were allowed by older protocol versions.
-        if let batch = obj as? [[String: Any]] {
-            let responses = batch.compactMap { respond(to: $0) }
+        if let batch = obj as? [Any] {
+            guard !batch.isEmpty else {
+                return encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32600, "message": "Invalid Request"]])
+            }
+            let responses: [[String: Any]] = batch.compactMap { item in
+                guard let message = item as? [String: Any] else {
+                    return ["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32600, "message": "Invalid Request"]]
+                }
+                return respond(to: message)
+            }
             return responses.isEmpty ? nil : encode(responses)
         }
         guard let message = obj as? [String: Any] else {
-            return encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32600, "message": "Invalid request"]])
+            return encode(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32600, "message": "Invalid Request"]])
         }
         return respond(to: message).map { encode($0) }
     }
 
     private func respond(to message: [String: Any]) -> [String: Any]? {
-        guard let method = message["method"] as? String else { return nil } // a response from the client; ignore
+        // Ignore responses sent by the client (have result/error, no method).
+        if message["method"] == nil && (message["result"] != nil || message["error"] != nil) { return nil }
         let id = message["id"]
-        let params = message["params"] as? [String: Any] ?? [:]
-        guard id != nil else { return nil } // notification (e.g. notifications/initialized)
+        func error(_ code: Int, _ msg: String) -> [String: Any] {
+            ["jsonrpc": "2.0", "id": id ?? NSNull(), "error": ["code": code, "message": msg]]
+        }
+        guard (message["jsonrpc"] as? String) == "2.0",
+              let method = message["method"] as? String, !method.isEmpty else {
+            return error(-32600, "Invalid Request")
+        }
+        var params: [String: Any] = [:]
+        if let rawParams = message["params"], !(rawParams is NSNull) {
+            guard let dict = rawParams as? [String: Any] else {
+                return id != nil ? error(-32602, "Invalid params") : nil
+            }
+            params = dict
+        }
+        guard let id else { return nil } // notification (e.g. notifications/initialized)
 
-        func ok(_ result: [String: Any]) -> [String: Any] { ["jsonrpc": "2.0", "id": id!, "result": result] }
+        func ok(_ result: [String: Any]) -> [String: Any] { ["jsonrpc": "2.0", "id": id, "result": result] }
         func fail(_ code: Int, _ msg: String) -> [String: Any] {
-            ["jsonrpc": "2.0", "id": id!, "error": ["code": code, "message": msg]]
+            ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": msg]]
         }
 
         switch method {

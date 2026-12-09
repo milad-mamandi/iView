@@ -345,11 +345,7 @@ extension DataFolderTests {
     @Test func refineFailurePreservesExistingAnswer() async throws {
         struct FailAfterFirst: Error, LocalizedError { var errorDescription: String? { "rate limited" } }
         let host = TestHost()
-        var calls = 0
-        host.llm = FakeLLM(delay: .zero, responder: { _, _ in
-            calls += 1
-            return "First working script."
-        })
+        host.llm = FakeLLM(delay: .zero, responder: { _, _ in "First working script." })
         let copilot = host.copilot()
         copilot.startAnswer(question: "Tell me about a project", mode: .behavioral, isFollowUp: false)
         try await waitUntil { copilot.current?.status == .done }

@@ -5,7 +5,7 @@ import Foundation
 enum Diagnostics {
     static func extract(_ paths: [String], full: Bool) -> Int32 {
         guard !paths.isEmpty else {
-            print("usage: iView --extract [--full] <file>…")
+            FileHandle.standardError.write(Data("usage: iView --extract [--full] <file>…\n".utf8))
             return 2
         }
         var failed = false
@@ -36,14 +36,7 @@ enum Diagnostics {
 /// and macOS judges permission by the app the terminal runs in, not iView.
 extension Diagnostics {
     static func audioCheck(seconds: Double, play: Bool) -> Int32 {
-        let done = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var result: AudioCheck.Result?
-        Task.detached {
-            result = await AudioCheck.run(seconds: seconds, play: play, askPermission: false)
-            done.signal()
-        }
-        done.wait()
-        guard let r = result else { return 1 }
+        let r = runBlocking { await AudioCheck.run(seconds: seconds, play: play, askPermission: false) }
         print("system audio permission: \(r.systemPermission.rawValue)")
         for (name, c) in [("microphone", r.mic), ("system audio", r.system)] {
             if let c { print("\(name): \(c.buffers) buffers, \(c.sounding) with sound, peak level \(String(format: "%.4f", c.peak))") }

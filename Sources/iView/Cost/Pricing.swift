@@ -15,13 +15,17 @@ struct ModelPrice: Codable, Equatable, Sendable {
 
     init(_ input: Double, _ output: Double, cacheRead: Double? = nil, cacheWrite: Double? = nil,
          longAbove: Int? = nil, longInput: Double? = nil, longOutput: Double? = nil) {
-        self.input = input
-        self.output = output
-        self.cacheRead = cacheRead
-        self.cacheWrite = cacheWrite
+        self.input = Self.clean(input)
+        self.output = Self.clean(output)
+        self.cacheRead = cacheRead.map(Self.clean)
+        self.cacheWrite = cacheWrite.map(Self.clean)
         self.longAbove = longAbove
-        self.longInput = longInput
-        self.longOutput = longOutput
+        self.longInput = longInput.map(Self.clean)
+        self.longOutput = longOutput.map(Self.clean)
+    }
+
+    private static func clean(_ value: Double) -> Double {
+        value.isFinite ? max(0, value) : 0
     }
 
     private enum CodingKeys: String, CodingKey { case input, output, cacheRead, cacheWrite, longAbove, longInput, longOutput }
@@ -33,7 +37,11 @@ struct ModelPrice: Codable, Equatable, Sendable {
         let long = longAbove.map { prompt > $0 } ?? false
         let inRate = long ? (longInput ?? self.input) : self.input
         let outRate = long ? (longOutput ?? self.output) : self.output
-        let readRate = self.cacheRead ?? inRate * 0.1
+        let readRate = if let cr = self.cacheRead {
+            long && self.input > 0 ? cr * (inRate / self.input) : cr
+        } else {
+            inRate * 0.1
+        }
         let writeRate = self.cacheWrite ?? inRate * 1.25
         return (Double(input) * inRate + Double(output) * outRate
                 + Double(cacheRead) * readRate + Double(cacheWrite) * writeRate) / 1_000_000
@@ -43,13 +51,13 @@ struct ModelPrice: Codable, Equatable, Sendable {
 extension ModelPrice {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        input = (try? c.decode(Double.self, forKey: .input)) ?? 0
-        output = (try? c.decode(Double.self, forKey: .output)) ?? 0
-        cacheRead = try? c.decode(Double.self, forKey: .cacheRead)
-        cacheWrite = try? c.decode(Double.self, forKey: .cacheWrite)
+        input = Self.clean((try? c.decode(Double.self, forKey: .input)) ?? 0)
+        output = Self.clean((try? c.decode(Double.self, forKey: .output)) ?? 0)
+        cacheRead = (try? c.decode(Double.self, forKey: .cacheRead)).map(Self.clean)
+        cacheWrite = (try? c.decode(Double.self, forKey: .cacheWrite)).map(Self.clean)
         longAbove = try? c.decode(Int.self, forKey: .longAbove)
-        longInput = try? c.decode(Double.self, forKey: .longInput)
-        longOutput = try? c.decode(Double.self, forKey: .longOutput)
+        longInput = (try? c.decode(Double.self, forKey: .longInput)).map(Self.clean)
+        longOutput = (try? c.decode(Double.self, forKey: .longOutput)).map(Self.clean)
     }
 }
 
@@ -112,6 +120,7 @@ struct PriceBook: Equatable, Sendable {
     static func normalize(_ model: String) -> String {
         var m = model.lowercased()
         if let slash = m.lastIndex(of: "/") { m = String(m[m.index(after: slash)...]) }
+        if let colon = m.firstIndex(of: ":") { m = String(m[..<colon]) }
         m = m.replacingOccurrences(of: ".", with: "-")
         m = m.replacingOccurrences(of: #"-\d{8}$"#, with: "", options: .regularExpression)
         if m.hasSuffix("-latest") { m = String(m.dropLast(7)) }
@@ -121,8 +130,9 @@ struct PriceBook: Equatable, Sendable {
     /// The price for a model, or nil when it isn't known (shown as "unpriced").
     func price(provider: String, model: String) -> ModelPrice? {
         if provider == ProviderID.ollama.rawValue { return ModelPrice(0, 0) } // runs on this Mac
-        if let p = overrides[model] { return p }
         let m = Self.normalize(model)
+        if let p = overrides[model] ?? overrides[m] { return p }
+        if model.lowercased().hasSuffix(":free") { return ModelPrice(0, 0) }
         let key = Self.builtIn.keys.filter { m == $0 || m.hasPrefix($0 + "-") }.max { $0.count < $1.count }
         return key.flatMap { Self.builtIn[$0] }
     }

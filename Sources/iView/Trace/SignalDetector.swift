@@ -123,7 +123,8 @@ enum SignalDetector {
         // 3. Automatic answers replaced within seconds.
         for e in events where e.type == TraceType.answerCancelled {
             guard let id = e.answerID, let start = answerStarts.first(where: { $0.answerID == id }),
-                  start["trigger"]?.string == "auto", e["supersededBy"]?.uuid != nil,
+                  start["trigger"]?.string.flatMap(AnswerTrigger.init(rawValue:))?.isAutomatic == true,
+                  e["supersededBy"]?.uuid != nil,
                   e.t.timeIntervalSince(start.t) < th.supersededWithin else { continue }
             add("supersededQuickly", .wrongQuestion, at: start.t, answer: id)
         }
@@ -197,8 +198,9 @@ enum SignalDetector {
                 add("deadChannel", .transcriptError, at: since,
                     note: "No \(speaker == .me ? "microphone" : "interviewer") audio at all this session. Check the input device, or the call app's output device.")
             } else if seconds >= th.silentSeconds, otherTurns >= th.silentOtherTurns {
+                let label = seconds < 60 ? "\(Int(seconds.rounded())) s" : "\(Int(seconds / 60)) min"
                 add("silentChannel", .transcriptError, at: since,
-                    note: "No \(speaker == .me ? "microphone" : "interviewer") audio for \(Int(seconds / 60)) min while the other side took \(otherTurns) turns.")
+                    note: "No \(speaker == .me ? "microphone" : "interviewer") audio for \(label) while the other side took \(otherTurns) turns.")
             }
         }
 

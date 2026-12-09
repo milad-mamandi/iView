@@ -13,7 +13,15 @@ enum SessionRecovery {
         let finished = Set(sessions.sessions.filter { !$0.inProgress }.map(\.id))
         for id in Tracer.allSessionIDs() where id != current && !finished.contains(id) {
             let tl = TraceTimeline.load(id)
-            guard !tl.events.isEmpty else { continue }
+            if tl.events.isEmpty {
+                if sessions.session(id) == nil,
+                   let attrs = try? FileManager.default.attributesOfItem(atPath: Tracer.directory(for: id).path),
+                   let date = (attrs[.modificationDate] as? Date) ?? (attrs[.creationDate] as? Date),
+                   Date().timeIntervalSince(date) > 300 {
+                    Tracer.delete(id)
+                }
+                continue
+            }
             let stop = tl.events.last { $0.type == TraceType.sessionStop }
             if stop?["reason"]?.string == "startFailed" {
                 sessions.delete(id)

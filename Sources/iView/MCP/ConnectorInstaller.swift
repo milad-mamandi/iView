@@ -43,42 +43,64 @@ enum ConnectorInstaller {
     enum Status: Equatable { case notInstalled, current, outdated(String) }
 
     static func claudeDesktopStatus(configURL: URL = claudeDesktopConfigURL, executable: String = executablePath) -> Status {
-        guard let data = try? Data(contentsOf: configURL),
+        let resolved = configURL.resolvingSymlinksInPath()
+        guard let data = try? Data(contentsOf: resolved),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let servers = obj["mcpServers"] as? [String: Any],
               let entry = servers[serverName] as? [String: Any] else { return .notInstalled }
         let command = entry["command"] as? String ?? ""
-        return command == executable ? .current : .outdated(command)
+        let args = entry["args"] as? [String] ?? []
+        guard command == executable else { return .outdated(command) }
+        guard args == ["--mcp"] else { return .outdated(([command] + args).joined(separator: " ")) }
+        return .current
+    }
+
+    private static func writeBackup(data: Data, alongside target: URL) throws {
+        let backup = target.appendingPathExtension("bak")
+        try data.write(to: backup, options: .atomic)
     }
 
     /// Adds or updates the iView entry, keeping every other setting. Backs up the old file first.
     static func installInClaudeDesktop(configURL: URL = claudeDesktopConfigURL, executable: String = executablePath) throws {
         let fm = FileManager.default
-        try fm.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let target = configURL.resolvingSymlinksInPath()
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         var root: [String: Any] = [:]
-        if let data = try? Data(contentsOf: configURL), !data.isEmpty {
-            guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw MCPToolError("Claude Desktop's config file isn't a JSON object; leaving it untouched.")
+        if fm.fileExists(atPath: target.path) {
+            let data = try Data(contentsOf: target)
+            if !data.isEmpty {
+                guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw MCPToolError("Claude Desktop's config file isn't a JSON object; leaving it untouched.")
+                }
+                root = obj
+                try writeBackup(data: data, alongside: target)
             }
-            root = obj
-            let backup = configURL.appendingPathExtension("bak")
-            try? fm.removeItem(at: backup)
-            try fm.copyItem(at: configURL, to: backup)
         }
-        var servers = root["mcpServers"] as? [String: Any] ?? [:]
+        var servers: [String: Any] = [:]
+        if let rawServers = root["mcpServers"] {
+            guard let existing = rawServers as? [String: Any] else {
+                throw MCPToolError("Claude Desktop's mcpServers entry isn't a JSON object; leaving it untouched.")
+            }
+            servers = existing
+        }
         servers[serverName] = ["command": executable, "args": ["--mcp"]]
         root["mcpServers"] = servers
         let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try out.write(to: configURL, options: .atomic)
+        try out.write(to: target, options: .atomic)
     }
 
     static func uninstallFromClaudeDesktop(configURL: URL = claudeDesktopConfigURL) throws {
-        guard let data = try? Data(contentsOf: configURL),
-              var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let fm = FileManager.default
+        let target = configURL.resolvingSymlinksInPath()
+        guard fm.fileExists(atPath: target.path) else { return }
+        let data = try Data(contentsOf: target)
+        guard !data.isEmpty else { return }
+        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               var servers = root["mcpServers"] as? [String: Any] else { return }
+        try writeBackup(data: data, alongside: target)
         servers[serverName] = nil
         root["mcpServers"] = servers
         let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try out.write(to: configURL, options: .atomic)
+        try out.write(to: target, options: .atomic)
     }
 }

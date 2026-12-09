@@ -25,3 +25,19 @@ import CoreGraphics
         #expect(MockInterviewer.mode(for: .hiringManager) == .motivation)
     }
 }
+
+extension DataFolderTests {
+@MainActor @Suite struct MockLifecycleTests {
+    @Test func endClearsActiveAndCurrentQuestion() {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .zero, responder: { _, _ in "Question?" })
+        app.transcriber.audioEnabled = false
+        let mock = MockInterviewer(app: app)
+        mock.start(.init(stage: .general, questionCount: 3, speak: false, showHints: false))
+        #expect(mock.active && app.isRunning)
+        mock.end()
+        #expect(!mock.active && !mock.speaking && mock.currentQuestion.isEmpty && !app.isRunning)
+    }
+}
+}

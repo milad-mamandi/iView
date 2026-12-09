@@ -41,13 +41,14 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var wanted: String = ""
     var mustInclude: [String] = []
     var mustAvoid: [String] = []
+    var rightNow: String = ""
     /// The answer the copilot gave at the time.
     var baseline: String = ""
 
     fileprivate enum CodingKeys: String, CodingKey {
         case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, suite, transcript, utteranceText, lastQuestion
         case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, interviewer, conversation, profile, settings
-        case ledger, wanted, mustInclude, mustAvoid, baseline
+        case ledger, wanted, mustInclude, mustAvoid, rightNow, baseline
     }
 
     init(kind: Kind, title: String) { self.kind = kind; self.title = title }
@@ -108,8 +109,9 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.profile = c.prompt.profile
         e.settings = c.prompt.settings
         e.ledger = c.prompt.ledger
+        e.rightNow = c.prompt.rightNow
         e.wanted = wanted
-        e.baseline = c.answer.full
+        e.baseline = c.baseline ?? c.answer.full
         return e
     }
 
@@ -126,7 +128,8 @@ struct EvalCase: Codable, Identifiable, Equatable {
     /// The prompt context to answer with the current prompt code.
     var answerPrompt: AnswerPrompt {
         AnswerPrompt(profile: profile, settings: settings ?? AppSettings(), ledger: ledger, conversation: conversation,
-                     lastInterviewerLine: interviewer.components(separatedBy: "\n").last ?? "", retriever: Retriever(profile: profile))
+                     lastInterviewerLine: interviewer.components(separatedBy: "\n").last ?? "", retriever: Retriever(profile: profile),
+                     rightNow: rightNow)
     }
 }
 
@@ -157,10 +160,11 @@ extension EvalCase {
         conversation = (try? c.decode(String.self, forKey: .conversation)) ?? ""
         profile = try? c.decode(Profile.self, forKey: .profile)
         settings = try? c.decode(AppSettings.self, forKey: .settings)
-        ledger = (try? c.decode([LedgerFact].self, forKey: .ledger)) ?? []
+        ledger = (try? c.decodeIfPresent([Lossy<LedgerFact>].self, forKey: .ledger))?.compactMap(\.value) ?? []
         wanted = (try? c.decode(String.self, forKey: .wanted)) ?? ""
-        mustInclude = (try? c.decode([String].self, forKey: .mustInclude)) ?? []
-        mustAvoid = (try? c.decode([String].self, forKey: .mustAvoid)) ?? []
+        mustInclude = (try? c.decodeIfPresent([Lossy<String>].self, forKey: .mustInclude))?.compactMap(\.value) ?? []
+        mustAvoid = (try? c.decodeIfPresent([Lossy<String>].self, forKey: .mustAvoid))?.compactMap(\.value) ?? []
+        rightNow = (try? c.decode(String.self, forKey: .rightNow)) ?? ""
         baseline = (try? c.decode(String.self, forKey: .baseline)) ?? ""
     }
 }
