@@ -187,3 +187,4 @@ Each milestone was developed on its own branch and merged into `main` with `--no
 | `p42-screening-facts` | The profile holds screening facts (salary currency, gross or net and period; B2B rate; contract types; notice; start; working hours; time off; other processes), and no creativity level may invent personal, legal or logistics facts |
 | `p43-modern-questions` | An AI-tools mode ("how do you use AI in your work?") with its own playbook, and quiz or rapid-fire questions answered first, alone on one line |
 | `p44-openrouter-reasoning` | Fast requests through OpenRouter turn the model's reasoning off as the direct providers do: Haiku detections drop from a median of 271 to 58 output tokens, with no more empty replies |
+| `p49-model-presets` | Model presets (**Default** and **Intro / Budget** using `deepseek/deepseek-v4.1-flash` via OpenRouter) in Settings → Models and the overlay Model menu, with built-in pricing and fast-request reasoning toggle |

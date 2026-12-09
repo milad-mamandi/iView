@@ -14,6 +14,17 @@ Code never names a model. It asks for a **role**, and `LLMService` resolves the 
 | `main` | Full scripts, refinement, prep, reports, mock questions, Copilot QA, judging | `anthropic` · `claude-sonnet-5-5` |
 | `vision` | Screen analysis | `anthropic` · `claude-sonnet-5-5` |
 
+## Presets
+
+Settings → Models and the overlay's **Model** menu offer two built-in `ModelPreset` choices that set all three roles at once (`AppSettings.models`):
+
+| Preset | `fast`, `main`, `vision` | Intended for |
+|---|---|---|
+| **Default** | `anthropic/claude-haiku-5-5` (fast), `anthropic/claude-sonnet-5-5` (main & vision) | Full technical, behavioral, coding, and system design interviews |
+| **Intro / Budget** | `openrouter/deepseek/deepseek-v4.1-flash` for all three roles | Introductions, recruiter screens, and budget runs |
+
+Selecting a preset writes `settings.models` without changing `ModelRouting` or other settings, and any single role can still be customized afterwards (which displays as **Custom**).
+
 ## Requests
 
 `LLMRequest` is provider-neutral:
@@ -33,7 +44,7 @@ Code never names a model. It asks for a **role**, and `LLMService` resolves the 
 |---|---|---|
 | `AnthropicProvider` | `POST /v1/messages` (`anthropic-version: 2026-10-21`) | The system prompt is sent as a cached block (`cache_control: ephemeral`), since profile and documents are stable within a session. `output_config.effort` comes from `effort`. Haiku with `minimalLatency` gets `thinking: disabled`. Opus 5/5.5, Sonnet 5.5 and Fable models send `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta, so a safety decline is retried on a fallback model. A `refusal` stop reason raises `LLMError.refused`. |
 | `OpenAIProvider` | `POST /v1/chat/completions` | System as the first message, images as data URLs, `max_completion_tokens`, `reasoning_effort` for reasoning models (`minimal` when `minimalLatency`), `stream_options.include_usage`. |
-| `OpenAIProvider` with a `Flavor` | xAI (`api.x.ai/v1`), Mistral (`api.mistral.ai/v1`), DeepSeek (`api.deepseek.com/v1`), OpenRouter (`openrouter.ai/api/v1`), Ollama (`<url>/v1`, no key) | The same chat API; each flavor sets the base URL, `max_tokens` (instead of `max_completion_tokens`), and whether `stream_options` usage reporting is sent (xAI, DeepSeek). No `reasoning_effort` outside OpenAI. OpenRouter takes a `reasoning` object instead (`Flavor.sendsOpenRouterReasoning`, `OpenAIProvider.openRouterReasoning`): with `minimalLatency`, Claude Haiku gets `{"enabled": false}`, as `AnthropicProvider` disables its thinking. Without it, in an eval's 1,690 detection calls Haiku wrote a median of 271 output tokens (mean 292) for a reply of about 50; 58 calls reached the 600-token cap and 19 came back with no reply (`JSONExtract.decode` reports such a reply as empty). Other models through OpenRouter (Gemini, OpenAI's, other Claude models) and requests that aren't latency-bound keep their default: no setting is verified for them yet, and some models reject reasoning being turned off. Calls with a small budget that aren't latency-bound (`AnswerJudge`, the mock interviewer) could run into the same cap on a reasoning model; watch for output tokens at the cap in `usage.jsonl` or the trace. |
+| `OpenAIProvider` with a `Flavor` | xAI (`api.x.ai/v1`), Mistral (`api.mistral.ai/v1`), DeepSeek (`api.deepseek.com/v1`), OpenRouter (`openrouter.ai/api/v1`), Ollama (`<url>/v1`, no key) | The same chat API; each flavor sets the base URL, `max_tokens` (instead of `max_completion_tokens`), and whether `stream_options` usage reporting is sent (xAI, DeepSeek). No `reasoning_effort` outside OpenAI. OpenRouter takes a `reasoning` object instead (`Flavor.sendsOpenRouterReasoning`, `OpenAIProvider.openRouterReasoning`): with `minimalLatency`, both Claude Haiku (`claude-haiku`) and DeepSeek V4.1 Flash (`deepseek-v4.1-flash`) get `{"enabled": false}`, as `AnthropicProvider` disables Haiku's thinking. Without it, in an eval's 1,690 detection calls Haiku wrote a median of 271 output tokens (mean 292) for a reply of about 50; 58 calls reached the 600-token cap and 19 came back with no reply (`JSONExtract.decode` reports such a reply as empty). Other models through OpenRouter (Gemini, OpenAI's, other Claude models) and requests that aren't latency-bound keep their default: several models reject reasoning being turned off, and none of the others is verified yet. Calls with a small budget that aren't latency-bound (`AnswerJudge`, the mock interviewer) could run into the same cap on a reasoning model; watch for output tokens at the cap in `usage.jsonl` or the trace. |
 | `GeminiProvider` | `models/<model>:streamGenerateContent?alt=sse` | `systemInstruction`, inline images, `maxOutputTokens`, `thinkingBudget: 0` when `minimalLatency`. Thought parts are skipped, and a `SAFETY` finish raises `refused`. |
 
 Each provider has a static `parse(_ payload:, usage:)` that turns one SSE `data:` payload into visible text, records usage, and throws on error events. These are unit-tested with recorded payloads (`LLMParsingTests`). `listModels()` backs the model pickers in Settings.
