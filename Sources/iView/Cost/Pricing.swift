@@ -109,6 +109,8 @@ struct PriceBook: Equatable, Sendable {
         // DeepSeek (cache misses; hits are a tenth).
         "deepseek-chat": ModelPrice(0.28, 0.42, cacheRead: 0.028),
         "deepseek-reasoner": ModelPrice(0.28, 0.42, cacheRead: 0.028),
+        "deepseek-v4-1-flash": ModelPrice(0.0019, 0.50, cacheRead: 0.0019),
+        "deepseek-v4-1-flash-1017": ModelPrice(0.0019, 0.33, cacheRead: 0.0019),
         // The scripted model used for tests and key-free runs.
         "fake": ModelPrice(0, 0),
     ]

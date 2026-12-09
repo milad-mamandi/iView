@@ -55,7 +55,7 @@ enum ProviderID: String, Codable, CaseIterable, Identifiable {
         case .xai: ["grok-4", "grok-4-fast"]
         case .mistral: ["mistral-large-latest", "mistral-medium-latest", "mistral-small-latest"]
         case .deepseek: ["deepseek-chat", "deepseek-reasoner"]
-        case .openrouter: ["anthropic/claude-sonnet-5.5", "openai/gpt-5", "google/gemini-2.5-pro"]
+        case .openrouter: ["anthropic/claude-sonnet-5.5", "openai/gpt-5", "google/gemini-2.5-pro", "deepseek/deepseek-v4.1-flash"]
         case .ollama: []
         }
     }
@@ -86,6 +86,54 @@ enum ModelRole: String, Codable, CodingKeyRepresentable, CaseIterable, Identifia
         case .main: "Main (full scripts, prep, reports)"
         case .vision: "Vision (screen analysis)"
         }
+    }
+}
+
+/// Ready-made model sets covering all three roles (fast, main, vision).
+enum ModelPreset: String, CaseIterable, Identifiable, Equatable {
+    case standard = "default"
+    case introBudget = "intro-budget"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .standard: "Default"
+        case .introBudget: "Intro / Budget"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .standard:
+            "Claude Haiku 5.5 for fast tasks; Claude Sonnet 5.5 for full scripts and screen analysis."
+        case .introBudget:
+            "DeepSeek V4.1 Flash via OpenRouter for all roles — fast, vision-capable, and a fraction of the cost; well suited for intro and screening calls."
+        }
+    }
+
+    var models: [ModelRole: ModelRef] {
+        switch self {
+        case .standard:
+            AppSettings.defaultModels
+        case .introBudget:
+            [
+                .fast: ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash"),
+                .main: ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash"),
+                .vision: ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash"),
+            ]
+        }
+    }
+
+    /// The preset matching every role in `models`, or nil when roles were customized individually.
+    static func matching(_ models: [ModelRole: ModelRef]) -> ModelPreset? {
+        allCases.first { preset in
+            ModelRole.allCases.allSatisfy { models[$0] == preset.models[$0] }
+        }
+    }
+
+    func apply(to settings: inout AppSettings) {
+        settings.models = models
     }
 }
 
@@ -257,14 +305,16 @@ struct KeyCombo: Codable, Hashable {
 }
 
 struct AppSettings: Codable, Equatable {
-    var stt: STTChoice = .auto
-    /// BCP-47 language of the interview, e.g. "en-US".
-    var language: String = "en-US"
-    var models: [ModelRole: ModelRef] = [
+    static let defaultModels: [ModelRole: ModelRef] = [
         .fast: ModelRef(provider: .anthropic, model: "claude-haiku-5-5"),
         .main: ModelRef(provider: .anthropic, model: "claude-sonnet-5-5"),
         .vision: ModelRef(provider: .anthropic, model: "claude-sonnet-5-5"),
     ]
+
+    var stt: STTChoice = .auto
+    /// BCP-47 language of the interview, e.g. "en-US".
+    var language: String = "en-US"
+    var models: [ModelRole: ModelRef] = AppSettings.defaultModels
     var ollamaBaseURL: String = "http://localhost:11434"
     var answer = AnswerSettings()
     var autoAnswer: Bool = true

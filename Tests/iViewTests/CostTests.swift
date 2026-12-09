@@ -15,6 +15,8 @@ import Testing
         #expect(book.price(provider: "openrouter", model: "anthropic/claude-sonnet-5.5")?.input == 2)
         #expect(book.price(provider: "anthropic", model: "claude-haiku-4-5-20251001")?.input == 1)
         #expect(book.price(provider: "mistral", model: "mistral-small-latest")?.input == 0.10)
+        #expect(book.price(provider: "openrouter", model: "deepseek/deepseek-v4.1-flash") == ModelPrice(0.0019, 0.50, cacheRead: 0.0019))
+        #expect(book.price(provider: "openrouter", model: "deepseek/deepseek-v4.1-flash-1017") == ModelPrice(0.0019, 0.33, cacheRead: 0.0019))
         #expect(book.price(provider: "openai", model: "some-new-model") == nil)
         #expect(book.price(provider: "ollama", model: "llama3")?.input == 0)
     }

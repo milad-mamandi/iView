@@ -19,9 +19,11 @@ struct ProviderFlavorTests {
 
     @Test func fastRequestsTurnReasoningDownOnOpenRouter() {
         let router = OpenAIProvider(apiKey: "k", flavor: .openrouter)
-        // Claude Haiku would think through a detection's whole budget: off, as the Anthropic provider sends it.
+        // Claude Haiku and DeepSeek V4.1 Flash disable reasoning on OpenRouter for latency-sensitive requests.
         #expect(router.body(for: request, model: "anthropic/claude-haiku-5.5")["reasoning"] as? [String: Bool] == ["enabled": false])
         #expect(router.body(for: request, model: "Anthropic/Claude-Haiku-5.5")["reasoning"] as? [String: Bool] == ["enabled": false])
+        #expect(router.body(for: request, model: "deepseek/deepseek-v4.1-flash")["reasoning"] as? [String: Bool] == ["enabled": false])
+        #expect(router.body(for: request, model: "DeepSeek/DeepSeek-V4.1-Flash-1017")["reasoning"] as? [String: Bool] == ["enabled": false])
         // Other models keep their default until a setting is verified for them.
         for model in ["google/gemini-3-flash", "openai/o3", "openai/gpt-5-mini", "anthropic/claude-sonnet-5.5"] {
             #expect(router.body(for: request, model: model)["reasoning"] == nil, "\(model)")
@@ -30,7 +32,9 @@ struct ProviderFlavorTests {
         var full = request
         full.minimalLatency = false
         #expect(router.body(for: full, model: "anthropic/claude-haiku-5.5")["reasoning"] == nil)
+        #expect(router.body(for: full, model: "deepseek/deepseek-v4.1-flash")["reasoning"] == nil)
         #expect(OpenAIProvider(apiKey: "k", flavor: .mistral).body(for: request, model: "claude-haiku")["reasoning"] == nil)
+        #expect(OpenAIProvider(apiKey: "k", flavor: .deepseek).body(for: request, model: "deepseek-v4.1-flash")["reasoning"] == nil)
     }
 
     @Test func anEmptyReplySaysSo() {
@@ -166,5 +170,28 @@ extension ReplayerTests {
         let c = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: false).first { $0.answer.id == second }
         #expect(c?.previousTier == .deep && c?.tier == .deep)
         #expect(EvalCase.answer(c!, wanted: "", record: r).answerPlan.tier == .deep)
+    }
+}
+
+struct ModelPresetTests {
+    @Test func presetsMatchAndApplyWithoutDisturbingOtherSettings() {
+        var settings = AppSettings()
+        #expect(ModelPreset.standard.models == settings.models)
+        #expect(ModelPreset.matching(settings.models) == .standard)
+
+        let expectedIntro = ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash")
+        for role in ModelRole.allCases {
+            #expect(ModelPreset.introBudget.models[role] == expectedIntro)
+        }
+
+        settings.routing.auto = false
+        settings.answer.tone = .friendly
+        ModelPreset.introBudget.apply(to: &settings)
+        #expect(ModelPreset.matching(settings.models) == .introBudget)
+        #expect(!settings.routing.auto && settings.answer.tone == .friendly)
+
+        // Customizing any single role returns nil from matching.
+        settings.models[.vision] = ModelRef(provider: .anthropic, model: "claude-sonnet-5-5")
+        #expect(ModelPreset.matching(settings.models) == nil)
     }
 }

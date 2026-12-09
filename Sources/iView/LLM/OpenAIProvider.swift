@@ -70,11 +70,14 @@ struct OpenAIProvider: LLMProvider {
     /// OpenRouter's reasoning setting for a request that must be fast (question detection, instant lines).
     /// Claude Haiku thinks by default there: in an eval's 1,690 detection calls it wrote a median of 271
     /// output tokens (mean 292) for a reply of about 50; 58 calls reached the 600-token cap, and 19 of them
-    /// came back with no reply at all. So it's turned off, as `AnthropicProvider` turns it off. Other models
-    /// keep their default: the right setting differs by model (some reject being turned off), and none is
-    /// verified yet. Requests that aren't latency-bound keep their default too.
+    /// came back with no reply at all. Both `claude-haiku` and `deepseek-v4.1-flash` are verified to accept
+    /// `{"enabled": false}` on OpenRouter, turning reasoning off for `minimalLatency` calls as `AnthropicProvider`
+    /// does. Other models keep their default: several reject reasoning being turned off, and requests that
+    /// aren't latency-bound keep their default too.
     static func openRouterReasoning(model: String, request: LLMRequest) -> [String: Any]? {
-        guard request.minimalLatency, model.lowercased().contains("claude-haiku") else { return nil }
+        guard request.minimalLatency else { return nil }
+        let lower = model.lowercased()
+        guard lower.contains("claude-haiku") || lower.contains("deepseek-v4.1-flash") else { return nil }
         return ["enabled": false]
     }
 
