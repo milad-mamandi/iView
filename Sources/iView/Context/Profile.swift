@@ -137,11 +137,11 @@ extension PrepPack {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         generatedAt = (try? c.decode(Date.self, forKey: .generatedAt)) ?? Date()
         pitch = (try? c.decode(String.self, forKey: .pitch)) ?? ""
-        gapAnalysis = (try? c.decode([GapItem].self, forKey: .gapAnalysis)) ?? []
-        questions = (try? c.decode([PrepQA].self, forKey: .questions)) ?? []
-        questionsToAsk = (try? c.decode([String].self, forKey: .questionsToAsk)) ?? []
-        salaryTalkingPoints = (try? c.decode([String].self, forKey: .salaryTalkingPoints)) ?? []
-        ledger = (try? c.decode([LedgerFact].self, forKey: .ledger)) ?? []
+        gapAnalysis = (try? c.decode([Lossy<GapItem>].self, forKey: .gapAnalysis))?.compactMap(\.value) ?? []
+        questions = (try? c.decode([Lossy<PrepQA>].self, forKey: .questions))?.compactMap(\.value) ?? []
+        questionsToAsk = (try? c.decode([Lossy<String>].self, forKey: .questionsToAsk))?.compactMap(\.value) ?? []
+        salaryTalkingPoints = (try? c.decode([Lossy<String>].self, forKey: .salaryTalkingPoints))?.compactMap(\.value) ?? []
+        ledger = (try? c.decode([Lossy<LedgerFact>].self, forKey: .ledger))?.compactMap(\.value) ?? []
     }
 }
 
@@ -211,8 +211,8 @@ struct Profile: Codable, Hashable, Identifiable {
         }
         customInstructions = (try? c.decode(String.self, forKey: .customInstructions)) ?? ""
         priorRounds = try? c.decode([Lossy<ContextDoc>].self, forKey: .priorRounds).compactMap(\.value)
-        extraDocs = (try? c.decode([ContextDoc].self, forKey: .extraDocs)) ?? []
-        stories = (try? c.decode([Story].self, forKey: .stories)) ?? []
+        extraDocs = (try? c.decode([Lossy<ContextDoc>].self, forKey: .extraDocs))?.compactMap(\.value) ?? []
+        stories = (try? c.decode([Lossy<Story>].self, forKey: .stories))?.compactMap(\.value) ?? []
         prep = try? c.decode(PrepPack.self, forKey: .prep)
         city = (try? c.decode(String.self, forKey: .city)) ?? ""
         region = (try? c.decode(String.self, forKey: .region)) ?? ""

@@ -67,6 +67,24 @@ extension DataFolderTests {
         Secrets.importFromKeychainOnce()
         #expect(!FileManager.default.fileExists(atPath: Secrets.fileURL.path))
     }
+
+    @Test func unreadableSecretsFilePreservesOriginalDataWithoutMovingOnRead() throws {
+        useFreshDataDir()
+        try Data("{ bad json".utf8).write(to: Secrets.fileURL)
+        #expect(Secrets.read().keys.isEmpty)
+        #expect(try String(contentsOf: Secrets.fileURL, encoding: .utf8) == "{ bad json")
+        let files = try FileManager.default.contentsOfDirectory(atPath: Store.root.path)
+        #expect(files.filter { $0.hasPrefix("secrets.json.unreadable-") }.isEmpty)
+    }
+
+    @Test func storeRootUsesOwnerOnlyPermissions() throws {
+        useFreshDataDir()
+        let mode = try FileManager.default.attributesOfItem(atPath: Store.root.path)[.posixPermissions] as? Int
+        Store.deleteAll()
+        let modeAfterReset = try FileManager.default.attributesOfItem(atPath: Store.root.path)[.posixPermissions] as? Int
+        #expect(mode == 0o755 || mode == 0o700)
+        #expect(modeAfterReset == 0o700)
+    }
 }
 }
 

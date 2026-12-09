@@ -41,11 +41,14 @@ extension AppState {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                await transcriber.stop()
-                guard !Task.isCancelled else { return }
                 isRunning = false
-                show(.error, error.localizedDescription)
-                endSession(.startFailed(error.localizedDescription))
+                stopping = true
+                await transcriber.stop()
+                if !Task.isCancelled {
+                    show(.error, error.localizedDescription)
+                    endSession(.startFailed(error.localizedDescription))
+                }
+                stopping = false
             }
         }
     }
@@ -73,6 +76,7 @@ extension AppState {
     /// Resets the copilot for a new session; returns what to warn about once listening starts.
     func sessionWillStart() -> [(kind: Notice.Kind, text: String)] {
         warnedAboutMissingMicWords = false
+        queuedShots = []
         readyPhase = .opening
         overlayPage = .facts
         copilot.reset(context: sessionContext)
@@ -107,7 +111,9 @@ extension AppState {
     /// interviewer stop, then the session finishes (saved, or deleted after a failed start).
     func endSession(_ ending: InterviewSession.Ending) {
         guard let s = session else { return }
-        transcript.endHeldTurns() // a turn held for the rest of a sentence ends with the session, not after it
+        weatherTask?.cancel()
+        queuedShots = []
+        transcript.finishOpenTurns(notify: false) // finish any open/held turns cleanly without triggering copilot during teardown
         copilot.logTeleprompter()
         copilot.cancelAll()
         mock.sessionEnded()
@@ -149,7 +155,8 @@ extension AppState {
     }
 
     func generateReport(_ id: UUID) {
-        guard let session = sessions.session(id), !reportsInProgress.contains(id) else { return }
+        guard let session = sessions.session(id), !session.inProgress, self.session?.id != id,
+              !reportsInProgress.contains(id) else { return }
         reportsInProgress.insert(id)
         let gen = ReportGenerator(llm: llm, profile: profiles.profile(session.profileID), language: session.language)
         Task {
@@ -157,10 +164,10 @@ extension AppState {
             do {
                 // Traced into the session, so its cost counts toward the session's.
                 let report = try await Trace.into(session: id, start: session.startedAt) { try await gen.generate(for: session) }
-                costs.refresh(id)
                 guard var s = sessions.session(id) else { return }
                 s.report = report
                 sessions.save(s)
+                costs.refresh(id)
             } catch {
                 show(.error, "Report failed: \(error.localizedDescription)")
             }
@@ -186,7 +193,8 @@ extension AppState {
 
     /// Reviews how the copilot did in a session (on demand; one model call).
     func generateQA(_ id: UUID) {
-        guard let session = sessions.session(id), !qaInProgress.contains(id) else { return }
+        guard let session = sessions.session(id), !session.inProgress, self.session?.id != id,
+              !qaInProgress.contains(id) else { return }
         qaInProgress.insert(id)
         let model = DebriefModel(.load(session))
         let llm = self.llm
@@ -196,8 +204,9 @@ extension AppState {
                 let report = try await Trace.into(session: id, start: session.startedAt) {
                     try await CopilotQA.generate(model: model, llm: llm)
                 }
-                costs.refresh(id)
+                guard sessions.session(id) != nil else { return }
                 sessions.update(id) { $0.qa = report }
+                costs.refresh(id)
             } catch {
                 show(.error, "Copilot QA failed: \(error.localizedDescription)")
             }

@@ -11,7 +11,9 @@ enum Store {
         } else {
             url = standardRoot
         }
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         return url
     }()
 
@@ -24,7 +26,9 @@ enum Store {
 
     static func dir(_ name: String) -> URL {
         let url = root.appendingPathComponent(name, isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         return url
     }
 
@@ -54,7 +58,7 @@ enum Store {
     static func load<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         do { return try decoder.decode(T.self, from: data) } catch {
-            Log.error(.storage, "Failed to decode \(url.lastPathComponent): \(error)")
+            Log.error(.storage, "Failed to decode \(url.lastPathComponent): \(error.localizedDescription)")
             return nil
         }
     }
@@ -64,15 +68,32 @@ enum Store {
         return urls.filter { $0.pathExtension == "json" }.compactMap { load(T.self, from: $0) }
     }
 
-    static func delete(_ url: URL) {
-        try? FileManager.default.removeItem(at: url)
-        OwnWrites.shared.note(url)
+    @discardableResult
+    static func delete(_ url: URL) -> Bool {
+        do {
+            try FileManager.default.removeItem(at: url)
+            OwnWrites.shared.note(url)
+            return true
+        } catch {
+            Log.error(.storage, "Failed to delete \(url.lastPathComponent): \(error.localizedDescription)")
+            return false
+        }
     }
 
     /// Wipes every profile, session, setting and API key (`secrets.json` lives here too).
-    static func deleteAll() {
-        try? FileManager.default.removeItem(at: root)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    @discardableResult
+    static func deleteAll() -> Bool {
+        do {
+            if FileManager.default.fileExists(atPath: root.path) {
+                try FileManager.default.removeItem(at: root)
+            }
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            return true
+        } catch {
+            Log.error(.storage, "Failed to delete all data: \(error.localizedDescription)")
+            return false
+        }
     }
 }
 
@@ -105,6 +126,8 @@ extension Store {
         var out: [String: Date] = [:]
         let settings = root.appendingPathComponent("settings.json").standardizedFileURL.path
         if let d = modificationDate(settings) { out[settings] = d }
+        let usage = (UsageLog.shared?.url ?? root.appendingPathComponent("usage.jsonl")).standardizedFileURL.path
+        if let d = modificationDate(usage) { out[usage] = d }
         for name in ["profiles", "sessions"] {
             let urls = (try? FileManager.default.contentsOfDirectory(at: dir(name), includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
             for url in urls where url.pathExtension == "json" {
@@ -122,5 +145,24 @@ extension Store {
             if !OwnWrites.shared.isOwn(path, new[path]) { changed.insert(path) }
         }
         return changed
+    }
+
+    /// Writes every byte of `data` to an open file descriptor, retrying on `EINTR`.
+    @discardableResult
+    static func writeAllPOSIX(_ fd: Int32, _ data: Data) -> Bool {
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress, !raw.isEmpty else { return true }
+            var offset = 0
+            while offset < raw.count {
+                let n = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { return false }
+                offset += n
+            }
+            return true
+        }
     }
 }

@@ -28,6 +28,10 @@ enum DocumentImporter {
             text = PDFText.text(from: url)
         case "txt", "md", "markdown", "text":
             text = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1))
+        case "html", "htm":
+            if let raw = (try? String(contentsOf: url, encoding: .utf8)) ?? (try? String(contentsOf: url, encoding: .isoLatin1)) {
+                text = htmlToText(raw)
+            }
         case "docx":
             // Our own reader keeps headers, footers and text boxes; the system importer is the fallback.
             text = DocxReader.text(from: url)
@@ -36,12 +40,10 @@ enum DocumentImporter {
         default:
             var options: [NSAttributedString.DocumentReadingOptionKey: Any] = [:]
             switch ext {
-            case "docx": options[.documentType] = NSAttributedString.DocumentType.officeOpenXML
             case "doc": options[.documentType] = NSAttributedString.DocumentType.docFormat
             case "odt": options[.documentType] = NSAttributedString.DocumentType.openDocument
             case "rtf": options[.documentType] = NSAttributedString.DocumentType.rtf
             case "rtfd": options[.documentType] = NSAttributedString.DocumentType.rtfd
-            case "html", "htm": options[.documentType] = NSAttributedString.DocumentType.html
             default: break
             }
             text = try? NSAttributedString(url: url, options: options, documentAttributes: nil).string
@@ -54,16 +56,31 @@ enum DocumentImporter {
 
     /// Fetches a job posting page and extracts its readable text.
     static func text(fromWeb urlString: String) async throws -> String {
-        guard let url = URL(string: urlString.trimmingCharacters(in: .whitespaces)), url.scheme?.hasPrefix("http") == true else {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty else {
             throw ImportError.unreadable(urlString)
         }
         var req = URLRequest(url: url)
-        req.timeoutInterval = 20
+        req.timeoutInterval = 15
         req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
                      forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (bytes, response) = try await URLSession.shared.bytes(for: req)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw LLMError.http(http.statusCode, "The page refused the request. Copy and paste the job description instead.")
+        }
+        let maxBytes = 5_000_000
+        if response.expectedContentLength > Int64(maxBytes) {
+            throw ImportError.unreadable(host)
+        }
+        var data = Data()
+        if response.expectedContentLength > 0 {
+            data.reserveCapacity(min(maxBytes, Int(response.expectedContentLength)))
+        }
+        for try await byte in bytes {
+            if data.count >= maxBytes { throw ImportError.unreadable(host) }
+            data.append(byte)
         }
         let html = String(decoding: data, as: UTF8.self)
         let text = clean(htmlToText(html))
@@ -85,11 +102,32 @@ enum DocumentImporter {
         for (p, r) in patterns {
             s = s.replacingOccurrences(of: p, with: r, options: .regularExpression)
         }
-        let entities = ["&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'",
-                        "&rsquo;": "’", "&lsquo;": "‘", "&ldquo;": "“", "&rdquo;": "”", "&mdash;": "—", "&ndash;": "–",
-                        "&bull;": "•", "&hellip;": "…"]
+        let entities: [(String, String)] = [
+            ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&apos;", "'"),
+            ("&rsquo;", "’"), ("&lsquo;", "‘"), ("&ldquo;", "“"), ("&rdquo;", "”"), ("&mdash;", "—"), ("&ndash;", "–"),
+            ("&bull;", "•"), ("&hellip;", "…"), ("&amp;", "&"),
+        ]
+        s = decodeNumericEntities(s)
         for (k, v) in entities { s = s.replacingOccurrences(of: k, with: v) }
         return s
+    }
+
+    private static func decodeNumericEntities(_ input: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: "&#(x[0-9A-Fa-f]+|[0-9]+);") else { return input }
+        let ns = input as NSString
+        let matches = regex.matches(in: input, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return input }
+        var out = input
+        for m in matches.reversed() {
+            let token = ns.substring(with: m.range(at: 1))
+            let code: UInt32? = token.hasPrefix("x") || token.hasPrefix("X")
+                ? UInt32(token.dropFirst(), radix: 16)
+                : UInt32(token, radix: 10)
+            if let code, let scalar = UnicodeScalar(code), let r = Range(m.range, in: out) {
+                out.replaceSubrange(r, with: String(scalar))
+            }
+        }
+        return out
     }
 
     private static func jsonLDDescription(_ html: String) -> String? {
@@ -134,6 +172,7 @@ enum DocumentImporter {
     @MainActor
     static func pickFile() throws -> (name: String, text: String)? {
         let panel = NSOpenPanel()
+        applyStealth(panel)
         panel.allowedContentTypes = allowedTypes
         panel.allowsMultipleSelection = false
         NSApp.activate()

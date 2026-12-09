@@ -8,22 +8,35 @@ struct DebriefTab: View {
     @Environment(AppState.self) private var state
     let session: SessionRecord
     @Local private var timeline: TraceTimeline?
+    @Local private var model: DebriefModel?
     @Local private var filter = DebriefModel.Filter.problems
     @Local private var selection: String?
     @Local private var audio = DebriefAudio()
 
     var body: some View {
         Group {
-            if let timeline {
-                let model = DebriefModel(RecordedSession(record: session, timeline: timeline))
+            if let model {
                 content(model)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: session.id) { timeline = TraceTimeline.load(session.id) }
-        .onChange(of: session.endedAt) { timeline = TraceTimeline.load(session.id) }
+        .task(id: "\(session.id)-\(session.endedAt.timeIntervalSince1970)") { await loadTimeline() }
+        .onChange(of: session) {
+            if let timeline {
+                model = DebriefModel(RecordedSession(record: session, timeline: timeline))
+            }
+        }
         .onDisappear { audio.stop() }
+    }
+
+    private func loadTimeline() async {
+        let id = session.id
+        let events = await Task.detached(priority: .userInitiated) { Tracer.read(id) }.value
+        guard !Task.isCancelled, session.id == id else { return }
+        let tl = TraceTimeline(sessionID: id, events: events, blob: { Tracer.blob(id, $0) })
+        timeline = tl
+        model = DebriefModel(RecordedSession(record: session, timeline: tl))
     }
 
     @ViewBuilder
@@ -56,6 +69,7 @@ struct DebriefTab: View {
                     if let id = selection, let item = model.items.first(where: { $0.id == id }) {
                         ScrollView {
                             DebriefInspector(model: model, item: item, audio: audio, editable: !session.inProgress)
+                                .id(item.id)
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -203,6 +217,10 @@ private struct DebriefInspector: View {
     let editable: Bool
     @Local private var sheet: BlobSheet?
     @Local private var wanted = ""
+    @Local private var noteText = ""
+    @Local private var noteFlagID: UUID?
+    @Local private var noteDirty = false
+    @Local private var noteSaveTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -273,7 +291,7 @@ private struct DebriefInspector: View {
 
     @ViewBuilder private func answer(_ a: CopilotAnswer) -> some View {
         let m = model.metrics(for: a.id)
-        let calls = model.timeline.calls(for: a.id)
+        let calls = model.calls(for: a.id)
         VStack(alignment: .leading, spacing: 4) {
             Text("Interviewer asked").font(.caption.bold()).foregroundStyle(.secondary)
             ForEach(model.interviewerContext(before: a.createdAt)) { u in Text("“\(u.text)”").italic().textSelection(.enabled) }
@@ -351,8 +369,11 @@ private struct DebriefInspector: View {
     }
 
     @ViewBuilder private func blobButton(_ label: String, _ hash: String?, title: String) -> some View {
-        if let hash, let text = model.timeline.blob(hash) {
-            Button(label) { sheet = BlobSheet(title: title, text: text) }.buttonStyle(.link)
+        if let hash, model.timeline.hasBlob(hash) {
+            Button(label) {
+                if let text = model.timeline.blob(hash) { sheet = BlobSheet(title: title, text: text) }
+            }
+            .buttonStyle(.link)
         }
     }
 
@@ -394,13 +415,23 @@ private struct DebriefInspector: View {
     }
 
     private func rate(_ id: UUID, good: Bool) {
+        let newWanted: String
+        if good {
+            newWanted = ""
+        } else if model.session.rating(for: id)?.good == false {
+            newWanted = wanted
+        } else {
+            newWanted = ""
+        }
+        wanted = newWanted
         state.sessions.update(model.session.id) { s in
             s.ratings.removeAll { $0.answerID == id }
-            s.ratings.append(AnswerRating(answerID: id, good: good, wanted: good ? "" : wanted))
+            s.ratings.append(AnswerRating(answerID: id, good: good, wanted: newWanted))
         }
     }
 
     private func clearRating(_ id: UUID) {
+        wanted = ""
         state.sessions.update(model.session.id) { $0.ratings.removeAll { $0.answerID == id } }
     }
 
@@ -423,14 +454,47 @@ private struct DebriefInspector: View {
                 ForEach(SessionFlag.Category.allCases) { Text($0.label).tag(Optional($0)) }
             }
             .fixedSize()
-            TextField("Note", text: Binding(get: { f.note }, set: { v in updateFlag(f.id) { $0.note = v } }), axis: .vertical)
+            TextField("Note", text: Binding(
+                get: { noteFlagID == f.id ? noteText : f.note },
+                set: { v in
+                    noteFlagID = f.id
+                    noteText = v
+                    noteDirty = true
+                    noteSaveTask?.cancel()
+                    noteSaveTask = Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        guard !Task.isCancelled else { return }
+                        flushNote()
+                    }
+                }), axis: .vertical)
                 .lineLimit(2...6)
+                .onAppear {
+                    noteFlagID = f.id
+                    noteText = f.note
+                    noteDirty = false
+                }
+                .onChange(of: f.note) { _, updated in
+                    if !noteDirty && noteFlagID == f.id { noteText = updated }
+                }
+                .onDisappear { flushNote() }
+                .onReceive(NotificationCenter.default.publisher(for: .iViewFlushPendingSaves)) { _ in flushNote() }
             Button("Remove flag", role: .destructive) {
+                noteSaveTask?.cancel()
+                noteDirty = false
                 state.sessions.update(model.session.id) { $0.flags.removeAll { $0.id == f.id } }
             }
         } else {
             Text([f.category?.label, f.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
         }
+    }
+
+    private func flushNote() {
+        noteSaveTask?.cancel()
+        noteSaveTask = nil
+        guard noteDirty, let flagID = noteFlagID else { return }
+        let text = noteText
+        noteDirty = false
+        updateFlag(flagID) { $0.note = text }
     }
 
     private func updateFlag(_ id: UUID, _ change: @escaping (inout SessionFlag) -> Void) {
@@ -499,6 +563,7 @@ final class DebriefAudio {
         isPlaying = true
         stopTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(length))
+            guard !Task.isCancelled else { return }
             self?.stop()
         }
     }
@@ -537,7 +602,7 @@ private struct QASection: View {
                             Text(f.title).font(.system(size: 12, weight: .semibold))
                             Text(f.category).font(.caption).foregroundStyle(.secondary)
                         }
-                        ForEach(f.evidence, id: \.self) { Text("• \($0)").font(.caption).foregroundStyle(.secondary) }
+                        ForEach(Array(f.evidence.enumerated()), id: \.offset) { _, line in Text("• \(line)").font(.caption).foregroundStyle(.secondary) }
                         Text("Cause: \(f.likelyCause)").font(.caption)
                         Text("Fix \(f.fixTarget): \(f.fixChange)").font(.caption.monospaced()).textSelection(.enabled)
                     }

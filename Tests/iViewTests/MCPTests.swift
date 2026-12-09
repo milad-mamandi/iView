@@ -101,11 +101,42 @@ extension DataFolderTests {
         useFreshDataDir()
         let s = MCPServer()
         _ = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"P"}}}"#)
-        let file = Store.root.appendingPathComponent("cv.txt")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-import-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("cv.txt")
         try "Jane Doe, Kafka expert".write(to: file, atomically: true, encoding: .utf8)
         let (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(file.path)","as":"resume"}}}"#))
         #expect(!isError, "\(text)")
         #expect(ProfileStore().profiles.first?.resumeText == "Jane Doe, Kafka expert")
+    }
+
+    @Test func importFileBlocksSecretsAndUnsupportedExtensions() throws {
+        useFreshDataDir()
+        let s = MCPServer()
+        _ = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"P"}}}"#)
+        Secrets.set(.openai, "sk-secret")
+        let (secretMsg, secretErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(Secrets.fileURL.path)","as":"job_description"}}}"#))
+        #expect(secretErr, "\(secretMsg)")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-import-bad-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let envFile = dir.appendingPathComponent(".env")
+        try "TOKEN=abc".write(to: envFile, atomically: true, encoding: .utf8)
+        let (_, envErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(envFile.path)","as":"document"}}}"#))
+        #expect(envErr)
+
+        let insideStore = Store.root.appendingPathComponent("note.txt")
+        try "private".write(to: insideStore, atomically: true, encoding: .utf8)
+        let (_, storeErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(insideStore.path)","as":"document"}}}"#))
+        #expect(storeErr)
+
+        let txtFile = dir.appendingPathComponent("jd.txt")
+        try "Backend Engineer".write(to: txtFile, atomically: true, encoding: .utf8)
+        let (_, badRoleErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(txtFile.path)","as":"secrets"}}}"#))
+        #expect(badRoleErr)
     }
 
     @Test func promptsRender() throws {
@@ -113,6 +144,46 @@ extension DataFolderTests {
         let r = try call(MCPServer(), #"{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"prepare_interview","arguments":{"company":"Hooli"}}}"#)
         let msgs = (r["result"] as? [String: Any])?["messages"] as? [[String: Any]]
         #expect(((msgs?.first?["content"] as? [String: Any])?["text"] as? String)?.contains("Hooli") == true)
+    }
+
+    @Test func serverValidatesJsonRpcRequestsAndToolsRejectBadInput() throws {
+        useFreshDataDir()
+        let s = MCPServer()
+        // Empty batch, wrong jsonrpc, missing method, non-object params -> error; client response -> nil.
+        let emptyBatch = try call(s, "[]")
+        #expect((emptyBatch["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let badVer = try call(s, #"{"jsonrpc":"1.0","id":1,"method":"tools/list"}"#)
+        #expect((badVer["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let missingMethod = try call(s, #"{"jsonrpc":"2.0","id":2}"#)
+        #expect((missingMethod["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let badParams = try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":[1,2]}"#)
+        #expect((badParams["error"] as? [String: Any])?["code"] as? Int == -32602)
+        #expect(s.handle(#"{"jsonrpc":"2.0","id":4,"result":{}}"#) == nil)
+
+        // Tool validation: create profile then test unknown field, non-string, missing add_story fields, readResource scheme.
+        _ = try call(s, #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"A"}}}"#)
+        let (_, unknownFieldErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_profile","arguments":{"unknown_key":"x"}}}"#))
+        #expect(unknownFieldErr)
+        let (_, badTypeErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"update_profile","arguments":{"company":123}}}"#))
+        #expect(badTypeErr)
+        let (_, storyErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"add_story","arguments":{"title":"T","situation":"s","action":"a"}}}"#))
+        #expect(storyErr)
+        #expect(s.tools.readResource("https://profiles/\(UUID().uuidString)") == nil)
+
+        // Session prefix ambiguity, bad category/source, invalid around mm:ss.
+        let shared = "11111111"
+        let s1 = SessionRecord(id: UUID(uuidString: "\(shared)-0000-0000-0000-000000000001")!, startedAt: Date(), endedAt: Date(), profileName: "P", role: "R", company: "C", language: "en", utterances: [], answers: [], ledger: [])
+        let s2 = SessionRecord(id: UUID(uuidString: "\(shared)-0000-0000-0000-000000000002")!, startedAt: Date(), endedAt: Date(), profileName: "P", role: "R", company: "C", language: "en", utterances: [], answers: [], ledger: [])
+        let store = SessionStore()
+        store.save(s1); store.save(s2)
+        let (ambigText, ambigErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_session","arguments":{"session_id":"11111111"}}}"#))
+        #expect(ambigErr && ambigText.contains("matches 2 sessions"))
+        let (_, catErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"list_flags","arguments":{"category":"bogus"}}}"#))
+        #expect(catErr)
+        let (_, srcErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"list_flags","arguments":{"source":"bot"}}}"#))
+        #expect(srcErr)
+        let (_, aroundErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"get_session_trace","arguments":{"session_id":"11111111-0000-0000-0000-000000000001","around":"1:99"}}}"#))
+        #expect(aroundErr)
     }
 }
 
@@ -155,6 +226,19 @@ extension DataFolderTests {
     @Test func shellQuoting() {
         #expect(ConnectorInstaller.shellQuote("/Applications/iView.app/Contents/MacOS/iView") == "/Applications/iView.app/Contents/MacOS/iView")
         #expect(ConnectorInstaller.shellQuote("/Users/a b/iView") == "'/Users/a b/iView'")
+    }
+
+    @Test func checksArgsRejectsBadMcpServersAndBacksUpOnUninstall() throws {
+        let badArgs = try tempConfig(#"{"mcpServers":{"iview":{"command":"/A/iView","args":["--other"]}}}"#)
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: badArgs, executable: "/A/iView") == .outdated("/A/iView --other"))
+
+        let badServers = try tempConfig(#"{"mcpServers":"oops"}"#)
+        #expect(throws: (any Error).self) { try ConnectorInstaller.installInClaudeDesktop(configURL: badServers, executable: "/A/iView") }
+
+        let valid = try tempConfig(#"{"mcpServers":{"iview":{"command":"/A/iView","args":["--mcp"]}}}"#)
+        try ConnectorInstaller.uninstallFromClaudeDesktop(configURL: valid)
+        #expect(FileManager.default.fileExists(atPath: valid.path + ".bak"))
+        #expect(ConnectorInstaller.claudeDesktopStatus(configURL: valid, executable: "/A/iView") == .notInstalled)
     }
 }
 

@@ -158,7 +158,7 @@ struct SessionRecord: Codable, Hashable, Identifiable {
         if !flags.isEmpty {
             md += "## Flags\n\n"
             for f in flags.sorted(by: { $0.at < $1.at }) {
-                let t = Int(f.at.timeIntervalSince(startedAt))
+                let t = max(0, Int(f.at.timeIntervalSince(startedAt)))
                 let what = [f.category?.label, f.signal.map { "`\($0)`" }, f.note.isEmpty ? nil : f.note].compactMap { $0 }.joined(separator: " · ")
                 let answer = f.answerID.flatMap { id in answers.first { $0.id == id } }.map { " (answer: \($0.question))" } ?? ""
                 md += "- \(String(format: "%02d:%02d", t / 60, t % 60)) \(f.isAuto ? "auto" : "by me, \(f.source.rawValue)"): \(what)\(answer)\n"
@@ -201,19 +201,23 @@ extension SessionRecord {
         company = (try? c.decode(String.self, forKey: .company)) ?? ""
         language = (try? c.decode(String.self, forKey: .language)) ?? "en"
         isMock = (try? c.decode(Bool.self, forKey: .isMock)) ?? false
-        utterances = (try? c.decode([Utterance].self, forKey: .utterances)) ?? []
-        answers = (try? c.decode([CopilotAnswer].self, forKey: .answers)) ?? []
-        ledger = (try? c.decode([LedgerFact].self, forKey: .ledger)) ?? []
+        utterances = (try? c.decodeIfPresent([Lossy<Utterance>].self, forKey: .utterances))?.compactMap(\.value) ?? []
+        answers = (try? c.decodeIfPresent([Lossy<CopilotAnswer>].self, forKey: .answers))?.compactMap(\.value) ?? []
+        ledger = (try? c.decodeIfPresent([Lossy<LedgerFact>].self, forKey: .ledger))?.compactMap(\.value) ?? []
         report = try? c.decode(SessionReport.self, forKey: .report)
         notes = (try? c.decode(String.self, forKey: .notes)) ?? ""
-        flags = (try? c.decode([SessionFlag].self, forKey: .flags)) ?? []
-        ratings = (try? c.decode([AnswerRating].self, forKey: .ratings)) ?? []
+        flags = (try? c.decodeIfPresent([Lossy<SessionFlag>].self, forKey: .flags))?.compactMap(\.value) ?? []
+        ratings = (try? c.decodeIfPresent([Lossy<AnswerRating>].self, forKey: .ratings))?.compactMap(\.value) ?? []
         appVersion = (try? c.decode(String.self, forKey: .appVersion)) ?? ""
         gitCommit = (try? c.decode(String.self, forKey: .gitCommit)) ?? ""
         settingsSnapshot = (try? c.decode(String.self, forKey: .settingsSnapshot)) ?? ""
-        // Missing key = an older, finished session; an explicit null = still running.
+        // Missing key = an older, finished session; an explicit null = still running; unknown value = completed.
         if c.contains(.endReason) {
-            endReason = try? c.decode(EndReason.self, forKey: .endReason)
+            if (try? c.decodeNil(forKey: .endReason)) == true {
+                endReason = nil
+            } else {
+                endReason = (try? c.decode(EndReason.self, forKey: .endReason)) ?? .completed
+            }
         } else {
             endReason = .completed
         }
@@ -266,6 +270,7 @@ final class SessionStore {
 
     func save(_ s: SessionRecord) {
         if let i = sessions.firstIndex(where: { $0.id == s.id }) { sessions[i] = s } else { sessions.insert(s, at: 0) }
+        sessions.sort { $0.startedAt > $1.startedAt }
         Store.save(s, to: url(s.id))
     }
 

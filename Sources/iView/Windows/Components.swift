@@ -182,3 +182,44 @@ struct EmptySection<Actions: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
+
+/// Shows active overlay notices inside management windows when the overlay is hidden.
+struct WindowNoticeBanner: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        if state.overlayHidden, let notice = state.notice {
+            HStack(spacing: 8) {
+                Image(systemName: icon(for: notice.kind))
+                    .foregroundStyle(color(for: notice.kind))
+                Text(notice.text)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { state.notice = nil } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Dismiss notice")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(color(for: notice.kind).opacity(0.12))
+            .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+
+    private func icon(for kind: NoticeKind) -> String {
+        switch kind {
+        case .info: "info.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .error: "xmark.octagon.fill"
+        }
+    }
+
+    private func color(for kind: NoticeKind) -> Color {
+        switch kind {
+        case .info: .accentColor
+        case .warning: .orange
+        case .error: .red
+        }
+    }
+}

@@ -8,7 +8,7 @@ struct TraceTimeline {
     let blob: (String) -> String?
 
     var start: Date? { events.first { $0.type == TraceType.sessionStart }?.t ?? events.first?.t }
-    var end: Date? { events.last?.t }
+    var end: Date? { events.last { $0.type == TraceType.sessionStop }?.t ?? events.last?.t }
     var stopped: Bool { events.contains { $0.type == TraceType.sessionStop } }
     var startEvent: TraceEvent? { events.first { $0.type == TraceType.sessionStart } }
 
@@ -24,6 +24,11 @@ struct TraceTimeline {
     }
 
     func text(_ value: TraceValue?) -> String? { value?.string.flatMap(blob) }
+
+    func hasBlob(_ hash: String) -> Bool {
+        let disk = Tracer.directory(for: sessionID).appendingPathComponent("blobs/\(hash).txt").path
+        return FileManager.default.fileExists(atPath: disk) || blob(hash) != nil
+    }
 
     /// Whole-session coaching and notes can be reused only if we can attribute the entire round.
     func hasSingleProfile(_ id: UUID) -> Bool {
@@ -76,8 +81,8 @@ struct TraceTimeline {
             guard let id = e["utterance"]?.uuid, let speaker = e["speaker"]?.string.flatMap(Speaker.init(traceName:)) else { continue }
             let text = e["text"]?.string ?? ""
             if e.type == TraceType.sttTurnEnd {
-                let start = e["start"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? byID[id]?.start ?? e.t
-                let end = e["end"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+                let start = e["start"]?.string.flatMap(Tracer.parseTimestamp) ?? byID[id]?.start ?? e.t
+                let end = e["end"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t
                 if byID[id] == nil { order.append(id) }
                 byID[id] = Utterance(id: id, speaker: speaker, text: text, start: start, end: end)
             } else if var u = byID[id] {
@@ -188,7 +193,7 @@ struct TraceTimeline {
         var byID: [UUID: SessionFlag] = [:]
         for e in events {
             if e.type == TraceType.flag, let id = e["flag"]?.uuid {
-                let at = e["at"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+                let at = e["at"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t
                 byID[id] = SessionFlag(id: id, at: at, source: SessionFlag.Source(rawValue: e["source"]?.string ?? "") ?? .hotkey,
                                        category: e["category"]?.string.flatMap(SessionFlag.Category.init(rawValue:)),
                                        signal: e["signal"]?.string, note: e["note"]?.string ?? "",
@@ -292,5 +297,10 @@ struct TraceTimeline {
               let start = events.first(where: { $0.type == TraceType.answerStart && $0.answerID == answerID }) else { return nil }
         return AnswerUpdate(askedFirst: start["question"]?.string ?? "", draft: text(e["previous"]) ?? "",
                             question: e["question"]?.string ?? "")
+    }
+
+    func firstRefinePrevious(of answerID: UUID) -> String? {
+        guard let e = events.first(where: { $0.type == TraceType.answerRefine && $0.answerID == answerID }) else { return nil }
+        return text(e["previous"])
     }
 }

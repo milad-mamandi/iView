@@ -103,9 +103,13 @@ enum Insights {
             md += "\(ms(percentile(g.instantTTFT, 0.5)))/\(ms(percentile(g.instantTTFT, 0.9))) | "
             md += "\(ms(percentile(g.fullTTFT, 0.5)))/\(ms(percentile(g.fullTTFT, 0.9))) | \(ms(percentile(g.detectMs, 0.5))) |\n"
         }
-        for g in groups.prefix(3) where !g.bySignal.isEmpty {
+        for g in groups.prefix(3) where !g.bySignal.isEmpty || !g.ttftByModel.isEmpty {
             md += "\n## Automatic signals · \(g.label)\n\n"
-            md += g.bySignal.sorted { $0.value > $1.value }.map { "- \($0.key): \($0.value)" }.joined(separator: "\n") + "\n"
+            if !g.bySignal.isEmpty {
+                md += g.bySignal.sorted { $0.value > $1.value }.map { "- \($0.key): \($0.value)" }.joined(separator: "\n") + "\n"
+            } else {
+                md += "None.\n"
+            }
             if !g.ttftByModel.isEmpty {
                 md += "\nTime to first token by model:\n"
                 md += g.ttftByModel.sorted { $0.key < $1.key }.map {

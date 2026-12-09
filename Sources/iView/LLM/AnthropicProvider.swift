@@ -77,6 +77,9 @@ struct AnthropicProvider: LLMProvider {
         case "error":
             let err = obj["error"] as? [String: Any]
             throw LLMError.badResponse((err?["message"] as? String) ?? payload)
+        case "message_stop":
+            usage.set { $0.stopReason = $0.stopReason ?? "end_turn" }
+            return nil
         default:
             return nil
         }
@@ -87,6 +90,7 @@ struct AnthropicProvider: LLMProvider {
         var h = headers
         if !betas.isEmpty { h["anthropic-beta"] = betas.joined(separator: ",") }
         return SSE.streamPOST(url: baseURL.appendingPathComponent("v1/messages"), headers: h, body: body,
+                              usage: request.usage, timeout: request.minimalLatency ? 25 : 120,
                               handle: { [usage = request.usage] in try Self.parse($0, usage: usage) })
     }
 

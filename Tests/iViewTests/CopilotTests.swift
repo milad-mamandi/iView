@@ -149,6 +149,14 @@ import Foundation
     @Test func sentenceExtraction() {
         let text = "I joined in 2020. We cut latency by 40% in a quarter. Then I moved teams."
         #expect(Copilot.sentence(containing: "40%", in: text) == "We cut latency by 40% in a quarter.")
+        let decimal = "We improved p99 by 2.5x using Node.js workers. Then we scaled."
+        #expect(Copilot.sentence(containing: "2.5x", in: decimal) == "We improved p99 by 2.5x using Node.js workers.")
+    }
+
+    @Test func twoLetterTechTokensAreKeptInRetriever() {
+        #expect(Retriever.tokens("How do you use Go and C# with AI?").contains("go"))
+        #expect(Retriever.tokens("How do you use Go and C# with AI?").contains("c#"))
+        #expect(!QuestionDetector.isRepeat("How do you use Go?", of: "How do you use AI?"))
     }
 }
 
@@ -203,5 +211,11 @@ struct EarlyCheckTests {
             record.checked(text)
         }
         #expect(!EarlyCheck.isDue(text + " and why?", duration: 9, after: record))
+    }
+
+    @Test func newSpeechHandlesNonASCIIAndCurlyQuotesSafely() {
+        let cut = "We hit “latency” limits — specifically café spikes. So can you walk"
+        let next = cut + " me through that?"
+        #expect(EarlyCheck.newSpeech(next, since: cut) == "So can you walk me through that?")
     }
 }

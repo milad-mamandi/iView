@@ -126,4 +126,16 @@ struct CompatibilityTests {
         let s = AppSettings()
         #expect(try Store.decoder.decode(AppSettings.self, from: Store.encoder.encode(s)) == s)
     }
+
+    @Test func damagedModelEntryAndOutOfRangeOpacityDecodeSafely() throws {
+        let json = #"{"models":{"fast":{"provider":"openai","model":"gpt-5-mini"},"main":{"provider":"unknownProvider"},"vision":{"model":""}},"overlayOpacity":0}"#
+        let s = try decode(AppSettings.self, json)
+        #expect(s.models[.fast] == ModelRef(provider: .openai, model: "gpt-5-mini"))
+        #expect(s.models[.main] == AppSettings().models[.main])
+        #expect(s.models[.vision] == AppSettings().models[.vision])
+        #expect(s.overlayOpacity >= 0.35)
+
+        let w = try decode(LocalFacts.Weather.self, #"{"summary":"sunny","temperature":21}"#)
+        #expect(w.summary == "sunny" && w.unit == "°C")
+    }
 }

@@ -59,6 +59,7 @@ struct ProfilesRootView: View {
             }
         }
         .onAppear { selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id }
+        .safeAreaInset(edge: .top, spacing: 0) { WindowNoticeBanner() }
         .confirmationDialog("Delete “\(pendingDelete?.name ?? "")”?", isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
             Button("Delete profile", role: .destructive) {
@@ -115,6 +116,9 @@ enum ProfileSection: String, CaseIterable, Identifiable {
 struct ProfileEditor: View {
     @Environment(AppState.self) private var state
     @Local private var section: ProfileSection
+    @Local private var draft: Profile?
+    @Local private var dirty = false
+    @Local private var saveTask: Task<Void, Never>?
     let id: UUID
     /// Asks the profile list to confirm and delete this profile.
     var onDelete: () -> Void
@@ -154,19 +158,49 @@ struct ProfileEditor: View {
                 case .job: JobTab(profile: profile)
                 case .stories: StoriesTab(profile: profile)
                 case .documents: DocsTab(profile: profile)
-                case .ready: ReadyTab(id: id, profile: profile)
-                case .prep: PrepTab(profile: profile)
+                case .ready: ReadyTab(id: id, profile: profile, flush: flushSave)
+                case .prep: PrepTab(profile: profile, flush: flushSave)
                 }
             }
             .padding(section == .basics ? EdgeInsets() : EdgeInsets(top: 4, leading: 20, bottom: 16, trailing: 20))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .onAppear {
+            draft = state.profiles.profile(id)
+            dirty = false
+        }
+        .onChange(of: state.profiles.profile(id)) { _, updated in
+            if let updated, !dirty, updated != draft { draft = updated }
+        }
+        .onChange(of: section) { flushSave() }
+        .onDisappear { flushSave() }
+        .onReceive(NotificationCenter.default.publisher(for: .iViewFlushPendingSaves)) { _ in flushSave() }
         .task(id: id) { await state.checkPreparationHistory(for: id) }
     }
 
     private var binding: Binding<Profile> {
-        Binding(get: { state.profiles.profile(id) ?? Profile() },
-                set: { state.profiles.update($0) })
+        Binding(
+            get: { draft ?? state.profiles.profile(id) ?? Profile() },
+            set: { updated in
+                draft = updated
+                dirty = true
+                saveTask?.cancel()
+                saveTask = Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled else { return }
+                    flushSave()
+                }
+            }
+        )
+    }
+
+    private func flushSave() {
+        saveTask?.cancel()
+        saveTask = nil
+        guard dirty, let draft else { return }
+        dirty = false
+        guard state.profiles.profile(id) != nil else { return }
+        state.profiles.update(draft)
     }
 }
 
@@ -188,7 +222,7 @@ private struct BasicsTab: View {
                 TextField("City", text: $profile.city, prompt: Text("e.g. Berlin"))
                 TextField("State or region", text: $profile.region, prompt: Text("Optional"))
                 TextField("Country", text: $profile.country, prompt: Text("e.g. Germany"))
-                TimeZonePicker(profile: $profile)
+                TimeZonePicker(city: profile.city, region: profile.region, country: profile.country, timeZone: $profile.timeZone)
             } header: {
                 Text("Where you are")
             } footer: {
@@ -225,17 +259,22 @@ private struct BasicsTab: View {
 
 /// The profile's time zone: automatic (from the place) or one picked from the list.
 private struct TimeZonePicker: View {
-    @Binding var profile: Profile
+    let city: String
+    let region: String
+    let country: String
+    @Binding var timeZone: String
     private static let zones = TimeZone.knownTimeZoneIdentifiers.sorted()
 
     var body: some View {
-        var auto = profile
-        auto.timeZone = ""
+        var auto = Profile()
+        auto.city = city
+        auto.region = region
+        auto.country = country
         let resolved = LocalFacts(profile: auto)
         let autoLabel = resolved.isEmpty ? "Automatic: this Mac's (\(TimeZone.current.identifier))"
             : resolved.zone.map { "Automatic: \($0.identifier)\(resolved.timeZoneIsGuess ? " (main zone; set yours)" : "")" }
             ?? "Automatic: unknown (add a country or pick one)"
-        return Picker("Time zone", selection: $profile.timeZone) {
+        return Picker("Time zone", selection: $timeZone) {
             Text(autoLabel).tag("")
             Divider()
             ForEach(Self.zones, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
@@ -321,6 +360,7 @@ private struct JobTab: View {
 
 private struct StoriesTab: View {
     @Binding var profile: Profile
+    @Local private var pendingDelete: Story?
 
     var body: some View {
         if profile.stories.isEmpty {
@@ -343,32 +383,73 @@ private struct StoriesTab: View {
             }
             List {
                 ForEach($profile.stories) { $story in
-                    DisclosureGroup {
-                        VStack(alignment: .leading, spacing: 6) {
-                            field("Situation", $story.situation)
-                            field("Task", $story.task)
-                            field("Action", $story.action)
-                            field("Result", $story.result)
-                            TextField("Tags (comma separated)", text: Binding(
-                                get: { story.tags.joined(separator: ", ") },
-                                set: { story.tags = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }))
-                            HStack {
-                                Toggle("Invented", isOn: $story.invented)
-                                Spacer()
-                                Button("Delete", role: .destructive) { profile.stories.removeAll { $0.id == story.id } }
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    } label: {
-                        HStack {
-                            TextField("Title", text: $story.title).font(.headline)
-                            if story.invented { Text("invented").font(.caption).foregroundStyle(.orange) }
-                        }
-                    }
+                    StoryRow(story: $story) { pendingDelete = story }
                 }
             }
         }
         .padding(.top, 8)
+        .confirmationDialog("Delete story “\(pendingDelete?.title ?? "")”?", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let s = pendingDelete { profile.stories.removeAll { $0.id == s.id } }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        }
+    }
+}
+
+private struct StoryRow: View {
+    @Binding var story: Story
+    var onDelete: () -> Void
+    @Local private var tagsText = ""
+    @FocusState private var editingTags: Bool
+
+    var body: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 6) {
+                field("Situation", $story.situation)
+                field("Task", $story.task)
+                field("Action", $story.action)
+                field("Result", $story.result)
+                TextField("Tags (comma separated)", text: $tagsText)
+                    .focused($editingTags)
+                    .onChange(of: editingTags) { _, editing in
+                        if !editing { commitTags() }
+                    }
+                    .onSubmit { commitTags() }
+                    .onChange(of: tagsText) {
+                        story.tags = Self.parseTags(tagsText)
+                    }
+                HStack {
+                    Toggle("Invented", isOn: $story.invented)
+                    Spacer()
+                    Button("Delete", role: .destructive) { onDelete() }
+                }
+            }
+            .padding(.vertical, 4)
+        } label: {
+            HStack {
+                TextField("Title", text: $story.title).font(.headline)
+                if story.invented { Text("invented").font(.caption).foregroundStyle(.orange) }
+            }
+        }
+        .onAppear { tagsText = story.tags.joined(separator: ", ") }
+        .onChange(of: story.tags) { _, tags in
+            if !editingTags && Self.parseTags(tagsText) != tags {
+                tagsText = tags.joined(separator: ", ")
+            }
+        }
+    }
+
+    private func commitTags() {
+        let parsed = Self.parseTags(tagsText)
+        story.tags = parsed
+        tagsText = parsed.joined(separator: ", ")
+    }
+
+    private static func parseTags(_ s: String) -> [String] {
+        s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     private func field(_ label: String, _ text: Binding<String>) -> some View {
@@ -382,6 +463,7 @@ private struct StoriesTab: View {
 private struct DocsTab: View {
     @Binding var profile: Profile
     @Local private var error: String?
+    @Local private var pendingRemove: ContextDoc?
 
     var body: some View {
         if profile.extraDocs.isEmpty {
@@ -424,7 +506,7 @@ private struct DocsTab: View {
                 ForEach($profile.extraDocs) { $doc in
                     DisclosureGroup {
                         TextArea(text: $doc.text, placeholder: "Write or paste the note here.", minHeight: 140)
-                        Button("Remove", role: .destructive) { profile.extraDocs.removeAll { $0.id == doc.id } }
+                        Button("Remove", role: .destructive) { pendingRemove = doc }
                     } label: {
                         TextField("Name", text: $doc.name)
                     }
@@ -432,12 +514,21 @@ private struct DocsTab: View {
             }
         }
         .padding(.top, 8)
+        .confirmationDialog("Remove “\(pendingRemove?.name ?? "")”?", isPresented: Binding(
+            get: { pendingRemove != nil }, set: { if !$0 { pendingRemove = nil } }), titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                if let d = pendingRemove { profile.extraDocs.removeAll { $0.id == d.id } }
+                pendingRemove = nil
+            }
+            Button("Cancel", role: .cancel) { pendingRemove = nil }
+        }
     }
 }
 
 private struct PrepTab: View {
     @Environment(AppState.self) private var state
     @Binding var profile: Profile
+    var flush: () -> Void = {}
     @Local private var generating = false
     @Local private var received = 0
     @Local private var error: String?
@@ -488,6 +579,7 @@ private struct PrepTab: View {
     }
 
     private func generate() {
+        flush()
         generating = true
         error = nil
         received = 0
@@ -552,10 +644,10 @@ private struct PrepContent: View {
                 }
             }
             Section("Questions to ask them") {
-                ForEach(prep.questionsToAsk, id: \.self) { Text("• \($0)") }
+                ForEach(Array(prep.questionsToAsk.enumerated()), id: \.offset) { _, q in Text("• \(q)") }
             }
             Section("Compensation") {
-                ForEach(prep.salaryTalkingPoints, id: \.self) { MarkedTextView.window("• \($0)", size: 12) }
+                ForEach(Array(prep.salaryTalkingPoints.enumerated()), id: \.offset) { _, s in MarkedTextView.window("• \(s)", size: 12) }
             }
             Section("Story Ledger seed (\(prep.ledger.count))") {
                 ForEach(prep.ledger) { f in
@@ -585,6 +677,7 @@ private struct ReadyTab: View {
     @Environment(AppState.self) private var state
     let id: UUID
     @Binding var profile: Profile
+    var flush: () -> Void = {}
 
     var body: some View {
         if profile.readyAnswers.isEmpty && !state.readyInProgress.contains(id) {
@@ -592,7 +685,7 @@ private struct ReadyTab: View {
                          message: (profile.isEmpty ? "Add a resume first. " : "")
                             + "Short answers for questions that come up in almost every interview, and the ones that catch people off guard. They show instantly when a question matches.") {
                 HStack {
-                    Button("Generate Ready Answers") { state.generateReadyAnswers(for: id) }
+                    Button("Generate Ready Answers") { flush(); state.generateReadyAnswers(for: id) }
                         .buttonStyle(.borderedProminent)
                         .disabled(profile.isEmpty)
                     Button("Add One") { profile.readyAnswers.append(ReadyAnswer(phase: .curveballs, prompt: "", answer: "")) }
@@ -607,6 +700,7 @@ private struct ReadyTab: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button(state.readyInProgress.contains(id) ? "Generating…" : (profile.readyAnswers.isEmpty ? "Generate ready answers" : "Refresh Ready Answers")) {
+                    flush()
                     state.generateReadyAnswers(for: id)
                 }
                 .disabled(state.readyInProgress.contains(id) || profile.isEmpty)
@@ -619,23 +713,16 @@ private struct ReadyTab: View {
                 .font(.caption).foregroundStyle(.secondary)
             List {
                 ForEach(InterviewPhase.allCases) { phase in
-                    let items = profile.readyAnswers.indices.filter { profile.readyAnswers[$0].phase == phase }
+                    let items = profile.readyAnswers.filter { $0.phase == phase }
                     if !items.isEmpty {
                         Section(phase.label) {
-                            ForEach(items, id: \.self) { i in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack {
-                                        TextField("Question", text: $profile.readyAnswers[i].prompt).font(.system(size: 12, weight: .semibold))
-                                        Picker("", selection: $profile.readyAnswers[i].phase) {
-                                            ForEach(InterviewPhase.allCases) { Text($0.label).tag($0) }
-                                        }
-                                        .labelsHidden().fixedSize()
-                                        Button(role: .destructive) { profile.readyAnswers.remove(at: i) } label: { Image(systemName: "trash") }
-                                            .buttonStyle(.borderless)
-                                    }
-                                    TextField("Answer", text: $profile.readyAnswers[i].answer, axis: .vertical).lineLimit(1...6)
-                                }
-                                .padding(.vertical, 2)
+                            ForEach(items) { item in
+                                ReadyAnswerRow(
+                                    prompt: readyBinding(item.id, \.prompt, default: ""),
+                                    phase: readyBinding(item.id, \.phase, default: .curveballs),
+                                    answer: readyBinding(item.id, \.answer, default: ""),
+                                    onDelete: { profile.readyAnswers.removeAll { $0.id == item.id } }
+                                )
                             }
                         }
                     }
@@ -643,5 +730,38 @@ private struct ReadyTab: View {
             }
         }
         .padding(.top, 8)
+    }
+
+    private func readyBinding<T>(_ itemID: UUID, _ keyPath: WritableKeyPath<ReadyAnswer, T>, default fallback: T) -> Binding<T> {
+        Binding(
+            get: { profile.readyAnswers.first(where: { $0.id == itemID })?[keyPath: keyPath] ?? fallback },
+            set: { value in
+                guard let idx = profile.readyAnswers.firstIndex(where: { $0.id == itemID }) else { return }
+                profile.readyAnswers[idx][keyPath: keyPath] = value
+            }
+        )
+    }
+}
+
+private struct ReadyAnswerRow: View {
+    @Binding var prompt: String
+    @Binding var phase: InterviewPhase
+    @Binding var answer: String
+    var onDelete: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField("Question", text: $prompt).font(.system(size: 12, weight: .semibold))
+                Picker("", selection: $phase) {
+                    ForEach(InterviewPhase.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden().fixedSize()
+                Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
+                    .buttonStyle(.borderless)
+            }
+            TextField("Answer", text: $answer, axis: .vertical).lineLimit(1...6)
+        }
+        .padding(.vertical, 2)
     }
 }

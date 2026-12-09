@@ -8,6 +8,11 @@ import SwiftUI
 /// Set IVIEW_DEBUG_VISIBLE=1 to make windows capturable (for screenshots and demos only).
 let debugVisibleToCapture = ProcessInfo.processInfo.environment["IVIEW_DEBUG_VISIBLE"] == "1"
 
+@MainActor
+func applyStealth(_ window: NSWindow) {
+    window.sharingType = debugVisibleToCapture ? .readOnly : .none
+}
+
 final class OverlayPanel: NSPanel {
     init<Content: View>(rootView: Content) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 540, height: 460),
@@ -16,7 +21,7 @@ final class OverlayPanel: NSPanel {
         isFloatingPanel = true
         level = .screenSaver
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        sharingType = debugVisibleToCapture ? .readOnly : .none
+        applyStealth(self)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
@@ -51,6 +56,11 @@ final class OverlayPanel: NSPanel {
         get { ignoresMouseEvents }
         set { ignoresMouseEvents = newValue }
     }
+
+    override func beginSheet(_ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        applyStealth(sheetWindow)
+        super.beginSheet(sheetWindow, completionHandler: handler)
+    }
 }
 
 /// Regular windows (settings, profiles, history) are also hidden from screen sharing.
@@ -60,11 +70,16 @@ final class AppWindow: NSWindow {
                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                   backing: .buffered, defer: false)
         self.title = title
-        sharingType = debugVisibleToCapture ? .readOnly : .none
+        applyStealth(self)
         isReleasedWhenClosed = false
         contentViewController = NSHostingController(rootView: rootView)
         setContentSize(size)
         center()
         setFrameAutosaveName("iView-\(title)")
+    }
+
+    override func beginSheet(_ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        applyStealth(sheetWindow)
+        super.beginSheet(sheetWindow, completionHandler: handler)
     }
 }

@@ -4,14 +4,22 @@ import Observation
 /// How serious a notice shown in the overlay is.
 enum NoticeKind { case info, warning, error }
 
+extension Notification.Name {
+    static let iViewFlushPendingSaves = Notification.Name("iViewFlushPendingSaves")
+}
+
 /// Root observable state shared by the overlay and every window.
 @MainActor
 @Observable
 final class AppState {
+    @ObservationIgnored private var suppressSettingsSave = false
+    @ObservationIgnored private var languageSwitchTask: Task<Void, Never>?
+
     var settings: AppSettings {
         didSet {
-            settings.save()
+            if !suppressSettingsSave { settings.save() }
             if settings.hotkeys != oldValue.hotkeys { registerHotkeys() }
+            if settings.priceBook != oldValue.priceBook { costs.updatePrices(settings.priceBook) }
             if settings.activeProfileID != oldValue.activeProfileID, isRunning {
                 // The UI only switches profiles between sessions; this keeps an outside change
                 // (e.g. Claude via MCP) consistent if one happens mid-session.
@@ -22,8 +30,12 @@ final class AppState {
             }
             if settings.language != oldValue.language, isRunning {
                 // Answers follow the new language immediately; transcription restarts in it too.
-                let updated = settings
-                Task { await transcriber.changeLanguage(to: updated) }
+                let updated = effectiveSettings
+                let prior = languageSwitchTask
+                languageSwitchTask = Task {
+                    await prior?.value
+                    await transcriber.changeLanguage(to: updated)
+                }
             }
         }
     }
@@ -61,6 +73,7 @@ final class AppState {
 
     struct Notice: Equatable {
         typealias Kind = NoticeKind
+        var id = UUID()
         var kind: Kind
         var text: String
     }
@@ -72,7 +85,7 @@ final class AppState {
     let profiles = ProfileStore()
     let sessions = SessionStore()
     /// Estimated costs of saved sessions and of calls outside them (Session History).
-    let costs = SessionCosts()
+    let costs: SessionCosts
     var reportsInProgress: Set<UUID> = []
     var qaInProgress: Set<UUID> = []
     private(set) var mock: MockInterviewer!
@@ -123,7 +136,9 @@ final class AppState {
     private(set) var copilot: Copilot!
 
     init() {
-        settings = AppSettings.load()
+        let loaded = AppSettings.load()
+        settings = loaded
+        costs = SessionCosts(prices: loaded.priceBook)
         transcriber = LiveTranscriber(transcript: transcript)
         copilot = Copilot(host: self)
         mock = MockInterviewer(app: self)
@@ -210,12 +225,18 @@ final class AppState {
         guard !changed.isEmpty else { return }
         let profilesDir = Store.dir("profiles").standardizedFileURL.path
         let sessionsDir = Store.dir("sessions").standardizedFileURL.path
+        let settingsPath = AppSettings.fileURL.standardizedFileURL.path
+        let usagePath = (UsageLog.shared?.url ?? Store.root.appendingPathComponent("usage.jsonl")).standardizedFileURL.path
         if changed.contains(where: { $0.hasPrefix(profilesDir) }) { profiles.reload() }
         if changed.contains(where: { $0.hasPrefix(sessionsDir) }) { sessions.reload() }
-        let disk = AppSettings.load()
-        if disk.activeProfileID != settings.activeProfileID {
-            settings.activeProfileID = disk.activeProfileID
-            if let p = activeProfile { show(.info, "Active profile changed to “\(p.name)”") }
+        if changed.contains(usagePath) { costs.refreshOutside() }
+        if changed.contains(settingsPath), let disk = Store.load(AppSettings.self, from: AppSettings.fileURL) {
+            if disk.activeProfileID != settings.activeProfileID {
+                suppressSettingsSave = true
+                settings.activeProfileID = disk.activeProfileID
+                suppressSettingsSave = false
+                if let p = activeProfile { show(.info, "Active profile changed to “\(p.name)”") }
+            }
         }
     }
 
@@ -269,6 +290,10 @@ final class AppState {
 
     /// Called after "Delete all data" so in-memory copies are dropped too.
     func dataWasReset() {
+        costs.reset()
+        queuedShots = []
+        priorRounds = []
+        localFacts = nil
         profiles.reload()
         sessions.reload()
         startWatchingData() // the old watches point at the deleted folders
@@ -284,7 +309,7 @@ final class AppState {
         guard kind != .error else { return } // errors stay until dismissed or replaced
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(kind == .info ? 4 : 8))
-            if self.notice == n { self.notice = nil }
+            if self.notice?.id == n.id { self.notice = nil }
         }
     }
 }

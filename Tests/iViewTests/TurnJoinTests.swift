@@ -15,6 +15,7 @@ struct TurnJoinTests {
     @Test(arguments: [
         "What would you look at first?", "That's the role.", "Great!", "Tell me about Kafka", "", "We use Kafka.",
         "What do you think, and why?", "That's what I'm talking about.", "Where are you from.",
+        #"He asked "Who are you?""#,
     ])
     func finished(_ text: String) {
         #expect(!TurnJoin.looksUnfinished(text))

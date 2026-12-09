@@ -58,7 +58,7 @@ Materials that the window server draws (the overlay's blur, sidebar vibrancy and
 
 ## Tests
 
-There are about 160 swift-testing tests in `Tests/iViewTests/`:
+There are over 300 swift-testing tests in `Tests/iViewTests/`:
 
 | File | Covers |
 |---|---|

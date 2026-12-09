@@ -110,13 +110,34 @@ struct Replayer {
         return original.answers == new.answers ? .same : .changed
     }
 
-    func replayDetection(_ cases: [DetectionCase]) async -> [DetectionResult] {
-        var out: [DetectionResult] = []
-        for c in cases {
-            let new = await decide(c)
-            out.append(DetectionResult(c: c, new: new, verdict: Self.verdict(original: c.original, new: new, expected: c.expected)))
+    func replayDetection(_ cases: [DetectionCase], jobs: Int = 1) async -> [DetectionResult] {
+        guard jobs > 1, cases.count > 1 else {
+            var out: [DetectionResult] = []
+            for c in cases {
+                let new = await decide(c)
+                out.append(DetectionResult(c: c, new: new, verdict: Self.verdict(original: c.original, new: new, expected: c.expected)))
+            }
+            return out
         }
-        return out
+        var results = [DetectionResult?](repeating: nil, count: cases.count)
+        var next = cases.indices.makeIterator()
+        await withTaskGroup(of: (Int, DetectionResult).self) { group in
+            func startNext() -> Bool {
+                guard let i = next.next() else { return false }
+                let c = cases[i]
+                group.addTask {
+                    let new = await decide(c)
+                    return (i, DetectionResult(c: c, new: new, verdict: Self.verdict(original: c.original, new: new, expected: c.expected)))
+                }
+                return true
+            }
+            for _ in 0..<max(1, jobs) where !startNext() { break }
+            for await (i, r) in group {
+                results[i] = r
+                _ = startNext()
+            }
+        }
+        return results.compactMap { $0 }
     }
 
     /// Model calls a detection replay would make (turns that pass the free pre-check).
@@ -147,6 +168,8 @@ struct Replayer {
         var flags: [SessionFlag]
         var rating: AnswerRating?
         var isFollowUp: Bool
+        /// Original first-draft answer before user refinements (falls back to `answer.full` when unrefined).
+        var baseline: String?
         /// The context the prompts were built from (kept for eval cases).
         var prompt: AnswerPrompt
     }
@@ -204,13 +227,14 @@ struct Replayer {
                                        conversation: Transcript.format(upTo, maxChars: AnswerPrompt.conversationChars),
                                        lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever(for: profile),
                                        rightNow: s.localFacts(at: moment)?.promptBlock(moment) ?? "")
+            let baseline = !a.refinements.isEmpty ? s.timeline.firstRefinePrevious(of: a.id) : nil
             return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,
                               plan: builder.plan(question: update?.askedFirst ?? a.question, mode: a.mode, isFollowUp: isFollowUp,
                                                  previousTier: previousTier),
                               update: update,
                               profileBrief: profile?.brief(maxResumeChars: 6_000, maxJDChars: 3_000) ?? "", wanted: rating?.wanted,
-                              flags: flags, rating: rating, isFollowUp: isFollowUp, prompt: builder)
+                              flags: flags, rating: rating, isFollowUp: isFollowUp, baseline: baseline, prompt: builder)
         }
     }
 
@@ -222,7 +246,7 @@ struct Replayer {
                 let new = try await llm.complete(c.plan.role, c.request, purpose: c.update == nil ? .full : .update)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
-                                                            first: c.answer.full, second: new)
+                                                            first: c.baseline ?? c.answer.full, second: new)
                 out.append(AnswerResult(c: c, newAnswer: new, winner: winner, reason: cmp.reason))
             } catch {
                 out.append(AnswerResult(c: c, newAnswer: "", winner: nil, reason: "", error: error.localizedDescription))
@@ -266,7 +290,7 @@ struct Replayer {
                     if !r.c.flags.isEmpty { md += "Flags: " + r.c.flags.map { [$0.category?.label, $0.signal, $0.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }.joined(separator: "; ") + "\n\n" }
                     if let w = r.c.wanted, !w.isEmpty { md += "Needed instead: \(w)\n\n" }
                     if let e = r.error { md += "Error: \(e)\n\n"; continue }
-                    md += "Judge: \(r.reason)\n\n**Original:**\n\n\(r.c.answer.full)\n\n**New:**\n\n\(r.newAnswer)\n\n"
+                    md += "Judge: \(r.reason)\n\n**Original:**\n\n\(r.c.baseline ?? r.c.answer.full)\n\n**New:**\n\n\(r.newAnswer)\n\n"
                 }
             }
             return md

@@ -175,10 +175,10 @@ final class MCPTools {
             var p = try profile(a)
             var story = Story()
             story.title = try string(a, "title")
-            story.situation = a["situation"] as? String ?? ""
+            story.situation = try string(a, "situation")
             story.task = a["task"] as? String ?? ""
-            story.action = a["action"] as? String ?? ""
-            story.result = a["result"] as? String ?? ""
+            story.action = try string(a, "action")
+            story.result = try string(a, "result")
             story.tags = a["tags"] as? [String] ?? []
             story.invented = a["invented"] as? Bool ?? false
             p.stories.append(story)
@@ -261,34 +261,58 @@ final class MCPTools {
         return s
     }
 
-    private func applyFields(_ a: [String: Any], to p: inout Profile) throws {
-        if let v = a["name"] as? String { p.name = v }
-        if let v = a["target_role"] as? String { p.targetRole = v }
-        if let v = a["company"] as? String { p.company = v }
-        if let v = a["candidate_name"] as? String { p.candidateName = v }
-        if let v = a["resume_text"] as? String { p.resumeText = v }
-        if let v = a["job_description"] as? String { p.jobDescription = v }
-        if let v = a["jd_source_url"] as? String { p.jdSourceURL = v }
-        if let v = a["company_notes"] as? String { p.companyNotes = v }
-        if let v = a["logistics"] as? String { p.logistics = v }
-        if let v = a["why_leaving"] as? String { p.whyLeaving = v }
-        if let v = a["salary_expectation"] as? String { p.screening.salary = v }
-        if let v = a["salary_currency"] as? String { p.screening.salaryCurrency = v }
-        if let v = a["salary_period"] as? String { p.screening.salaryPeriod = try Self.choice(PayPeriod.self, v, "salary_period") }
-        if let v = a["salary_basis"] as? String { p.screening.salaryBasis = try Self.choice(PayBasis.self, v, "salary_basis") }
-        for f in ScreeningFacts.fields { if let v = a[f.key] as? String { p.screening[keyPath: f.path] = v } }
-        if let v = a["custom_instructions"] as? String { p.customInstructions = v }
-        if let v = a["city"] as? String { p.city = v }
-        if let v = a["region"] as? String { p.region = v }
-        if let v = a["country"] as? String { p.country = v }
-        if let v = a["time_zone"] as? String {
-            let id = v.trimmingCharacters(in: .whitespaces)
-            guard id.isEmpty || TimeZone(identifier: id) != nil else {
-                throw MCPToolError("Unknown time zone “\(v)”. Use an IANA name like Europe/Bucharest or America/New_York.")
-            }
-            p.timeZone = id
+    private static let stringFields: [String: WritableKeyPath<Profile, String>] = [
+        "name": \.name,
+        "target_role": \.targetRole,
+        "company": \.company,
+        "candidate_name": \.candidateName,
+        "resume_text": \.resumeText,
+        "job_description": \.jobDescription,
+        "jd_source_url": \.jdSourceURL,
+        "company_notes": \.companyNotes,
+        "logistics": \.logistics,
+        "why_leaving": \.whyLeaving,
+        "custom_instructions": \.customInstructions,
+        "city": \.city,
+        "region": \.region,
+        "country": \.country,
+    ]
+
+    @discardableResult
+    private func applyFields(_ a: [String: Any], to p: inout Profile, allowing ignored: Set<String>) throws -> [String] {
+        var applied: [String] = []
+        let screeningMap = Dictionary(uniqueKeysWithValues: ScreeningFacts.fields.map { ($0.key, $0.path) })
+        func reqString(_ key: String, value: Any) throws -> String {
+            guard let s = value as? String else { throw MCPToolError("“\(key)” must be a string.") }
+            return s
         }
-        if let v = a["stage"] as? String { p.stage = try Self.choice(InterviewStage.self, v, "stage") }
+        for key in a.keys.sorted() {
+            if ignored.contains(key) { continue }
+            let raw = a[key]!
+            if let path = Self.stringFields[key] {
+                p[keyPath: path] = try reqString(key, value: raw)
+            } else if let path = screeningMap[key] {
+                p.screening[keyPath: path] = try reqString(key, value: raw)
+            } else {
+                switch key {
+                case "salary_expectation": p.screening.salary = try reqString(key, value: raw)
+                case "salary_currency": p.screening.salaryCurrency = try reqString(key, value: raw)
+                case "salary_period": p.screening.salaryPeriod = try Self.choice(PayPeriod.self, try reqString(key, value: raw), key)
+                case "salary_basis": p.screening.salaryBasis = try Self.choice(PayBasis.self, try reqString(key, value: raw), key)
+                case "time_zone":
+                    let v = try reqString(key, value: raw)
+                    let id = v.trimmingCharacters(in: .whitespaces)
+                    guard id.isEmpty || TimeZone(identifier: id) != nil else {
+                        throw MCPToolError("Unknown time zone “\(v)”. Use an IANA name like Europe/Bucharest or America/New_York.")
+                    }
+                    p.timeZone = id
+                case "stage": p.stage = try Self.choice(InterviewStage.self, try reqString(key, value: raw), key)
+                default: throw MCPToolError("Unknown profile field “\(key)”.")
+                }
+            }
+            applied.append(key)
+        }
+        return applied
     }
 
     /// One of a fixed set of values, by its raw name.
@@ -301,8 +325,11 @@ final class MCPTools {
     }
 
     private func createProfile(_ a: [String: Any]) throws -> String {
+        if let rawActive = a["set_active"], !(rawActive is Bool) {
+            throw MCPToolError("“set_active” must be a boolean.")
+        }
         var p = Profile()
-        try applyFields(a, to: &p)
+        try applyFields(a, to: &p, allowing: ["set_active"])
         p.name = try string(a, "name")
         profiles.add(p)
         if a["set_active"] as? Bool ?? true {
@@ -315,33 +342,54 @@ final class MCPTools {
 
     private func updateProfile(_ a: [String: Any]) throws -> String {
         var p = try profile(a)
-        let keys = a.keys.filter { $0 != "profile_id" }
-        guard !keys.isEmpty else { throw MCPToolError("Pass at least one field to change.") }
-        try applyFields(a, to: &p)
+        let applied = try applyFields(a, to: &p, allowing: ["profile_id"])
+        guard !applied.isEmpty else { throw MCPToolError("Pass at least one field to change.") }
         profiles.update(p)
-        return "Updated \(keys.sorted().joined(separator: ", ")) on “\(p.name)”."
+        return "Updated \(applied.joined(separator: ", ")) on “\(p.name)”."
     }
 
     private func importFile(_ a: [String: Any]) throws -> String {
         var p = try profile(a)
+        let role = a["as"] as? String
+        guard role == "resume" || role == "job_description" || role == "document" else {
+            throw MCPToolError("“as” must be resume, job_description or document.")
+        }
         let path = (try string(a, "path") as NSString).expandingTildeInPath
-        let url = URL(fileURLWithPath: path)
-        guard FileManager.default.fileExists(atPath: path) else { throw MCPToolError("No file at \(path).") }
-        let text = try DocumentImporter.text(from: url)
-        switch a["as"] as? String {
+        let resolved = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+        let storeRoot = Store.root.standardizedFileURL.resolvingSymlinksInPath().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        let blockedDirs = [storeRoot, "\(home)/.ssh", "\(home)/.aws", "\(home)/.gnupg", "\(home)/.config"]
+        for dir in blockedDirs where resolved.path == dir || resolved.path.hasPrefix(dir + "/") {
+            throw MCPToolError("Cannot import files from protected directory \(dir).")
+        }
+        let allowedExts: Set<String> = ["pdf", "docx", "doc", "rtf", "rtfd", "odt", "txt", "md", "markdown", "text", "html", "htm"]
+        let ext = resolved.pathExtension.lowercased()
+        guard allowedExts.contains(ext) else {
+            throw MCPToolError("Unsupported file type “.\(ext.isEmpty ? "none" : ext)” for import_file.")
+        }
+        guard FileManager.default.fileExists(atPath: resolved.path) else { throw MCPToolError("No file at \(path).") }
+        let vals = try resolved.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey])
+        if ext == "rtfd" {
+            guard vals.isDirectory == true else { throw MCPToolError("Not a valid .rtfd package.") }
+        } else {
+            guard vals.isRegularFile == true else { throw MCPToolError("Path is not a regular file.") }
+            guard (vals.fileSize ?? 0) <= 25_000_000 else { throw MCPToolError("File exceeds 25 MB limit.") }
+        }
+        let text = try DocumentImporter.text(from: resolved)
+        switch role {
         case "resume":
             p.resumeText = text
-            p.resumeFileName = url.lastPathComponent
+            p.resumeFileName = resolved.lastPathComponent
             ResumeFacts.parse(text).apply(to: &p)
         case "job_description":
             p.jobDescription = text
         case "document":
-            p.extraDocs.append(ContextDoc(name: url.lastPathComponent, text: text))
+            p.extraDocs.append(ContextDoc(name: resolved.lastPathComponent, text: text))
         default:
-            throw MCPToolError("“as” must be resume, job_description or document.")
+            break
         }
         profiles.update(p)
-        return "Imported \(url.lastPathComponent) (\(text.count) characters) as \(a["as"] as? String ?? "") into “\(p.name)”."
+        return "Imported \(resolved.lastPathComponent) (\(text.count) characters) as \(role ?? "") into “\(p.name)”."
     }
 
     private func listSessions(limit: Int) -> String {
@@ -354,10 +402,7 @@ final class MCPTools {
     }
 
     private func sessionText(_ a: [String: Any]) throws -> String {
-        let raw = try string(a, "session_id")
-        guard let id = UUID(uuidString: raw), let s = sessions.session(id) else {
-            throw MCPToolError("No session with id \(raw). Call list_sessions to see ids.")
-        }
+        let s = try session(a)
         var copy = s
         if !(a["include_transcript"] as? Bool ?? false) { copy.utterances = [] }
         var md = copy.markdown()
@@ -371,19 +416,39 @@ final class MCPTools {
 
     private func session(_ a: [String: Any]) throws -> SessionRecord {
         let raw = try string(a, "session_id")
-        if raw.lowercased() == "last", let s = sessions.sessions.first(where: { !$0.inProgress }) { return s }
-        guard let s = sessions.sessions.first(where: { $0.id.uuidString.lowercased().hasPrefix(raw.lowercased()) }) else {
+        if raw.lowercased() == "last" {
+            guard let s = sessions.sessions.first(where: { !$0.inProgress }) else {
+                throw MCPToolError("No finished session found. Call list_sessions to see ids.")
+            }
+            return s
+        }
+        let matches = sessions.sessions.filter { $0.id.uuidString.lowercased().hasPrefix(raw.lowercased()) }
+        guard !matches.isEmpty else {
             throw MCPToolError("No session with id \(raw). Call list_sessions to see ids.")
         }
-        return s
+        guard matches.count == 1 else {
+            throw MCPToolError("Session id prefix “\(raw)” matches \(matches.count) sessions; use more characters.")
+        }
+        return matches[0]
     }
 
     private func listFlags(_ a: [String: Any]) throws -> String {
         let only = try (a["session_id"] as? String).map { _ in try session(a) }
-        let category = (a["category"] as? String).flatMap(SessionFlag.Category.init(rawValue:))
+        var category: SessionFlag.Category?
+        if let rawCat = a["category"] as? String {
+            guard let parsed = SessionFlag.Category(rawValue: rawCat) else {
+                let valid = SessionFlag.Category.allCases.map(\.rawValue).joined(separator: ", ")
+                throw MCPToolError("Unknown category “\(rawCat)”. Use one of: \(valid).")
+            }
+            category = parsed
+        }
         let source = a["source"] as? String
+        if let source, source != "auto" && source != "user" {
+            throw MCPToolError("Unknown source “\(source)”. Use auto or user.")
+        }
         let limit = max(1, min(a["limit"] as? Int ?? 50, 500))
         var lines: [String] = []
+        var shown = 0
         for s in only.map({ [$0] }) ?? sessions.sessions {
             let flags = s.flags.filter { f in
                 (category == nil || f.category == category) && (source == nil || (source == "auto") == f.isAuto)
@@ -392,15 +457,16 @@ final class MCPTools {
             lines.append("## \(s.title) · \(s.startedAt.formatted(date: .abbreviated, time: .shortened)) · id \(s.id.uuidString) · build \(s.gitCommit.isEmpty ? "?" : s.gitCommit) · prompts \(s.promptVersion.isEmpty ? "?" : s.promptVersion)")
             let utterances = s.utterances
             for f in flags {
-                let t = Int(f.at.timeIntervalSince(s.startedAt))
+                let t = max(0, Int(f.at.timeIntervalSince(s.startedAt)))
                 var line = "- \(String(format: "%02d:%02d", t / 60, t % 60)) \(f.isAuto ? "auto \(f.signal ?? "")" : "by user (\(f.source.rawValue))"): \(f.category?.rawValue ?? "uncategorized")"
                 if !f.note.isEmpty { line += " — \(f.note)" }
                 if let id = f.answerID, let q = s.answers.first(where: { $0.id == id })?.question { line += " · answer: “\(q)”" }
                 if let id = f.utteranceID, let u = utterances.first(where: { $0.id == id }) { line += " · last words: “\(u.text.prefix(120))”" }
                 lines.append(line)
-                if lines.count >= limit { break }
+                shown += 1
+                if shown >= limit { break }
             }
-            if lines.count >= limit { break }
+            if shown >= limit { break }
         }
         return lines.isEmpty ? "No matching flags." : lines.joined(separator: "\n")
     }
@@ -411,9 +477,12 @@ final class MCPTools {
         guard let around = a["around"] as? String else {
             return "Trace: \(Tracer.traceURL(for: s.id).path)\n\n" + CopilotQA.digest(model)
         }
-        let parts = around.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { throw MCPToolError("around must be mm:ss") }
-        let center = model.start.addingTimeInterval(Double(parts[0] * 60 + parts[1]))
+        let rawParts = around.split(separator: ":", omittingEmptySubsequences: false)
+        guard rawParts.count == 2, let m = Int(rawParts[0]), let sec = Int(rawParts[1]),
+              m >= 0, (0..<60).contains(sec) else {
+            throw MCPToolError("around must be mm:ss")
+        }
+        let center = model.start.addingTimeInterval(Double(m * 60 + sec))
         let half = Double(max(5, min(a["window_seconds"] as? Int ?? 60, 900)))
         let inWindow = model.items.filter { abs($0.at.timeIntervalSince(center)) <= half }
         var out = "Window \(around) ± \(Int(half)) s of “\(s.title)”\n\n"
@@ -448,7 +517,7 @@ final class MCPTools {
         guard !cases.isEmpty else { return "Nothing to replay." }
         let replayer = Replayer(llm: LLMService.client(settings: AppSettings.load()))
         let batch = cases
-        let results = runBlocking { await replayer.replayDetection(batch) }
+        let results = runBlocking { await replayer.replayDetection(batch, jobs: CLI.detectionJobs) }
         let report = Replayer.Report(sessions: [s], detection: results)
         let dir = try? report.write()
         return report.markdown + (dir.map { "\nSaved to \($0.path)" } ?? "")
@@ -473,9 +542,10 @@ final class MCPTools {
     }
 
     func readResource(_ uri: String) -> String? {
+        guard uri.hasPrefix("iview://") else { return nil }
         profiles.reload()
         sessions.reload()
-        let parts = uri.replacingOccurrences(of: "iview://", with: "").split(separator: "/")
+        let parts = uri.dropFirst("iview://".count).split(separator: "/")
         guard parts.count == 2, let id = UUID(uuidString: String(parts[1])) else { return nil }
         switch parts[0] {
         case "profiles": return profiles.profile(id).map(profileText)

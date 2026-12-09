@@ -24,9 +24,11 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
 git -C "$ROOT" diff --quiet HEAD 2>/dev/null || COMMIT="$COMMIT-dirty"
 /usr/libexec/PlistBuddy -c "Add :IViewGitCommit string $COMMIT" "$APP/Contents/Info.plist"
-[ -f "$ROOT/Resources/AppIcon.icns" ] && cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/"
+if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
+  cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/"
+fi
 
-if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
+if security find-identity -v -p codesigning 2>/dev/null | grep -Fq "\"$IDENTITY\""; then
   echo "Signing with \"$IDENTITY\""
   codesign --force --options runtime --entitlements "$ROOT/Resources/iView.entitlements" \
     --sign "$IDENTITY" "$APP"

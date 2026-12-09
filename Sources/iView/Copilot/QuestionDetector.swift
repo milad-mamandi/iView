@@ -23,20 +23,45 @@ struct QuestionDetector {
         "go ahead", "solve", "compare", "difference between",
     ]
 
+    private static func hasQuestionMark(_ text: String) -> Bool {
+        text.contains("?") || text.contains("？") || text.contains("؟")
+    }
+
+    private static func hasNonLatinScript(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value)
+                || (0x3040...0x30FF).contains(scalar.value)
+                || (0xAC00...0xD7AF).contains(scalar.value)
+                || (0x0600...0x06FF).contains(scalar.value)
+                || (0x0400...0x04FF).contains(scalar.value)
+                || (0x0900...0x097F).contains(scalar.value)
+        }
+    }
+
+    private static func effectiveUnitCount(_ text: String) -> Int {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if hasNonLatinScript(trimmed) {
+            let spaces = trimmed.split(whereSeparator: { $0.isWhitespace }).count
+            let chars = trimmed.filter { !$0.isWhitespace && !$0.isPunctuation }.count
+            return max(spaces, chars / 2)
+        }
+        return trimmed.split(whereSeparator: { $0.isWhitespace }).count
+    }
+
     /// 0…1: how likely this text is a prompt the candidate must respond to. Detection uses it through
     /// `prefilter` and the fallback; it's also shown in the debrief and drives the `unansweredQuestion` signal.
     static func heuristicScore(_ raw: String) -> Double {
         let text = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let words = text.split(whereSeparator: { $0.isWhitespace })
-        guard words.count >= 2 || isOneWordQuestion(text) else { return 0 }
+        guard effectiveUnitCount(text) >= 2 || isOneWordQuestion(text) else { return 0 }
         var score = 0.0
-        if text.contains("?") { score += 0.6 }
+        if hasQuestionMark(text) { score += 0.6 }
         // Starters at the beginning of any sentence, e.g. "Great. So, tell me about…".
-        let sentences = text.split(whereSeparator: { ".!?".contains($0) }).map {
+        let sentences = text.split(whereSeparator: { ".!?。！？؟".contains($0) }).map {
             $0.trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))
-                .replacingOccurrences(of: "^(so|okay|ok|alright|great|cool|and|now|well|right),?\\s+", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "^(?:(?:so|okay|ok|alright|great|cool|and|now|well|right),?\\s+)+", with: "", options: .regularExpression)
         }
-        if sentences.contains(where: { s in starters.contains { s.hasPrefix($0) } }) { score += 0.5 }
+        if sentences.contains(where: { s in starters.contains { s == $0 || s.hasPrefix($0 + " ") } }) { score += 0.5 }
         if ["tell me about", "walk me through", "how would you", "what would you", "can you explain", "a time when", "a time you"]
             .contains(where: text.contains) { score += 0.3 }
         if words.count >= 12 { score += 0.15 }
@@ -49,7 +74,7 @@ struct QuestionDetector {
 
     static func isOneWordQuestion(_ text: String) -> Bool {
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard t.hasSuffix("?") else { return false }
+        guard t.hasSuffix("?") || t.hasSuffix("？") || t.hasSuffix("؟") else { return false }
         let words = t.split(whereSeparator: { $0.isWhitespace }).map { $0.trimmingCharacters(in: .punctuationCharacters) }
         return words.count == 1 && oneWordQuestions.contains(words[0])
     }
@@ -62,7 +87,7 @@ struct QuestionDetector {
     /// "Anything more"): a question ("?") or a turn of a few words. Short, and close to the last question on
     /// purpose, so it's never skipped as trivial, low-scoring or a repeat. ("I don't have anything else" isn't.)
     static func asksForMore(_ text: String) -> Bool {
-        guard text.contains("?") || text.split(whereSeparator: { $0.isWhitespace }).count <= 4 else { return false }
+        guard hasQuestionMark(text) || text.split(whereSeparator: { $0.isWhitespace }).count <= 4 else { return false }
         return text.range(of: morePattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
@@ -73,7 +98,7 @@ struct QuestionDetector {
     static func parts(_ question: String) -> Int {
         let joins = question.matchCount(of: #"\b(and|also|plus|then)\s+(what|how|why|when|where|which|who|would|could|can|do|does|did|have|has|is|are|tell|walk)\b"#,
                                     options: [.regularExpression, .caseInsensitive])
-        return 1 + joins + max(0, question.filter { $0 == "?" }.count - 1)
+        return 1 + joins + max(0, question.filter { "?？؟".contains($0) }.count - 1)
     }
 
     /// Whether `question` asks what `earlier` asked and nothing more: close enough (`isRepeat`), and no more
@@ -87,7 +112,7 @@ struct QuestionDetector {
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
         let trivial: Set<String> = ["okay", "ok", "yeah", "yes", "right", "sure", "great", "cool", "nice", "mm-hmm", "uh-huh",
                                     "got it", "perfect", "awesome", "thank you", "thanks", "i see", "interesting", "hmm", "mhm"]
-        return trivial.contains(t) || t.split(separator: " ").count < 2
+        return trivial.contains(t) || effectiveUnitCount(t) < 2
     }
 
     // MARK: LLM classification
@@ -167,7 +192,7 @@ struct QuestionDetector {
         if isShortQuestion(text) { return nil } // short, but a question: classify it
         if isTrivial(text) { return .trivial }
         // Short non-questions don't earn a model call.
-        if heuristicScore(text) < questionScore && text.split(separator: " ").count < 8 { return .lowScore }
+        if !hasNonLatinScript(text), heuristicScore(text) < questionScore && text.split(separator: " ").count < 8 { return .lowScore }
         return nil
     }
 

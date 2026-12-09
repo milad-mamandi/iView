@@ -12,19 +12,30 @@ final class Tracer: @unchecked Sendable {
     let dir: URL
 
     private let queue = DispatchQueue(label: "app.iview.trace")
-    private var handle: FileHandle?
+    private var fd: Int32 = -1
     private var knownBlobs: Set<String> = []
     private var closed = false
     /// Events that cost money (model calls, transcription), kept in memory for the live estimate.
     private let costLock = NSLock()
     private var costLog: [TraceEvent] = []
 
+    private static let fractionalISO = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let basicISO = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+
+    static func formatTimestamp(_ date: Date) -> String {
+        date.formatted(fractionalISO)
+    }
+
+    static func parseTimestamp(_ string: String) -> Date? {
+        (try? fractionalISO.parse(string)) ?? (try? basicISO.parse(string))
+    }
+
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         e.dateEncodingStrategy = .custom { date, enc in
             var c = enc.singleValueContainer()
-            try c.encode(Tracer.timestamp.string(from: date))
+            try c.encode(Tracer.formatTimestamp(date))
         }
         return e
     }()
@@ -33,16 +44,10 @@ final class Tracer: @unchecked Sendable {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .custom { dec in
             let s = try dec.singleValueContainer().decode(String.self)
-            if let date = Tracer.timestamp.date(from: s) ?? ISO8601DateFormatter().date(from: s) { return date }
+            if let date = Tracer.parseTimestamp(s) { return date }
             throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "Bad date \(s)"))
         }
         return d
-    }()
-
-    nonisolated(unsafe) static let timestamp: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
     }()
 
     static func directory(for sessionID: UUID) -> URL {
@@ -59,17 +64,26 @@ final class Tracer: @unchecked Sendable {
         let fm = FileManager.default
         try? fm.createDirectory(at: dir.appendingPathComponent("blobs"), withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("trace.jsonl")
-        if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
-        handle = try? FileHandle(forUpdating: url)
-        if let h = handle, let end = try? h.seekToEnd(), end > 0 {
-            // A crash can leave a half-written last line; start the next event on a fresh line.
-            try? h.seek(toOffset: end - 1)
-            if (try? h.read(upToCount: 1)) != Data([0x0A]) { try? h.write(contentsOf: Data([0x0A])) }
-            _ = try? h.seekToEnd()
+        let opened = Darwin.open(url.path, O_RDWR | O_APPEND | O_CREAT, 0o600)
+        if opened >= 0 {
+            fd = opened
+            let size = lseek(opened, 0, SEEK_END)
+            if size > 0 {
+                // A crash can leave a half-written last line; start the next event on a fresh line.
+                var last: UInt8 = 0
+                if pread(opened, &last, 1, size - 1) == 1, last != 0x0A {
+                    var nl: UInt8 = 0x0A
+                    _ = Darwin.write(opened, &nl, 1)
+                }
+            }
         }
         if let names = try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("blobs").path) {
             knownBlobs = Set(names.map { ($0 as NSString).deletingPathExtension })
         }
+    }
+
+    deinit {
+        if fd >= 0 { Darwin.close(fd) }
     }
 
     /// Appends an event. `at` defaults to now.
@@ -79,9 +93,10 @@ final class Tracer: @unchecked Sendable {
             costLock.withLock { costLog.append(costEvent) }
         }
         queue.async { [self] in
-            guard !closed, let handle, var line = try? Self.encoder.encode(event) else { return }
+            guard !closed, fd >= 0, var line = try? Self.encoder.encode(event) else { return }
             line.append(0x0A)
-            do { try handle.write(contentsOf: line) } catch { Log.error(.trace, "Trace write failed: \(error.localizedDescription)") }
+            let ok = Store.writeAllPOSIX(fd, line)
+            if !ok { Log.error(.trace, "Trace write failed") }
         }
     }
 
@@ -90,10 +105,14 @@ final class Tracer: @unchecked Sendable {
     func blob(_ text: String) -> String {
         let hash = Self.hash(text)
         queue.async { [self] in
-            guard !knownBlobs.contains(hash) else { return }
-            knownBlobs.insert(hash)
+            guard !closed, !knownBlobs.contains(hash) else { return }
             let url = dir.appendingPathComponent("blobs/\(hash).txt")
-            try? Data(text.utf8).write(to: url, options: .atomic)
+            do {
+                try Data(text.utf8).write(to: url, options: .atomic)
+                knownBlobs.insert(hash)
+            } catch {
+                Log.error(.trace, "Trace blob write failed: \(error.localizedDescription)")
+            }
         }
         return hash
     }
@@ -106,9 +125,11 @@ final class Tracer: @unchecked Sendable {
 
     func close() {
         queue.sync {
-            try? handle?.synchronize()
-            try? handle?.close()
-            handle = nil
+            if fd >= 0 {
+                fsync(fd)
+                Darwin.close(fd)
+                fd = -1
+            }
             closed = true
         }
     }

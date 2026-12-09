@@ -341,5 +341,27 @@ extension DataFolderTests {
         try await waitUntil { copilot.answers.first?.status == .done } // checked once the interval passed
         #expect(copilot.answers[0].question.contains("read path"))
     }
+
+    @Test func refineFailurePreservesExistingAnswer() async throws {
+        struct FailAfterFirst: Error, LocalizedError { var errorDescription: String? { "rate limited" } }
+        let host = TestHost()
+        host.llm = FakeLLM(delay: .zero, responder: { _, _ in "First working script." })
+        let copilot = host.copilot()
+        copilot.startAnswer(question: "Tell me about a project", mode: .behavioral, isFollowUp: false)
+        try await waitUntil { copilot.current?.status == .done }
+        #expect(copilot.current?.full == "First working script.")
+
+        struct FailingRefineLLM: LLMClient {
+            func model(_ role: ModelRole) -> ModelRef { ModelRef(provider: .anthropic, model: "fake") }
+            func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error> {
+                AsyncThrowingStream { $0.finish(throwing: FailAfterFirst()) }
+            }
+        }
+        host.llm = FailingRefineLLM()
+        copilot.refine("make it shorter")
+        try await waitUntil { copilot.current?.status == .failed }
+        #expect(copilot.current?.full == "First working script.")
+        #expect(copilot.current?.error != nil)
+    }
 }
 }

@@ -83,4 +83,55 @@ struct RecordedSessionTests {
         saved.answers[0].full = "text"
         #expect(RecordedSession(record: saved, timeline: b.timeline).answers.map(\.question) == ["From before tracing"])
     }
+
+    @Test func timelineEndPrefersSessionStopAndFinishedRecordKeepsEndedAt() {
+        var b = TraceBuilder()
+        b.add(TraceType.sessionStop, at: 10)
+        b.add(TraceType.notice, at: 50, ["kind": "info", "text": "post-stop flush"])
+        let tl = b.timeline
+        #expect(tl.end == b.at(10))
+
+        var saved = SessionRecord(id: b.id, startedAt: b.at(0), endedAt: b.at(10), profileName: "P", role: "", company: "", language: "en-US", utterances: [], answers: [], ledger: [])
+        saved.endReason = .completed
+        let recorded = RecordedSession(record: saved, timeline: tl)
+        #expect(recorded.record.endedAt == b.at(10))
+    }
+
+    @Test func sessionRecordTolerantDecodingPreservesValidEntriesAndEndReason() throws {
+        let ts = "2026-12-09T00:00:00Z"
+        let json = """
+        {
+          "id": "\(UUID().uuidString)",
+          "startedAt": "\(ts)",
+          "endedAt": "\(ts)",
+          "endReason": "futureReason",
+          "utterances": [{"speaker":"me","text":"hi"}, "corrupt"],
+          "flags": [{"at":"\(ts)","note":"ok"}, {"bad":1}]
+        }
+        """
+        let decoded = try Store.decoder.decode(SessionRecord.self, from: Data(json.utf8))
+        #expect(decoded.endReason == .completed)
+        #expect(decoded.utterances.count == 1 && decoded.utterances[0].text == "hi")
+        #expect(decoded.flags.count == 1 && decoded.flags[0].note == "ok")
+
+        let runningJSON = #"{"id":"\#(UUID().uuidString)","startedAt":"\#(ts)","endReason":null}"#
+        let running = try Store.decoder.decode(SessionRecord.self, from: Data(runningJSON.utf8))
+        #expect(running.endReason == nil)
+    }
+
+    @Test func signalDetectorFlagsEarlySupersedeAndFormatsSubMinuteSilence() {
+        var b = TraceBuilder()
+        let first = b.answer(at: 5, question: "Q1?", trigger: "early")
+        let next = UUID()
+        b.add(TraceType.answerCancelled, at: 8, answer: first, ["supersededBy": .id(next)])
+        b.utterance(.interviewer, "Turn 1", from: 15, to: 16)
+        b.add(TraceType.audioSilent, at: 50, ["speaker": "me", "state": "silent", "since": .string(Tracer.formatTimestamp(b.at(10)))])
+        b.add(TraceType.audioSilent, at: 50, ["speaker": "me", "state": "resumed"])
+        var th = SignalDetector.Thresholds()
+        th.silentSeconds = 30
+        th.silentOtherTurns = 1
+        let flags = SignalDetector.flags(in: b.timeline, thresholds: th)
+        #expect(flags.contains { $0.signal == "supersededQuickly" && $0.answerID == first })
+        #expect(flags.contains { $0.signal == "silentChannel" && $0.note.contains("40 s") })
+    }
 }

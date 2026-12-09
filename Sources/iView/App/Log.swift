@@ -44,7 +44,7 @@ enum Log {
         case .error: logger.error("\(message, privacy: .public)")
         }
         guard mirrorFiles, level == .warning || level == .error else { return }
-        let line = "\(Tracer.timestamp.string(from: Date())) [\(level.rawValue)] [\(c.rawValue)] \(message)\n"
+        let line = "\(Tracer.formatTimestamp(Date())) [\(level.rawValue)] [\(c.rawValue)] \(message)\n"
         fileQueue.async { append(line) }
     }
 
@@ -59,12 +59,10 @@ enum Log {
 
     private static func append(_ line: String) {
         let url = fileURL()
-        let fm = FileManager.default
-        if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
-        guard let h = try? FileHandle(forWritingTo: url) else { return }
-        defer { try? h.close() }
-        _ = try? h.seekToEnd()
-        try? h.write(contentsOf: Data(line.utf8))
+        let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        _ = Store.writeAllPOSIX(fd, Data(line.utf8))
     }
 
     /// Deletes log files older than `days`.

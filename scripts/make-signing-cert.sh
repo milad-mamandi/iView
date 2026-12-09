@@ -5,7 +5,7 @@
 set -euo pipefail
 
 NAME="iView Local Signing"
-if security find-identity -v -p codesigning | grep -q "\"$NAME\""; then
+if security find-identity -v -p codesigning | grep -Fq "\"$NAME\""; then
   echo "\"$NAME\" already exists."
   exit 0
 fi

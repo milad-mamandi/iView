@@ -54,7 +54,7 @@ struct SessionFlag: Codable, Hashable, Identifiable {
     }
 
     var traceData: [String: TraceValue] {
-        ["flag": .id(id), "at": .string(Tracer.timestamp.string(from: at)), "source": .string(source.rawValue),
+        ["flag": .id(id), "at": .string(Tracer.formatTimestamp(at)), "source": .string(source.rawValue),
          "category": .s(category?.rawValue), "signal": .s(signal), "note": .string(note),
          "answer": .id(answerID), "utterance": .id(utteranceID)]
     }

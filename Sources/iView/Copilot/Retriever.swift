@@ -71,12 +71,39 @@ struct Retriever {
         return chunks
     }
 
-    /// Splits text into ~700-character chunks on paragraph boundaries.
+    /// Splits text into ~700-character chunks on paragraph boundaries (sub-splitting long paragraphs).
     static func split(_ text: String, source: String, target: Int = 700) -> [Chunk] {
         let paras = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         var out: [Chunk] = []
         var current = ""
         for p in paras {
+            if p.count > target {
+                if !current.isEmpty {
+                    out.append(Chunk(source: source, text: current))
+                    current = ""
+                }
+                var fragment = ""
+                for word in p.split(whereSeparator: \.isWhitespace) {
+                    if !fragment.isEmpty && fragment.count + word.count + 1 > target {
+                        out.append(Chunk(source: source, text: fragment))
+                        fragment = ""
+                    }
+                    fragment += (fragment.isEmpty ? "" : " ") + word
+                }
+                if !fragment.isEmpty {
+                    if fragment.count > target {
+                        var start = fragment.startIndex
+                        while start < fragment.endIndex {
+                            let end = fragment.index(start, offsetBy: target, limitedBy: fragment.endIndex) ?? fragment.endIndex
+                            out.append(Chunk(source: source, text: String(fragment[start..<end])))
+                            start = end
+                        }
+                    } else {
+                        current = fragment
+                    }
+                }
+                continue
+            }
             if current.count + p.count > target, !current.isEmpty {
                 out.append(Chunk(source: source, text: current))
                 current = ""
@@ -89,7 +116,9 @@ struct Retriever {
 
     private static let stop: Set<String> = ["the", "and", "for", "you", "your", "with", "that", "this", "have", "are", "was", "were",
                                             "what", "how", "why", "when", "can", "about", "tell", "would", "could", "from", "they",
-                                            "their", "there", "been", "into", "also", "our", "will", "did", "does", "any", "some"]
+                                            "their", "there", "been", "into", "also", "our", "will", "did", "does", "any", "some",
+                                            "is", "to", "in", "of", "on", "at", "by", "an", "as", "or", "it", "we", "be", "do",
+                                            "my", "so", "if", "no", "up", "us", "he", "me"]
 
     /// Jaccard overlap of the content words of two texts (1 = same words). Two texts without
     /// content words count as identical only if they're equal.
@@ -103,7 +132,7 @@ struct Retriever {
         text.lowercased()
             .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == "#") })
             .map(String.init)
-            .filter { $0.count > 2 && !stop.contains($0) }
+            .filter { ($0.count >= 2 || $0.contains("#") || $0.contains("+")) && !stop.contains($0) }
     }
 
     func search(_ query: String, k: Int = 6) -> [Chunk] {

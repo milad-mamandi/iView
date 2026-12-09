@@ -67,12 +67,16 @@ final class Transcript {
             // The interviewer went on: the held turn waits again from now, so speech that never becomes final
             // (an engine that only ends turns after a final) can't keep it open for good.
             if !text.isEmpty, holds[speaker] != nil { hold(speaker) }
-            if open[speaker] == nil, heardSince[speaker] == nil { heardSince[speaker] = now }
+            if !text.isEmpty, open[speaker] == nil, heardSince[speaker] == nil { heardSince[speaker] = now }
             interim[speaker] = text
             onText?(speaker, text, true)
         case .final(let text):
             resume(speaker)
             interim[speaker] = nil
+            if text.isEmpty {
+                if open[speaker] == nil { heardSince[speaker] = nil }
+                return
+            }
             if let i = open[speaker], utterances.indices.contains(i) {
                 utterances[i].text += (utterances[i].text.isEmpty ? "" : " ") + text
                 utterances[i].end = now
@@ -89,7 +93,11 @@ final class Transcript {
             onText?(speaker, text, false)
         case .utteranceEnd:
             heardSince[speaker] = nil
-            guard holds[speaker] == nil, let i = open[speaker], utterances.indices.contains(i) else { return }
+            guard holds[speaker] == nil else { return }
+            guard let i = open[speaker], utterances.indices.contains(i) else {
+                interim[speaker] = nil
+                return
+            }
             let pending = interim[speaker] ?? ""
             let text = pending.isEmpty ? utterances[i].text : utterances[i].text + " " + pending
             if TurnJoin.wait(after: text, from: speaker) > 0 {
@@ -129,13 +137,25 @@ final class Transcript {
         }
     }
 
-    private func endTurn(_ speaker: Speaker) {
-        guard let i = open.removeValue(forKey: speaker), utterances.indices.contains(i) else { return }
+    /// Finalizes all open and held turns during teardown without invoking `onTurnEnd`.
+    func finishOpenTurns(notify: Bool = false) {
+        for speaker in Array(holds.keys) { resume(speaker) }
+        for speaker in Array(open.keys) { endTurn(speaker, notify: notify) }
+        interim.removeAll()
+        heardSince.removeAll()
+    }
+
+    private func endTurn(_ speaker: Speaker, notify: Bool = true) {
+        guard let i = open.removeValue(forKey: speaker), utterances.indices.contains(i) else {
+            interim[speaker] = nil
+            return
+        }
         if let pending = interim.removeValue(forKey: speaker), !pending.isEmpty {
-            utterances[i].text += " " + pending
+            utterances[i].text += (utterances[i].text.isEmpty ? "" : " ") + pending
+            utterances[i].end = max(utterances[i].end, Date())
         }
         Trace.log(TraceType.sttTurnEnd, Self.traceData(utterances[i]))
-        onTurnEnd?(utterances[i])
+        if notify { onTurnEnd?(utterances[i]) }
     }
 
     /// Adds a typed question as if the interviewer had said it (manual mode / mock interview).
@@ -170,12 +190,26 @@ final class Transcript {
                 lines.append("\(speaker == .me ? "CANDIDATE" : "INTERVIEWER") (still speaking): \(text)")
             }
         }
-        var out = ""
+        var kept: [String] = []
+        var total = 0
         for line in lines.reversed() {
-            if out.count + line.count > maxChars { break }
-            out = line + "\n" + out
+            let added = line.count + (kept.isEmpty ? 0 : 1)
+            if total + added > maxChars {
+                if kept.isEmpty, maxChars > 0 {
+                    if let colon = line.range(of: ": ") {
+                        let prefix = String(line[..<colon.upperBound])
+                        let budget = maxChars - prefix.count
+                        kept.append(budget > 0 ? prefix + String(line.suffix(budget)) : String(line.suffix(maxChars)))
+                    } else {
+                        kept.append(String(line.suffix(maxChars)))
+                    }
+                }
+                break
+            }
+            kept.append(line)
+            total += added
         }
-        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return kept.reversed().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func lastUtterance(of speaker: Speaker) -> Utterance? { utterances.last { $0.speaker == speaker } }
@@ -187,7 +221,7 @@ final class Transcript {
 
     static func traceData(_ u: Utterance) -> [String: TraceValue] {
         ["utterance": .id(u.id), "speaker": .string(u.speaker.traceName), "text": .string(u.text),
-         "start": .string(Tracer.timestamp.string(from: u.start)), "end": .string(Tracer.timestamp.string(from: u.end))]
+         "start": .string(Tracer.formatTimestamp(u.start)), "end": .string(Tracer.formatTimestamp(u.end))]
     }
 }
 

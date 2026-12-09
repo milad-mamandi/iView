@@ -156,6 +156,7 @@ final class InterviewSession {
             r.notes = saved.notes
             r.ratings = saved.ratings
             r.report = saved.report
+            r.qa = saved.qa
         }
         return r
     }

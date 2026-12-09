@@ -9,7 +9,7 @@ import SwiftUI
 @MainActor
 enum Snapshot {
     static let directory: URL? = ProcessInfo.processInfo.environment["IVIEW_SNAPSHOT_DIR"]
-        .map { URL(fileURLWithPath: $0, isDirectory: true) }
+        .flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
 
     static func run(state: AppState, windows: WindowManager, overlay: NSWindow, statusMenu: NSMenu) {
         guard let directory else { return }
@@ -103,6 +103,7 @@ enum Snapshot {
     private static func render(_ name: String, _ size: NSSize, _ view: some View) async {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
                               backing: .buffered, defer: false)
+        applyStealth(window)
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: view)
         window.setContentSize(size)

@@ -35,7 +35,9 @@ enum TurnJoin {
     /// Whether a turn's text ends mid-sentence: on a comma, dash, colon or trailing dots, or on a word a
     /// sentence doesn't end on. "?" and "!" are finished; "." is finished unless it follows a word in `neverLast`.
     static func looksUnfinished(_ text: String) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = t.last, "\"”’')".contains(last) { t.removeLast() }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let last = t.last else { return false }
         if t.hasSuffix("...") || t.hasSuffix("…") { return true }
         if ",;:-–—".contains(last) { return true }

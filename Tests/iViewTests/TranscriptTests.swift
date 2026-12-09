@@ -63,4 +63,29 @@ import Foundation
         #expect(s.contains("line 49"))
         #expect(!s.contains("line 0\n"))
     }
+
+    @Test func formattedKeepsTailWhenSingleUtteranceExceedsMaxChars() {
+        let t = Transcript()
+        let long = String(repeating: "word ", count: 40) + "FINAL_QUESTION?"
+        t.apply(.final(long), from: .interviewer)
+        let s = t.formatted(maxChars: 80)
+        #expect(s.hasPrefix("INTERVIEWER: "))
+        #expect(s.contains("FINAL_QUESTION?"))
+        #expect(s.count <= 80)
+    }
+
+    @Test func utteranceEndClearsOrphanInterimAndFinishOpenTurnsDoesNotNotify() {
+        let t = Transcript()
+        var ended: [Utterance] = []
+        t.onTurnEnd = { ended.append($0) }
+        t.apply(.interim("only interim"), from: .interviewer)
+        t.apply(.utteranceEnd, from: .interviewer)
+        #expect(t.interim[.interviewer] == nil)
+
+        t.apply(.final("open turn"), from: .interviewer)
+        t.finishOpenTurns(notify: false)
+        #expect(ended.isEmpty)
+        #expect(t.openUtterance(of: .interviewer) == nil)
+        #expect(t.utterances.last?.text == "open turn")
+    }
 }

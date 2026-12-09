@@ -25,6 +25,8 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
     @ObservationIgnored private let synth = AVSpeechSynthesizer()
     @ObservationIgnored private var advanceTask: Task<Void, Never>?
     @ObservationIgnored private var lastMyText = Date()
+    @ObservationIgnored private var runID = UUID()
+    @ObservationIgnored private var activeUtterance: AVSpeechUtterance?
 
     init(app: AppState) {
         self.app = app
@@ -35,21 +37,36 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
     func start(_ config: Config) {
         guard !app.isRunning else { return } // a mock is its own session
         self.config = config
+        let id = UUID()
+        runID = id
         asked = 0
+        currentQuestion = ""
+        speaking = false
+        activeUtterance = nil
         active = true
         app.startSession(mock: true)
         // Start refuses while the last session is still saving: then there's no mock either.
         guard app.isRunning else { active = false; return }
+        advanceTask?.cancel()
         advanceTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, active, runID == id else { return }
             await askNext()
         }
     }
 
-    func end() {
+    private func resetPlaybackAndTasks() {
+        runID = UUID()
         advanceTask?.cancel()
+        advanceTask = nil
         synth.stopSpeaking(at: .immediate)
+        speaking = false
+        activeUtterance = nil
+        currentQuestion = ""
+    }
+
+    func end() {
+        resetPlaybackAndTasks()
         guard active else { return }
         active = false
         app.stopSession()
@@ -57,8 +74,7 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
 
     /// The session ended underneath the mock (a failed start, or a stop from elsewhere): stop asking.
     func sessionEnded() {
-        advanceTask?.cancel()
-        synth.stopSpeaking(at: .immediate)
+        resetPlaybackAndTasks()
         active = false
     }
 
@@ -66,10 +82,11 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
     func candidateFinishedTurn() {
         guard active, !speaking, !generating else { return }
         lastMyText = Date()
+        let id = runID
         advanceTask?.cancel()
         advanceTask = Task {
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, active, Date().timeIntervalSince(lastMyText) >= 2.9 else { return }
+            guard !Task.isCancelled, active, runID == id, Date().timeIntervalSince(lastMyText) >= 2.9 else { return }
             await askNext()
         }
     }
@@ -77,23 +94,34 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
     func candidateIsSpeaking() {
         lastMyText = Date()
         advanceTask?.cancel()
+        advanceTask = nil
     }
 
     func repeatQuestion() { say(currentQuestion) }
 
     func skip() {
+        guard active else { return }
         advanceTask?.cancel()
-        Task { await askNext() }
+        synth.stopSpeaking(at: .immediate)
+        speaking = false
+        activeUtterance = nil
+        let id = runID
+        advanceTask = Task {
+            guard !Task.isCancelled, active, runID == id else { return }
+            await askNext()
+        }
     }
 
     private func askNext() async {
         guard active, !generating else { return }
+        let id = runID
         if asked >= config.questionCount {
             let closing = "That's all my questions. Thanks for your time today. Your report will be ready in Session History."
             currentQuestion = closing
             _ = app.transcript.addManual(closing, speaker: .interviewer)
             say(closing)
             try? await Task.sleep(for: .seconds(config.speak ? 6 : 1))
+            guard !Task.isCancelled, active, runID == id else { return }
             end()
             return
         }
@@ -108,13 +136,14 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         do {
             let q = try await app.llm.complete(.main, LLMRequest(system: system, messages: [.user(user)], maxTokens: 600, effort: .low), purpose: .mock)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard active, !q.isEmpty else { return }
+            guard !Task.isCancelled, active, runID == id, !q.isEmpty else { return }
             asked += 1
             currentQuestion = q
             let u = app.transcript.addManual(q, speaker: .interviewer)
             if config.showHints { app.copilot.startAnswer(question: u.text, mode: Self.mode(for: config.stage), isFollowUp: false) }
             say(q)
         } catch {
+            guard active, runID == id else { return }
             app.show(.error, "Mock interviewer failed: \(error.localizedDescription)")
         }
     }
@@ -139,9 +168,11 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
 
     private func say(_ text: String) {
         guard config.speak, !text.isEmpty else { return }
+        synth.stopSpeaking(at: .immediate)
         let u = AVSpeechUtterance(string: text)
         u.voice = AVSpeechSynthesisVoice(language: app.settings.language)
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.02
+        activeUtterance = u
         speaking = true
         synth.speak(u)
     }
@@ -159,10 +190,18 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.speaking = false }
+        Task { @MainActor in
+            guard self.activeUtterance === utterance else { return }
+            self.activeUtterance = nil
+            self.speaking = false
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.speaking = false }
+        Task { @MainActor in
+            guard self.activeUtterance === utterance else { return }
+            self.activeUtterance = nil
+            self.speaking = false
+        }
     }
 }

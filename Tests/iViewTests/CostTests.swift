@@ -49,6 +49,27 @@ import Testing
         #expect(SessionCost.format(0) == "$0.00")
         #expect(SessionCost.format(0.004) == "<$0.01")
         #expect(SessionCost.format(1.234) == "$1.23")
+        #expect(SessionCost.format(-1) == "$0.00")
+        #expect(SessionCost.format(.nan) == "$0.00")
+    }
+
+    @Test func clampsNegativeAndNaNPricesAndScalesLongCacheRead() throws {
+        let clamped = ModelPrice(-2, .nan, cacheRead: -0.5, longInput: .infinity)
+        #expect(clamped.input == 0 && clamped.output == 0 && clamped.cacheRead == 0 && clamped.longInput == 0)
+
+        let decoded = try JSONDecoder().decode(ModelPrice.self, from: Data(#"{"input":-3,"output":5}"#.utf8))
+        #expect(decoded.input == 0 && decoded.output == 5)
+
+        // Gemini 2.5 Pro long tier doubles input ($1.25 -> $2.50), so cacheRead ($0.31) scales proportionally to $0.62/M.
+        let longCost = book.cost(provider: "gemini", model: "gemini-2-5-pro", input: 0, output: 0, cacheRead: 250_000, cacheWrite: 0)
+        #expect(abs((longCost ?? 0) - 0.155) < 1e-9)
+
+        #expect(PriceBook.normalize("qwen/qwen-2.5:7b") == "qwen-2-5")
+        #expect(book.price(provider: "openrouter", model: "meta-llama/llama-3.3:free")?.input == 0)
+
+        var withNormalizedOverride = PriceBook()
+        withNormalizedOverride.overrides["claude-sonnet-5-5"] = ModelPrice(7, 9)
+        #expect(withNormalizedOverride.price(provider: "openrouter", model: "anthropic/claude-sonnet-5.5")?.input == 7)
     }
 }
 
@@ -84,6 +105,19 @@ import Testing
         let cost = SessionCost(events: b.events, prices: PriceBook())
         #expect(abs(cost.speechMinutes - 20) < 1e-9) // 10 minutes × 2 streams
         #expect(abs(cost.speech - 20 * 0.0077) < 1e-9)
+    }
+
+    @Test func sttEngineErrorClosesDeepgramBillingAndFreeOrNilTokenCallsAreNotUnpriced() {
+        var b = TraceBuilder()
+        b.add(TraceType.sttEngine, at: 0, ["state": "started", "engine": "Deepgram", "mic": true, "systemAudio": false])
+        b.add(TraceType.sttEngine, at: 120, ["state": "error", "error": "dropped"])
+        b.add(TraceType.sessionStop, at: 600, [:])
+        call(&b, "ol", at: 10, model: "llama3.2", provider: "ollama", input: nil, output: nil)
+        call(&b, "cx", at: 20, end: TraceType.llmCancelled, input: nil, output: nil)
+        call(&b, "uk", at: 30, model: "mystery-model", input: nil, output: nil)
+        let cost = SessionCost(events: b.events, prices: PriceBook())
+        #expect(abs(cost.speechMinutes - 2) < 1e-9)
+        #expect(cost.calls == 3 && cost.unpricedCalls == 1)
     }
 
     @Test func liveSessionsCountSpeechUntilNow() {

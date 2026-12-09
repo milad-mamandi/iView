@@ -83,13 +83,14 @@ final class Copilot {
     @ObservationIgnored private var lastSpokeAt: Date?
     @ObservationIgnored private var lastProgressAt = Date()
 
-    @ObservationIgnored private var tasks: [UUID: [Task<Void, Never>]] = [:]
+    @ObservationIgnored private var tasks: [UUID: [(purpose: LLMPurpose, task: Task<Void, Never>)]] = [:]
     @ObservationIgnored private var plans: [UUID: AnswerPlan] = [:]
     @ObservationIgnored private var tracker: TeleprompterTracker?
     @ObservationIgnored private var trackedPoints: [ScriptPoint] = []
     @ObservationIgnored private var retriever = Retriever(profile: nil)
     @ObservationIgnored private var retrieverProfile: Profile?
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
+    @ObservationIgnored private var noteTask: Task<Void, Never>?
     /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
     @ObservationIgnored private var early: EarlyAnswer?
     /// The early checks of the turn checked last.
@@ -137,7 +138,9 @@ final class Copilot {
     /// already made in this interview while swapping the old profile's prep facts for the new one's.
     func profileDidChange() {
         let profile = host.sessionContext.profile
-        ledger = LedgerBuilder.ledger(before: .distantFuture, answers: answers, profile: profile)
+        ledger = LedgerBuilder.ledger(before: .distantFuture,
+                                      answers: answers.filter { $0.status == .done || ($0.status == .failed && !$0.full.isEmpty) },
+                                      profile: profile)
         adopt(profile, force: true)
     }
 
@@ -222,6 +225,11 @@ final class Copilot {
         classifyTask = Task {
             let detection = await detector.decide(input, answerNow: trigger == .answerNow)
             guard !Task.isCancelled else { return }
+            if trigger != .answerNow && !host.copilotSettings.autoAnswer {
+                detecting = false
+                earlyCheckWanted = false
+                return
+            }
             var extra: [String: TraceValue] = ["ms": .n(Int(Date().timeIntervalSince(started) * 1000))]
             switch trigger {
             case .earlyCheck:
@@ -288,7 +296,7 @@ final class Copilot {
         }
         guard case .answered(let question, let mode, let isFollowUp) = detection,
               !QuestionDetector.isSameQuestion(question, as: e.question) else { return (e.answer, .kept) }
-        if rewriteFromDraft(e.answer, for: question) { return (e.answer, .updated) }
+        if rewriteFromDraft(e.answer, for: question, mode: mode, isFollowUp: isFollowUp) { return (e.answer, .updated) }
         return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
     }
 
@@ -305,8 +313,15 @@ final class Copilot {
         guard !q.isEmpty else { return }
         Trace.log(TraceType.uiAction, ["action": "ask", "text": .string(q)])
         classifyTask?.cancel()
+        earlyRecheck?.cancel()
+        earlyRecheck = nil
+        early = nil
         detecting = false
-        if let lock = modeLock { startAnswer(question: q, mode: lock, isFollowUp: false, trigger: .typed); return }
+        if let lock = modeLock {
+            startAnswer(question: q, mode: lock, isFollowUp: false, trigger: .typed)
+            if earlyCheckWanted { earlyCheckWanted = false; interviewerSpoke() }
+            return
+        }
         detecting = true
         let detector = QuestionDetector(llm: host.llm)
         classifyTask = Task {
@@ -314,6 +329,7 @@ final class Copilot {
             guard !Task.isCancelled else { return }
             detecting = false
             startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: .typed)
+            if earlyCheckWanted { earlyCheckWanted = false; interviewerSpoke() }
         }
     }
 
@@ -323,6 +339,13 @@ final class Copilot {
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
                      trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil) -> UUID {
+        if trigger == .manual || trigger == .screen {
+            classifyTask?.cancel()
+            earlyRecheck?.cancel()
+            earlyRecheck = nil
+            early = nil
+            detecting = false
+        }
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
         cancelStreaming(supersededBy: answer.id)
         logTeleprompter()
@@ -348,15 +371,15 @@ final class Copilot {
         detectionNote = nil
         plans[answer.id] = plan
 
-        var started: [Task<Void, Never>] = []
+        var started: [(purpose: LLMPurpose, task: Task<Void, Never>)] = []
         if let ready {
             mutate(answer.id) { $0.instant = ready.answer }
             Trace.log(TraceType.answerReady, answerID: answer.id, ["prompt": .string(ready.prompt), "live": .bool(ready.live)])
         }
         if let instant = plan.instant {
-            started.append(stream(id: answer.id, role: .fast, into: \.instant, request: instant, purpose: .instant, finishesAnswer: false))
+            started.append((.instant, stream(id: answer.id, role: .fast, into: \.instant, request: instant, purpose: .instant, finishesAnswer: false)))
         }
-        started.append(stream(id: answer.id, role: plan.role, into: \.full, request: plan.full, purpose: .full, finishesAnswer: true))
+        started.append((.full, stream(id: answer.id, role: plan.role, into: \.full, request: plan.full, purpose: .full, finishesAnswer: true)))
         tasks[answer.id] = started
         return answer.id
     }
@@ -376,9 +399,21 @@ final class Copilot {
 
     /// Rewrites an early answer for the question as the interviewer finished it, from its draft so far
     /// (one still streaming stops first). Returns false when there's no draft to rewrite yet.
-    private func rewriteFromDraft(_ id: UUID, for question: String) -> Bool {
-        guard let i = answers.firstIndex(where: { $0.id == id }), let plan = plans[id], !answers[i].full.isEmpty else { return false }
+    private func rewriteFromDraft(_ id: UUID, for question: String, mode: InterviewMode, isFollowUp: Bool) -> Bool {
+        guard let i = answers.firstIndex(where: { $0.id == id }), var plan = plans[id], !answers[i].full.isEmpty else { return false }
         let draft = answers[i].full
+        let effectiveMode = modeLock ?? mode
+        if effectiveMode != answers[i].mode || isFollowUp {
+            let upgraded = answerPrompt(host.copilotSettings).plan(question: question, mode: effectiveMode, kind: .answer,
+                                                                  isFollowUp: isFollowUp, previousTier: plan.tier)
+            if upgraded.tier > plan.tier || (modeLock == nil && (effectiveMode == .coding || effectiveMode == .systemDesign) && effectiveMode != answers[i].mode) {
+                plan = upgraded
+                plans[id] = plan
+                answers[i].mode = effectiveMode
+                answers[i].tier = plan.tier
+                answers[i].model = host.llm.model(plan.role).model
+            }
+        }
         Trace.log(TraceType.answerUpdate, answerID: id, ["question": .string(question), "previous": Trace.blob(draft),
                                                          "partial": .bool(answers[i].isActive)])
         answers[i].question = question
@@ -396,10 +431,11 @@ final class Copilot {
         revisedAnswers.insert(id)
         mutate(id) { a in
             a.status = .streaming
+            a.error = nil
             a.verification = nil
             if draft == nil { a.full = "" }
         }
-        tasks[id] = [stream(id: id, role: role, into: \.full, request: request, purpose: purpose, finishesAnswer: true, keepingDraft: draft, previous: previous)]
+        tasks[id] = [(purpose, stream(id: id, role: role, into: \.full, request: request, purpose: purpose, finishesAnswer: true, keepingDraft: draft, previous: previous))]
     }
 
     func recap() {
@@ -444,7 +480,6 @@ final class Copilot {
                 }
                 guard !Task.isCancelled, finishesAnswer else { return }
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    if let previous { mutate(id) { $0[keyPath: key] = previous } }
                     throw LLMError.badResponse("an empty reply")
                 }
                 if draft != nil { mutate(id) { $0[keyPath: key] = text } }
@@ -453,7 +488,15 @@ final class Copilot {
             } catch {
                 guard !Task.isCancelled else { return }
                 if finishesAnswer {
-                    mutate(id) { $0.status = .failed; $0.error = error.localizedDescription }
+                    if let previous, !previous.isEmpty {
+                        mutate(id) {
+                            $0[keyPath: key] = previous
+                            $0.status = .failed
+                            $0.error = error.localizedDescription
+                        }
+                    } else {
+                        mutate(id) { $0.status = .failed; $0.error = error.localizedDescription }
+                    }
                     Trace.log(TraceType.answerFailed, answerID: id, ["error": .string(error.localizedDescription)])
                 } else {
                     Log.warning(.copilot, "Instant line failed")
@@ -463,6 +506,11 @@ final class Copilot {
     }
 
     private func didFinish(_ id: UUID) {
+        if let entries = tasks[id] {
+            for entry in entries where entry.purpose == .instant { entry.task.cancel() }
+            tasks[id] = entries.filter { $0.purpose != .instant && $0.purpose != .full }
+            if tasks[id]?.isEmpty == true { tasks[id] = nil }
+        }
         guard let a = answers.first(where: { $0.id == id }) else { return }
         Trace.log(TraceType.answerDone, answerID: id, [
             "chars": .n(a.full.count), "full": Trace.blob(a.full), "instant": a.instant.isEmpty ? .null : Trace.blob(a.instant),
@@ -487,13 +535,14 @@ final class Copilot {
                 mutate(id) { $0.verification = t.uppercased().hasPrefix("OK") ? CopilotAnswer.consistent : t }
             }
         }
-        tasks[id, default: []].append(verification)
+        tasks[id, default: []].append((.verify, verification))
     }
 
     private func recordLedger(from a: CopilotAnswer) {
         // A rewrite replaces its draft's claims rather than adding to them, as replay rebuilds the ledger.
         if revisedAnswers.remove(a.id) != nil {
-            ledger = LedgerBuilder.ledger(before: .distantFuture, answers: answers.filter { $0.status == .done },
+            ledger = LedgerBuilder.ledger(before: .distantFuture,
+                                          answers: answers.filter { $0.status == .done || ($0.status == .failed && !$0.full.isEmpty) },
                                           profile: host.sessionContext.profile)
         } else {
             ledger += LedgerBuilder.facts(from: a, existing: ledger)
@@ -506,7 +555,7 @@ final class Copilot {
     }
 
     private func cancel(_ id: UUID) {
-        tasks[id]?.forEach { $0.cancel() }
+        tasks[id]?.forEach { $0.task.cancel() }
         tasks[id] = nil
     }
 
@@ -611,9 +660,11 @@ final class Copilot {
     }
 
     private func note(_ text: String) {
+        noteTask?.cancel()
         detectionNote = text
-        Task { @MainActor in
+        noteTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
             if detectionNote == text { detectionNote = nil }
         }
     }
@@ -665,11 +716,23 @@ final class Copilot {
 
     nonisolated static func sentence(containing fragment: String, in text: String) -> String? {
         guard let r = text.range(of: fragment) else { return nil }
-        let enders: Set<Character> = [".", "!", "?", "\n"]
+        func isBoundary(at i: String.Index) -> Bool {
+            let ch = text[i]
+            if ch == "!" || ch == "?" || ch == "\n" { return true }
+            guard ch == "." else { return false }
+            let after = text.index(after: i)
+            if after == text.endIndex { return true }
+            let next = text[after]
+            return next.isWhitespace || next.isNewline || "\"”’')".contains(next)
+        }
         var start = r.lowerBound
-        while start > text.startIndex, !enders.contains(text[text.index(before: start)]) { start = text.index(before: start) }
+        while start > text.startIndex {
+            let prev = text.index(before: start)
+            if isBoundary(at: prev) { break }
+            start = prev
+        }
         var end = r.upperBound
-        while end < text.endIndex, !enders.contains(text[end]) { end = text.index(after: end) }
+        while end < text.endIndex, !isBoundary(at: end) { end = text.index(after: end) }
         if end < text.endIndex { end = text.index(after: end) }
         return String(text[start..<end]).trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-•*")))
     }

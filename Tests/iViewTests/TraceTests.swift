@@ -73,4 +73,27 @@ struct TraceTests {
         #expect(Tracer.hash("abc") == Tracer.hash("abc"))
         #expect(Tracer.hash("abc").count == 24)
     }
+
+    @Test func concurrentTracersAppendWithoutOverwritingAndFormatTimestampsSafely() async throws {
+        let id = UUID()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iview-trace-\(id.uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = Tracer(sessionID: id, start: Date(), directory: dir)
+        let b = Tracer(sessionID: id, start: Date(), directory: dir)
+
+        await withTaskGroup(of: Void.self) { group in
+            for i in 0..<25 {
+                group.addTask {
+                    let s = Tracer.formatTimestamp(Date())
+                    #expect(Tracer.parseTimestamp(s) != nil)
+                    a.log("a.\(i)", ["n": .n(i)])
+                    b.log("b.\(i)", ["n": .n(i)])
+                }
+            }
+        }
+        a.close()
+        b.close()
+        let read = Tracer.parse(try Data(contentsOf: dir.appendingPathComponent("trace.jsonl")))
+        #expect(read.count == 50)
+    }
 }

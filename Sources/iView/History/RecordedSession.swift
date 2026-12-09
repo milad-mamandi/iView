@@ -50,7 +50,9 @@ struct RecordedSession {
         }
         r.utterances = utterances
         r.answers = answers.filter { !$0.full.isEmpty }
-        r.endedAt = max(tl.end ?? start, r.endedAt)
+        if !finished {
+            r.endedAt = max(tl.end ?? start, r.endedAt)
+        }
         record = r
     }
 

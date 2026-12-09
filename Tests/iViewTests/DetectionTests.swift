@@ -108,6 +108,14 @@ import Foundation
         #expect(Detection(event: TraceEvent(t: Date(), ms: 0, type: TraceType.detectResult, answerID: nil, data: ["action": "superseded"])) == nil)
         #expect(Detection(event: TraceEvent(t: Date(), ms: 0, type: TraceType.answerStart, answerID: nil, data: [:])) == nil)
     }
+
+    @Test func wordBoundaryStartersAndUnicodeQuestions() {
+        #expect(QuestionDetector.heuristicScore("However, we decided to wait.") == 0)
+        #expect(QuestionDetector.heuristicScore("Building systems is fun.") == 0)
+        #expect(QuestionDetector.heuristicScore("Okay, so tell me about your background") >= 0.5)
+        #expect(QuestionDetector.heuristicScore("你能介绍一下你的项目经验吗？") >= 0.6)
+        #expect(QuestionDetector.prefilter("你能介绍一下你的项目经验吗？") == nil)
+    }
 }
 
 extension DataFolderTests {

@@ -110,7 +110,7 @@ enum SignalDetector {
                 let text = e["text"]?.string ?? ""
                 guard QuestionDetector.heuristicScore(text) >= th.unansweredScore else { continue }
                 // An answer started early, while the question was still being asked, counts too.
-                let asked = e["start"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+                let asked = e["start"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t
                 let from = min(asked, e.t.addingTimeInterval(-2))
                 let answered = answerStarts.contains { $0.t >= from && $0.t.timeIntervalSince(e.t) <= th.unansweredWindow }
                 if !answered {
@@ -123,7 +123,8 @@ enum SignalDetector {
         // 3. Automatic answers replaced within seconds.
         for e in events where e.type == TraceType.answerCancelled {
             guard let id = e.answerID, let start = answerStarts.first(where: { $0.answerID == id }),
-                  start["trigger"]?.string == "auto", e["supersededBy"]?.uuid != nil,
+                  start["trigger"]?.string.flatMap(AnswerTrigger.init(rawValue:))?.isAutomatic == true,
+                  e["supersededBy"]?.uuid != nil,
                   e.t.timeIntervalSince(start.t) < th.supersededWithin else { continue }
             add("supersededQuickly", .wrongQuestion, at: start.t, answer: id)
         }
@@ -186,7 +187,7 @@ enum SignalDetector {
         }
         for e in events where e.type == TraceType.audioSilent && e["state"]?.string == "silent" {
             guard let name = e["speaker"]?.string, let speaker = Speaker(traceName: name) else { continue }
-            let since = e["since"]?.string.flatMap(Tracer.timestamp.date(from:)) ?? e.t
+            let since = e["since"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t
             let recovery = events.first { $0.type == TraceType.audioSilent && $0["state"]?.string == "resumed"
                 && $0["speaker"]?.string == name && $0.t > e.t }?.t
             let resumed = recovery ?? tl.end ?? e.t
@@ -197,8 +198,9 @@ enum SignalDetector {
                 add("deadChannel", .transcriptError, at: since,
                     note: "No \(speaker == .me ? "microphone" : "interviewer") audio at all this session. Check the input device, or the call app's output device.")
             } else if seconds >= th.silentSeconds, otherTurns >= th.silentOtherTurns {
+                let label = seconds < 60 ? "\(Int(seconds.rounded())) s" : "\(Int(seconds / 60)) min"
                 add("silentChannel", .transcriptError, at: since,
-                    note: "No \(speaker == .me ? "microphone" : "interviewer") audio for \(Int(seconds / 60)) min while the other side took \(otherTurns) turns.")
+                    note: "No \(speaker == .me ? "microphone" : "interviewer") audio for \(label) while the other side took \(otherTurns) turns.")
             }
         }
 

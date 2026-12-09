@@ -31,7 +31,7 @@ struct QuickProfileSheet: View {
             section("Resume", required: true) {
                 DropZone(prompt: "Drop your resume here (PDF, Word, text…)", files: resume.map { [$0] } ?? [],
                          onFiles: { resume = $0.first; if $0.count > 1 { extras += $0.dropFirst() } },
-                         onRemove: { _ in resume = nil }, allowsMultiple: false, report: report)
+                         onRemove: { _ in resume = nil }, allowsMultiple: true, report: report)
             }
 
             section("Job description", required: false) {
@@ -138,6 +138,7 @@ private struct DropZone: View {
 
     private func pick() {
         let panel = NSOpenPanel()
+        applyStealth(panel)
         panel.allowedContentTypes = DocumentImporter.allowedTypes
         panel.allowsMultipleSelection = allowsMultiple
         NSApp.activate()

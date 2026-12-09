@@ -210,5 +210,51 @@ extension DataFolderTests {
         #expect(mockQuestions.all.isEmpty)
         #expect(app.sessions.sessions.isEmpty) // the empty session is gone
     }
+
+    @Test func resamplerDownmixesStereoAndRmsDetectsInterleavedAndInt32() throws {
+        let stereoFormat = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 2, interleaved: false))
+        let stereo = try #require(AVAudioPCMBuffer(pcmFormat: stereoFormat, frameCapacity: 480))
+        stereo.frameLength = 480
+        let ch = try #require(stereo.floatChannelData)
+        for i in 0..<480 {
+            ch[0][i] = 0
+            ch[1][i] = 0.5
+        }
+        #expect(LiveTranscriber.rms(stereo) > 0.2)
+        let resampler = AudioResampler(target: AudioResampler.speech16k)
+        let downmixed = try #require(resampler.convert(stereo))
+        #expect(LiveTranscriber.rms(downmixed) > 0.1)
+
+        let interleavedFormat = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 2, interleaved: true))
+        let interleaved = try #require(AVAudioPCMBuffer(pcmFormat: interleavedFormat, frameCapacity: 100))
+        interleaved.frameLength = 100
+        let iData = try #require(interleaved.floatChannelData)[0]
+        for i in 0..<100 {
+            iData[i * 2] = 0
+            iData[i * 2 + 1] = 0.4
+        }
+        #expect(LiveTranscriber.rms(interleaved) > 0.2)
+
+        let int32Format = try #require(AVAudioFormat(commonFormat: .pcmFormatInt32, sampleRate: 16_000, channels: 1, interleaved: false))
+        let int32Buf = try #require(AVAudioPCMBuffer(pcmFormat: int32Format, frameCapacity: 100))
+        int32Buf.frameLength = 100
+        let sData = try #require(int32Buf.int32ChannelData)[0]
+        for i in 0..<100 { sData[i] = Int32.max / 2 }
+        #expect(LiveTranscriber.rms(int32Buf) > 0.4)
+    }
+
+    @Test func changeLanguageRevertsAndReportsWhenRestartFails() async throws {
+        let fakes = FakeEngines()
+        let (t, s, _) = transcriber(fakes, stt: .deepgram)
+        var notices: [(NoticeKind, String)] = []
+        t.onNotice = { notices.append(($0, $1)) }
+        try await t.start(settings: s)
+        fakes.deepgramFails = true
+        var next = s
+        next.language = "fr-FR"
+        await t.changeLanguage(to: next)
+        #expect(notices.contains { $0.0 == .error && $0.1.contains("language") })
+        await t.stop()
+    }
 }
 }

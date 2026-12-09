@@ -63,6 +63,7 @@ struct HistoryRootView: View {
             }
         }
         .onChange(of: selection) { if selection != nil { showAsk = false; showInsights = false } }
+        .safeAreaInset(edge: .top, spacing: 0) { WindowNoticeBanner() }
     }
 }
 
@@ -148,6 +149,8 @@ private struct SessionDetail: View {
                 .disabled(state.reportsInProgress.contains(session.id) || session.utterances.isEmpty)
                 Button("Export…") { export() }
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
+                    .disabled(session.inProgress)
+                    .help(session.inProgress ? "Stop the session before deleting it" : "Delete this session")
             }
             .padding()
             SectionTabs(items: SessionSection.allCases, selection: $section) { $0.title(session) }
@@ -174,12 +177,17 @@ private struct SessionDetail: View {
 
     private func export() {
         let panel = NSSavePanel()
+        applyStealth(panel)
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         let safe = session.title.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
         panel.nameFieldStringValue = "\(safe) \(session.startedAt.formatted(.iso8601.year().month().day())).md"
         NSApp.activate()
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? session.markdown().write(to: url, atomically: true, encoding: .utf8)
+        do {
+            try session.markdown().write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            state.show(.error, "Couldn't export session: \(error.localizedDescription)")
+        }
     }
 }
 
@@ -194,10 +202,10 @@ private struct ReportTab: View {
                         Text(r.summary).padding(.leading, 8)
                     }
                 }
-                if !r.strengths.isEmpty { Section("Strengths") { ForEach(r.strengths, id: \.self) { Text("• \($0)") } } }
-                if !r.improvements.isEmpty { Section("To improve") { ForEach(r.improvements, id: \.self) { Text("• \($0)") } } }
+                if !r.strengths.isEmpty { Section("Strengths") { ForEach(Array(r.strengths.enumerated()), id: \.offset) { _, s in Text("• \(s)") } } }
+                if !r.improvements.isEmpty { Section("To improve") { ForEach(Array(r.improvements.enumerated()), id: \.offset) { _, s in Text("• \(s)") } } }
                 if !r.interviewerSignals.isEmpty {
-                    Section("Interviewer signals") { ForEach(r.interviewerSignals, id: \.self) { Text("• \($0)") } }
+                    Section("Interviewer signals") { ForEach(Array(r.interviewerSignals.enumerated()), id: \.offset) { _, s in Text("• \(s)") } }
                 }
                 Section("Question by question") {
                     ForEach(r.questions) { q in
@@ -219,7 +227,7 @@ private struct ReportTab: View {
                         }
                     }
                 }
-                if !r.nextSteps.isEmpty { Section("Next steps") { ForEach(r.nextSteps, id: \.self) { Text("• \($0)") } } }
+                if !r.nextSteps.isEmpty { Section("Next steps") { ForEach(Array(r.nextSteps.enumerated()), id: \.offset) { _, s in Text("• \(s)") } } }
                 if !r.thankYouEmail.isEmpty {
                     Section("Thank-you email draft") {
                         Text(r.thankYouEmail).textSelection(.enabled)
@@ -251,15 +259,19 @@ private struct LabeledText: View {
 private struct TranscriptTab: View {
     let session: SessionRecord
     var body: some View {
-        List(session.utterances) { u in
-            HStack(alignment: .top) {
-                Text(u.speaker == .me ? "Me" : "Interviewer")
-                    .font(.caption.bold())
-                    .foregroundStyle(u.speaker == .me ? .green : .orange)
-                    .frame(width: 74, alignment: .leading)
-                Text(u.text).textSelection(.enabled)
-                Spacer()
-                Text(u.start.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.tertiary)
+        if session.utterances.isEmpty {
+            ContentUnavailableView("No transcript yet", systemImage: "text.bubble")
+        } else {
+            List(session.utterances) { u in
+                HStack(alignment: .top) {
+                    Text(u.speaker == .me ? "Me" : "Interviewer")
+                        .font(.caption.bold())
+                        .foregroundStyle(u.speaker == .me ? .green : .orange)
+                        .frame(width: 74, alignment: .leading)
+                    Text(u.text).textSelection(.enabled)
+                    Spacer()
+                    Text(u.start.formatted(date: .omitted, time: .shortened)).font(.caption2).foregroundStyle(.tertiary)
+                }
             }
         }
     }
@@ -268,14 +280,18 @@ private struct TranscriptTab: View {
 private struct AnswersTab: View {
     let session: SessionRecord
     var body: some View {
-        List(session.answers) { a in
-            DisclosureGroup {
-                MarkedTextView.window(a.full, size: 12)
-            } label: {
-                HStack {
-                    Text(a.question).font(.system(size: 13, weight: .medium))
-                    Spacer()
-                    Text(a.mode.label).font(.caption).foregroundStyle(.secondary)
+        if session.answers.isEmpty {
+            ContentUnavailableView("No answers yet", systemImage: "sparkles")
+        } else {
+            List(session.answers) { a in
+                DisclosureGroup {
+                    MarkedTextView.window(a.full, size: 12)
+                } label: {
+                    HStack {
+                        Text(a.question).font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Text(a.mode.label).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }
@@ -285,25 +301,57 @@ private struct AnswersTab: View {
 private struct NotesTab: View {
     @Environment(AppState.self) private var state
     let session: SessionRecord
+    @Local private var notesText = ""
+    @Local private var dirty = false
+    @Local private var saveTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading) {
             Text("Your notes").font(.headline)
-            TextArea(text: Binding(get: { state.sessions.session(session.id)?.notes ?? "" }, set: { v in
-                guard var s = state.sessions.session(session.id) else { return }
-                s.notes = v
-                state.sessions.save(s)
-            }), placeholder: "How it went, what they asked, what to do differently next time.", minHeight: 120)
+            TextArea(text: Binding(
+                get: { notesText },
+                set: { v in
+                    notesText = v
+                    dirty = true
+                    saveTask?.cancel()
+                    saveTask = Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        guard !Task.isCancelled else { return }
+                        flush()
+                    }
+                }), placeholder: "How it went, what they asked, what to do differently next time.", minHeight: 120)
             Text("Claims made (Story Ledger)").font(.headline).padding(.top, 6)
-            List(session.ledger) { f in
-                HStack(alignment: .top) {
-                    Text(f.invented ? "invented" : "real").font(.caption).foregroundStyle(f.invented ? .orange : .blue)
-                        .frame(width: 54, alignment: .leading)
-                    Text("**\(f.topic):** \(f.detail)").font(.system(size: 12))
+            if session.ledger.isEmpty {
+                ContentUnavailableView("No claims recorded", systemImage: "list.bullet.rectangle")
+            } else {
+                List(session.ledger) { f in
+                    HStack(alignment: .top) {
+                        Text(f.invented ? "invented" : "real").font(.caption).foregroundStyle(f.invented ? .orange : .blue)
+                            .frame(width: 54, alignment: .leading)
+                        Text("**\(f.topic):** \(f.detail)").font(.system(size: 12))
+                    }
                 }
             }
         }
         .padding(.top, 8)
+        .onAppear {
+            notesText = state.sessions.session(session.id)?.notes ?? session.notes
+            dirty = false
+        }
+        .onChange(of: state.sessions.session(session.id)?.notes) { _, updated in
+            if let updated, !dirty { notesText = updated }
+        }
+        .onDisappear { flush() }
+        .onReceive(NotificationCenter.default.publisher(for: .iViewFlushPendingSaves)) { _ in flush() }
+    }
+
+    private func flush() {
+        saveTask?.cancel()
+        saveTask = nil
+        guard dirty else { return }
+        let text = notesText
+        dirty = false
+        state.sessions.update(session.id) { $0.notes = text }
     }
 }
 

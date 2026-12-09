@@ -81,10 +81,21 @@ import Foundation
         #expect(try GeminiProvider.parse(line) == "Answer")
     }
 
-    @Test func jsonExtraction() {
+    @Test func jsonExtraction() throws {
         let text = "Sure! ```json\n{\"a\": \"x}y\", \"b\": [1,2]}\n``` done"
         #expect(JSONExtract.firstObject(in: text) == "{\"a\": \"x}y\", \"b\": [1,2]}")
         #expect(JSONExtract.firstObject(in: "no json") == nil)
+        struct Out: Decodable { var ok: Bool }
+        #expect(try JSONExtract.decode(Out.self, from: #"Note [1]: {"ok": true}"#).ok)
+    }
+
+    @Test func sseParserHandlesMultilineAndUnicodeSeparators() {
+        var parser = SSE.Parser()
+        let raw = "data: {\"a\":\n" + "data: \"x\u{2028}y\"}\n\n"
+        var events = parser.feed(Data(raw.utf8))
+        events += parser.finish()
+        #expect(events == ["{\"a\":\n\"x\u{2028}y\"}"])
+        #expect(SSE.json(events[0])?["a"] as? String == "x\u{2028}y")
     }
 
     @Test func anthropicUsage() throws {

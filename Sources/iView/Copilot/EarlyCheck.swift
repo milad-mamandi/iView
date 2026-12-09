@@ -42,9 +42,14 @@ enum EarlyCheck {
     /// can fall mid-sentence ("…so can you walk me" | "through the ledger design."), and the rest of that
     /// sentence alone may not sound like a question.
     static func newSpeech(_ text: String, since checked: String) -> String {
-        let common = text.commonPrefix(with: checked)
-        guard common.count < text.count else { return "" }
-        let sentenceStart = common.lastIndex(where: { ".?!".contains($0) }).map { common.index(after: $0) } ?? common.startIndex
+        var idx = text.startIndex
+        var cIdx = checked.startIndex
+        while idx < text.endIndex && cIdx < checked.endIndex && text[idx] == checked[cIdx] {
+            idx = text.index(after: idx)
+            cIdx = checked.index(after: cIdx)
+        }
+        guard idx < text.endIndex else { return "" }
+        let sentenceStart = text[..<idx].lastIndex(where: { ".?!".contains($0) }).map { text.index(after: $0) } ?? text.startIndex
         return String(text[sentenceStart...]).trimmingCharacters(in: .whitespaces)
     }
 

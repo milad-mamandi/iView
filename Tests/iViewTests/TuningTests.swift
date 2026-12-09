@@ -153,6 +153,16 @@ struct InsightsTests {
         #expect(old.per10(old.count(.missedQuestion)) == 10)
         #expect(Insights.percentile([100, 200, 300, 400, 500], 0.9) == 500)
         #expect(Insights.markdown(groups).contains("| abc · prompts p1 |"))
+
+        var bNoSig = TraceBuilder()
+        let aNoSig = bNoSig.answer(at: 5, question: "Q?")
+        bNoSig.add(TraceType.llmCall, at: 5, answer: aNoSig, ["call": "c1", "purpose": "full", "model": "gpt-5", "provider": "openai"])
+        bNoSig.add(TraceType.llmDone, at: 6, answer: aNoSig, ["call": "c1", "ttftMs": 500])
+        bNoSig.add(TraceType.sessionStop, at: 20)
+        var rNoSig = RecordedSession(record: nil, timeline: bNoSig.timeline).record
+        rNoSig.endReason = .completed
+        let gNoSig = Insights.compute(sessions: [rNoSig], timeline: { _ in bNoSig.timeline })
+        #expect(Insights.markdown(gNoSig).contains("Time to first token by model:"))
     }
 }
 
@@ -242,6 +252,41 @@ struct ReplayerTests {
         let (w1, _) = try await judge.compare(question: "q", interviewer: "", profileBrief: "", wanted: nil, first: "old", second: "new", swap: false)
         let (w2, _) = try await judge.compare(question: "q", interviewer: "", profileBrief: "", wanted: nil, first: "old", second: "new", swap: true)
         #expect(w1 == 2 && w2 == 1) // "B" is `second` unswapped, `first` when swapped
+
+        let ambigLLM = FakeLLM(delay: .zero, responder: { _, _ in #"{"winner":"Actually B","scoreA":7.6,"scoreB":8.2,"reason":"ok"}"# })
+        let (ambigWinner, ambigCmp) = try await AnswerJudge(llm: ambigLLM).compare(question: "q", interviewer: "", profileBrief: "", wanted: nil, first: "old", second: "new", swap: false)
+        #expect(ambigWinner == nil && ambigCmp.scoreA == 8 && ambigCmp.scoreB == 8)
+
+        let scriptB = FakeLLM(delay: .zero, responder: { _, _ in #"{"winner":"SCRIPT B","scoreA":6,"scoreB":9,"reason":"ok"}"# })
+        let (sbWinner, _) = try await AnswerJudge(llm: scriptB).compare(question: "q", interviewer: "", profileBrief: "", wanted: nil, first: "old", second: "new", swap: false)
+        #expect(sbWinner == 2)
+    }
+
+    @Test func refinedAnswerReplaysAgainstOriginalFirstDraft() async {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Why us?", from: 1, to: 2)
+        let prev = b.blob("First unrefined draft")
+        let a = b.answer(at: 3, question: "Why us?", full: "Rewritten refined draft")
+        b.add(TraceType.answerRefine, at: 8, answer: a, ["instruction": "shorter", "previous": prev])
+        b.add(TraceType.sessionStop, at: 20)
+        var r = RecordedSession(record: nil, timeline: b.timeline).record
+        r.flags = [SessionFlag(at: b.at(9), source: .hotkey, category: .weakAnswer, answerID: a)]
+        let cases = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: true)
+        #expect(cases.count == 1 && cases[0].baseline == "First unrefined draft")
+
+        final class PromptBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var list: [String] = []
+            func add(_ s: String) { lock.withLock { list.append(s) } }
+            var items: [String] { lock.withLock { list } }
+        }
+        let seenPrompts = PromptBox()
+        let llm = FakeLLM(delay: .zero, responder: { _, req in
+            seenPrompts.add(req.messages.last?.text ?? "")
+            return req.messages.last?.text.contains("SCRIPT A") == true ? #"{"winner":"B","scoreA":5,"scoreB":9,"reason":"better"}"# : "Fresh script"
+        })
+        _ = await Replayer(llm: llm).replayAnswers(cases)
+        #expect(seenPrompts.items.contains { $0.contains("First unrefined draft") && !$0.contains("Rewritten refined draft") })
     }
 }
 
@@ -262,6 +307,7 @@ struct EvalTests {
         r.ratings = [AnswerRating(answerID: a, good: false, wanted: "mention growth")]
         let ac = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: true)[0]
         var c = EvalCase.answer(ac, wanted: "mention growth", record: r)
+        c.rightNow = "Friday afternoon, London"
         c.mustInclude = ["growth"]
         let passing = scriptedLLM(judge: #"{"score":8,"pass":true,"reason":"ok"}"#, answer: "I want more ⟦growth⟧ in scope.")
         #expect(await EvalRunner(llm: passing).run(c).pass)
@@ -271,6 +317,12 @@ struct EvalTests {
         // Round trip.
         let back = try? Store.decoder.decode(EvalCase.self, from: Store.encoder.encode(c))
         #expect(back?.id == c.id && back?.wanted == c.wanted && back?.settings == c.settings && back?.conversation == c.conversation)
+        #expect(back?.rightNow == "Friday afternoon, London")
+
+        // Older EvalCase JSON missing `rightNow` decodes with empty default.
+        let oldJSON = #"{"id":"\#(UUID().uuidString)","kind":"answer","title":"T","question":"Q?"}"#
+        let legacy = try? Store.decoder.decode(EvalCase.self, from: Data(oldJSON.utf8))
+        #expect(legacy?.rightNow == "")
     }
 }
 
@@ -282,6 +334,9 @@ struct CLIParseTests {
         #expect(try CLI.parse(["--replay", "--flagged"]).target == "last")
         #expect(throws: CLI.UsageError.self) { try CLI.parse(["--replay", "x", "--stage", "nope"]) }
         #expect(throws: CLI.UsageError.self) { try CLI.parse(["--replay", "x", "--model", "main=gpt"]) }
+        #expect(throws: CLI.UsageError.self) { try CLI.parse(["--replay", "x", "--model", "main=openai:"]) }
+        #expect(try CLI.parse(["--eval"]).mode == .eval)
+        #expect(try CLI.parse(["--costs"]).mode == .costs)
     }
 }
 
@@ -385,6 +440,13 @@ extension DataFolderTests {
         useFreshDataDir()
         let out = try #require(MCPServer().handle(#"{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"improve_copilot","arguments":{"focus":"latency"}}}"#))
         #expect(out.contains("run_detection_replay") && out.contains("Focus on: latency"))
+    }
+
+    @Test func runReportAvoidsDirectoryCollision() throws {
+        useFreshDataDir()
+        let first = try RunReport.write(markdown: "# 1", json: Data("{}".utf8), kind: "eval")
+        let second = try RunReport.write(markdown: "# 2", json: Data("{}".utf8), kind: "eval")
+        #expect(first != second && FileManager.default.fileExists(atPath: second.appendingPathComponent("results.json").path))
     }
 }
 }

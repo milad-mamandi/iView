@@ -23,7 +23,10 @@ struct OpenAIProvider: LLMProvider {
         static let mistral = Flavor(base: URL(string: "https://api.mistral.ai/v1")!)
         static let deepseek = Flavor(base: URL(string: "https://api.deepseek.com/v1")!, streamUsage: true)
         static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!, sendsOpenRouterReasoning: true)
-        static func ollama(_ root: URL) -> Flavor { Flavor(base: root.appendingPathComponent("v1")) }
+        static func ollama(_ root: URL) -> Flavor {
+            let trimmed = root.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            return Flavor(base: trimmed.hasSuffix("v1") ? root : root.appendingPathComponent("v1"))
+        }
     }
 
     let apiKey: String?
@@ -52,8 +55,11 @@ struct OpenAIProvider: LLMProvider {
         body[flavor.maxTokensKey] = request.maxTokens
         if flavor.streamUsage { body["stream_options"] = ["include_usage": true] }
         // Reasoning models accept this; others reject it, so send it only when the model name suggests one.
-        if flavor.reasoningEffort, model.hasPrefix("o") || model.contains("gpt-5") || model.contains("gpt-6") {
-            body["reasoning_effort"] = request.minimalLatency ? "minimal" : request.effort.rawValue
+        let lowerModel = model.lowercased()
+        let isGPTReasoning = lowerModel.contains("gpt-5") || lowerModel.contains("gpt-6")
+        let isOSeries = lowerModel.range(of: "^o\\d", options: .regularExpression) != nil
+        if flavor.reasoningEffort, isGPTReasoning || isOSeries {
+            body["reasoning_effort"] = request.minimalLatency ? (isGPTReasoning ? "minimal" : "low") : request.effort.rawValue
         }
         if flavor.sendsOpenRouterReasoning, let reasoning = Self.openRouterReasoning(model: model, request: request) {
             body["reasoning"] = reasoning
@@ -86,14 +92,21 @@ struct OpenAIProvider: LLMProvider {
         }
         if let model = obj["model"] as? String { usage.set { $0.servedModel = model } }
         guard let choice = (obj["choices"] as? [[String: Any]])?.first else { return nil }
-        if let reason = choice["finish_reason"] as? String { usage.set { $0.stopReason = reason } }
+        if let reason = choice["finish_reason"] as? String {
+            usage.set { $0.stopReason = reason }
+            if reason == "content_filter" { throw LLMError.refused("content_filter") }
+        }
         guard let delta = choice["delta"] as? [String: Any] else { return nil }
+        if let refusal = delta["refusal"] as? String, !refusal.isEmpty {
+            throw LLMError.refused(refusal)
+        }
         return delta["content"] as? String
     }
 
     func stream(_ request: LLMRequest, model: String) -> AsyncThrowingStream<String, Error> {
         SSE.streamPOST(url: flavor.base.appendingPathComponent("chat/completions"), headers: headers,
-                       body: body(for: request, model: model), handle: { [usage = request.usage] in try Self.parse($0, usage: usage) })
+                       body: body(for: request, model: model), usage: request.usage, timeout: request.minimalLatency ? 25 : 120,
+                       handle: { [usage = request.usage] in try Self.parse($0, usage: usage) })
     }
 
     func listModels() async throws -> [String] {

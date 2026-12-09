@@ -111,7 +111,16 @@ enum ReadyAnswers {
     except for light personal small talk. Never contradict the resume.
     """
 
-    struct Output: Decodable { var readyAnswers: [ReadyAnswer]? }
+    struct Output: Decodable {
+        var readyAnswers: [ReadyAnswer]?
+
+        private enum CodingKeys: String, CodingKey { case readyAnswers }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            readyAnswers = (try? c.decode([Lossy<ReadyAnswer>].self, forKey: .readyAnswers))?.compactMap(\.value)
+        }
+    }
 
     static func fingerprint(_ profile: Profile) -> String { Tracer.hash(source(profile)) }
 
