@@ -166,7 +166,7 @@ You don't need to know the interview type in advance. Each question's type is de
 - The optional opener gives you a single sentence while a new Balanced or Deep answer starts. Follow-ups skip the opener call.
 - Automatic short factual résumé follow-ups use Fast unless you set a résumé tier. Other follow-ups retain at least the previous tier. New questions and follow-ups select their answers immediately. Previous and Next still let you revisit earlier scripts.
 - Screenshots always go to the vision model.
-- Change any tier, or turn routing off, in Settings → Models → By question type, or from Model in the toolbar's context pill.
+- Switch between the **Default** (Claude Haiku 5.5 / Sonnet 5.5) and **Intro / Budget** (DeepSeek V4.1 Flash via OpenRouter across all roles, tuned for fast, low-cost intros and recruiter screens) presets, change any tier, or turn routing off in Settings → Models or from **Model** in the toolbar's context pill.
 
 ## What a session costs
 
@@ -183,7 +183,7 @@ What's counted:
 - **Work outside sessions:** profile prep, ready answers, autofill, asking about past sessions, replays and evals. These count toward **Total so far** (hover it to see sessions and outside work apart), not toward any one session. They're logged from this version on; earlier ones weren't recorded.
 - Not counted: anything a provider bills beyond tokens (taxes, fees, minimums).
 
-The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and DeepSeek models iView suggests. For any other model, or if your price differs, enter it in Settings → Models → Prices. Calls to a model with no price are left out of the figure: the breakdown counts them, and the overlay shows the estimate in orange with a "+" (it's at least that much). The estimate is a guide; your provider's bill is the final word. `iView --costs` prints the same figures in Terminal ([tuning.md](tuning.md#cli-reference)).
+The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and DeepSeek models iView suggests (including `deepseek/deepseek-v4.1-flash`). For any other model, or if your price differs, enter it in Settings → Models → Prices. Calls to a model with no price are left out of the figure: the breakdown counts them, and the overlay shows the estimate in orange with a "+" (it's at least that much). The estimate is a guide; your provider's bill is the final word. `iView --costs` prints the same figures in Terminal ([tuning.md](tuning.md#cli-reference)).
 
 ## Screen analysis (coding, quizzes, diagrams)
 
@@ -260,6 +260,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Answer Style | Behavioral answer method | STAR | CARL emphasizes what you learned. Freeform omits the labeled structure. |
 | Answer Style | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
 | Answer Style | Custom instructions | — | Applied to every answer |
+| Models | Preset: Default, Intro / Budget, or Custom | Default | Applies a model set to Fast, Main and Vision at once; Intro / Budget uses `deepseek/deepseek-v4.1-flash` via OpenRouter |
 | Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; the list button shows the provider's models and can refresh them |
 | Models | Use another provider when a key is missing | On | The same model through OpenRouter, else another provider you saved a key for; your resume and the conversation then go to that provider. Off: calls to a provider without a key fail. |
 | Models | By question type: on/off and a tier per type | On, speed-first (see above) | |
