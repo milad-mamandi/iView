@@ -87,8 +87,9 @@ enum ReadyAnswers {
 
     static let system = """
     You prepare a job candidate for the questions that come up in almost every interview, and the ones that catch people off \
-    guard. Write what the candidate would say: first person, natural spoken language, one to four short sentences, specific to \
-    this candidate's resume, location and the job. No preambles.
+    guard. Write what the candidate would say: first person, natural spoken language, specific to this candidate's resume, \
+    location and the job. No preambles. Keep most answers crisp (one to four short sentences), except the main self-introduction \
+    and resume walkthrough, which must be full multi-paragraph spoken scripts.
 
     \(PromptLibrary.factRules)
     """
@@ -98,7 +99,10 @@ enum ReadyAnswers {
 
     Cover, at least:
     - opening: how are you / how's your day or week going; what do you like about where you live; something you did recently (light, personal, safe).
-    - introduction: tell me about yourself (30–45 s); walk me through your resume; your current role in one sentence.
+    - introduction:
+      * "Tell me about yourself": a full 60–90 second (~140–200 words) spoken script in 3–4 distinct paragraphs separated by blank lines (\\n\\n): (1) present role, domain and core scope; (2) 2–3 concrete past highlights/projects from the resume most relevant to this job with real specifics and outcomes; (3) why this role and company right now and what you want to build next. Never compress this into one short paragraph.
+      * "Walk me through your resume": a full 90–120 second (~180–240 words) chronological narrative in 3–4 short paragraphs separated by blank lines (\\n\\n) covering career progression, key projects/outcomes, transitions and how they lead to this role.
+      * "Describe your current role in one sentence": a crisp 1–2 sentence summary.
     - background: one highlight per recent role; biggest achievement; a project you're proud of; why you're leaving; why this company and role.
     - logistics: notice period and start date; remote, hybrid or relocation; work authorization or visa; salary expectations (deflect, then anchor on the \
     profile's figure in its currency, gross or net and period; with no figure, name no number); contract types and B2B rate; working hours and time-zone \
@@ -134,7 +138,7 @@ enum ReadyAnswers {
 
     static func request(profile: Profile, settings: AppSettings) -> LLMRequest {
         let user = source(profile) + "\n" + PromptLibrary.languageRule(settings.language) + "\n\n" + outputSpec
-        return LLMRequest(system: system, messages: [.user(user)], maxTokens: 8_000, effort: .low)
+        return LLMRequest(system: system, messages: [.user(user)], maxTokens: 10_000, effort: .low)
     }
 
     static func generate(profile: Profile, settings: AppSettings, llm: any LLMClient) async throws -> [ReadyAnswer] {

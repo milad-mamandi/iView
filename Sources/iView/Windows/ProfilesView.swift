@@ -760,7 +760,7 @@ private struct ReadyAnswerRow: View {
                 Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }
                     .buttonStyle(.borderless)
             }
-            TextField("Answer", text: $answer, axis: .vertical).lineLimit(1...6)
+            TextField("Answer", text: $answer, axis: .vertical).lineLimit(1...14)
         }
         .padding(.vertical, 2)
     }

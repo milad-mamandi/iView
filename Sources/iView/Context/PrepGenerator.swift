@@ -40,7 +40,7 @@ struct PrepGenerator {
     Return ONLY one JSON object, no prose, with exactly these keys:
 
     {
-      "pitch": "A 60–90 second first-person 'tell me about yourself' script tailored to this JD: present → past highlights that match the JD → why this role/company. Use ⟪ ⟫ / ⟦ ⟧ markers.",
+      "pitch": "A 60–90 second (~140–200 words) first-person 'tell me about yourself' spoken script tailored to this JD, formatted in 3–4 distinct paragraphs separated by blank lines (\\n\\n): (1) present role and scope → (2) past highlights and outcomes that match the JD → (3) why this role/company. Use ⟪ ⟫ / ⟦ ⟧ markers.",
       "gapAnalysis": [ { "requirement": "a key JD requirement", "evidence": "what in the resume proves it, or 'none'", "status": "strong | partial | gap", "bridge": "how the candidate should talk about it, including a concrete example (invented if needed, marked ⟦ ⟧)" } ],
       "stories": [ { "title": "short name", "situation": "...", "task": "...", "action": "what I specifically did, with technical detail", "result": "quantified outcome", "tags": ["leadership","conflict","failure","ownership","impact","ambiguity","technical depth", "..."], "invented": false } ],
       "questions": [ { "stage": "screening | hiring manager | behavioral | technical | system design | coding | culture", "question": "a likely question for this role", "answer": "the first-person answer to say, matching the style rules" } ],
