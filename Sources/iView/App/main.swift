@@ -4,8 +4,13 @@ import AppKit
 // Turned on for every mode of the binary: the app, the CLI and the MCP server. Tests leave it off.
 UsageLog.shared = UsageLog()
 
-// Keys saved by earlier versions move from the Keychain to secrets.json once, whichever mode runs first.
-Secrets.importFromKeychainOnce()
+// Keys saved by earlier versions move from the Keychain to secrets.json once, whichever mode runs first
+// (skip offline diagnostic/cost modes so they never trigger Keychain prompts).
+let offlineDiagnostic = ["--costs", "--extract", "--audio-check", "--import-transcript"]
+    .contains(where: CommandLine.arguments.contains)
+if !offlineDiagnostic {
+    Secrets.importFromKeychainOnce()
+}
 
 // `iView --mcp` runs as a Model Context Protocol server over stdio for Claude and other clients.
 if CommandLine.arguments.contains("--mcp") {

@@ -54,7 +54,7 @@ enum Secrets {
     static var fileURL: URL { Store.root.appendingPathComponent("secrets.json") }
 
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var cache: (path: String, modified: Date, file: SecretsFile)?
+    nonisolated(unsafe) private static var cache: (path: String, modified: Date, inode: UInt64, size: UInt64, file: SecretsFile)?
     nonisolated(unsafe) private static var reportedUnreadable: Date?
 
     static func get(_ key: SecretKey) -> String? {
@@ -62,9 +62,10 @@ enum Secrets {
         return file.keys[key.rawValue].flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    static func set(_ key: SecretKey, _ value: String?) {
+    @discardableResult
+    static func set(_ key: SecretKey, _ value: String?) -> Bool {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        update { $0.keys[key.rawValue] = trimmed.isEmpty ? nil : trimmed }
+        return update { $0.keys[key.rawValue] = trimmed.isEmpty ? nil : trimmed }
     }
 
     /// Removes every key (Delete All Data), here and any an earlier version left in the Keychain.
@@ -84,7 +85,13 @@ enum Secrets {
     /// Only for the real data folder: a scratch `IVIEW_DATA_DIR` or a test must not take (and remove)
     /// the real keys.
     static func importFromKeychainOnce() {
-        guard Store.isStandardRoot, !read().keychainImported else { return }
+        guard Store.isStandardRoot else { return }
+        let existing = lock.withLock { load() }
+        guard let existing else {
+            Log.warning(.storage, "Skipping Keychain import because secrets.json could not be read")
+            return
+        }
+        guard !existing.keychainImported else { return }
         var found: [SecretKey: String] = [:]
         var failed = false
         for key in SecretKey.allCases {
@@ -114,10 +121,14 @@ enum Secrets {
             return SecretsFile() // no file yet
         }
         let modified = attrs[.modificationDate] as? Date ?? .distantPast
-        if let cache, cache.path == path, cache.modified == modified { return cache.file }
+        let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+        let size = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
+        if let cache, cache.path == path, cache.modified == modified, cache.inode == inode, cache.size == size {
+            return cache.file
+        }
         do {
             let file = try Store.decoder.decode(SecretsFile.self, from: Data(contentsOf: fileURL))
-            cache = (path, modified, file)
+            cache = (path, modified, inode, size, file)
             return file
         } catch {
             if reportedUnreadable != modified {
@@ -129,7 +140,7 @@ enum Secrets {
     }
 
     /// Applies `change` and saves. A file that can't be read is moved aside first
-    /// (`secrets.json.unreadable-<time>`) so its keys can still be recovered by hand.
+    /// (`secrets.json.unreadable-<uuid>`) so its keys can still be recovered by hand.
     @discardableResult
     private static func update(_ change: (inout SecretsFile) -> Void) -> Bool {
         lock.withLock {
@@ -138,7 +149,7 @@ enum Secrets {
                 if loaded.needsBackup {
                     let aside = fileURL.appendingPathExtension("unreadable-" + UUID().uuidString)
                     guard let original = try? Data(contentsOf: fileURL),
-                          FileManager.default.createFile(atPath: aside.path, contents: original, attributes: [.posixPermissions: 0o600]) else {
+                          writePrivateFile(original, at: aside.path) else {
                         Log.error(.storage, "Unable to preserve damaged credentials")
                         return false
                     }
@@ -146,11 +157,12 @@ enum Secrets {
                 file = loaded
             } else {
                 let aside = fileURL.deletingLastPathComponent()
-                    .appendingPathComponent("secrets.json.unreadable-\(Int(Date().timeIntervalSince1970))")
+                    .appendingPathComponent("secrets.json.unreadable-\(UUID().uuidString)")
                 guard (try? FileManager.default.moveItem(at: fileURL, to: aside)) != nil else {
                     Log.error(.storage, "Not saving API keys: secrets.json can't be read or moved aside")
                     return false
                 }
+                _ = chmod(aside.path, 0o600)
                 Log.warning(.storage, "Moved an unreadable secrets.json aside as \(aside.lastPathComponent)")
                 file = SecretsFile()
             }
@@ -164,10 +176,9 @@ enum Secrets {
         let tmp = fileURL.deletingLastPathComponent().appendingPathComponent(".secrets-\(UUID().uuidString).tmp")
         do {
             let data = try Store.encoder.encode(file)
-            guard FileManager.default.createFile(atPath: tmp.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
-                throw CocoaError(.fileWriteUnknown)
+            guard writePrivateFile(data, at: tmp.path) else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
-            try data.write(to: tmp) // not .atomic: that would replace the 0600 file with a default-mode one
             guard rename(tmp.path, fileURL.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             cache = nil
             return true
@@ -176,6 +187,32 @@ enum Secrets {
             Log.error(.storage, "Failed to save secrets.json: \(error.localizedDescription)")
             return false
         }
+    }
+
+    /// Creates a new 0600 file exclusively and writes all bytes, avoiding any world-readable window.
+    private static func writePrivateFile(_ data: Data, at path: String) -> Bool {
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { return false }
+        var closed = false
+        defer { if !closed { close(fd) } }
+        let ok = data.withUnsafeBytes { raw -> Bool in
+            guard let base = raw.baseAddress, !raw.isEmpty else { return true }
+            var written = 0
+            while written < raw.count {
+                let n = Darwin.write(fd, base.advanced(by: written), raw.count - written)
+                if n < 0 {
+                    if errno == EINTR { continue }
+                    return false
+                }
+                if n == 0 { return false }
+                written += n
+            }
+            return true
+        }
+        closed = true
+        if close(fd) != 0 { return false }
+        if !ok { unlink(path) }
+        return ok
     }
 }
 

@@ -101,11 +101,42 @@ extension DataFolderTests {
         useFreshDataDir()
         let s = MCPServer()
         _ = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"P"}}}"#)
-        let file = Store.root.appendingPathComponent("cv.txt")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-import-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("cv.txt")
         try "Jane Doe, Kafka expert".write(to: file, atomically: true, encoding: .utf8)
         let (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(file.path)","as":"resume"}}}"#))
         #expect(!isError, "\(text)")
         #expect(ProfileStore().profiles.first?.resumeText == "Jane Doe, Kafka expert")
+    }
+
+    @Test func importFileBlocksSecretsAndUnsupportedExtensions() throws {
+        useFreshDataDir()
+        let s = MCPServer()
+        _ = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"P"}}}"#)
+        Secrets.set(.openai, "sk-secret")
+        let (secretMsg, secretErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(Secrets.fileURL.path)","as":"job_description"}}}"#))
+        #expect(secretErr, "\(secretMsg)")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-import-bad-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let envFile = dir.appendingPathComponent(".env")
+        try "TOKEN=abc".write(to: envFile, atomically: true, encoding: .utf8)
+        let (_, envErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(envFile.path)","as":"document"}}}"#))
+        #expect(envErr)
+
+        let insideStore = Store.root.appendingPathComponent("note.txt")
+        try "private".write(to: insideStore, atomically: true, encoding: .utf8)
+        let (_, storeErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(insideStore.path)","as":"document"}}}"#))
+        #expect(storeErr)
+
+        let txtFile = dir.appendingPathComponent("jd.txt")
+        try "Backend Engineer".write(to: txtFile, atomically: true, encoding: .utf8)
+        let (_, badRoleErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"\#(txtFile.path)","as":"secrets"}}}"#))
+        #expect(badRoleErr)
     }
 
     @Test func promptsRender() throws {

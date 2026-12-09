@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         setUpStatusItem()
         setUpMainMenu()
+        observeWindowStealth()
         state.registerHotkeys()
         observeOverlayState()
         state.didLaunch()
@@ -57,6 +58,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windows.refreshDockPresence()
     }
 
+    private func observeWindowStealth() {
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated { applyStealth(window) }
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { NSApp.windows.forEach(applyStealth) }
+        }
+    }
+
     /// A menu-bar app shows no menu bar of its own, but text fields still find Cut, Copy, Paste,
     /// Undo and Select All through the main menu's key equivalents; without it ⌘V does nothing.
     /// It also gives the open windows a real menu bar while iView is in the Dock.
@@ -64,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
 
         let appMenu = NSMenu(title: "iView")
-        appMenu.addItem(withTitle: "About iView", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(item("About iView", #selector(openAbout), ""))
         appMenu.addItem(.separator())
         appMenu.addItem(item("Settings…", #selector(openSettings), ","))
         appMenu.addItem(.separator())
@@ -124,6 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return i
     }
 
+    @objc private func openAbout() {
+        NSApp.orderFrontStandardAboutPanel(nil)
+        NSApp.windows.forEach(applyStealth)
+    }
     @objc private func toggleOverlay() { state.overlayHidden.toggle() }
     @objc private func toggleSession() { state.toggleSession() }
     @objc private func openProfiles() { windows.showProfiles() }

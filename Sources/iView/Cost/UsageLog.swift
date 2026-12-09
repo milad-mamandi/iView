@@ -96,11 +96,28 @@ final class UsageLog: @unchecked Sendable {
             guard var line = try? Self.encoder.encode(entry) else { return }
             line.append(0x0A)
             // O_APPEND keeps whole lines intact when the app, CLI and MCP server write at once.
-            let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+            let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
             guard fd >= 0 else { Log.error(.storage, "Couldn't open the usage log"); return }
-            _ = line.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            let wroteAll = line.withUnsafeBytes { raw -> Bool in
+                guard let base = raw.baseAddress, !raw.isEmpty else { return true }
+                var offset = 0
+                while offset < raw.count {
+                    let n = write(fd, base.advanced(by: offset), raw.count - offset)
+                    if n < 0 {
+                        if errno == EINTR { continue }
+                        return false
+                    }
+                    if n == 0 { return false }
+                    offset += n
+                }
+                return true
+            }
             close(fd)
-            didRecord?()
+            if wroteAll {
+                didRecord?()
+            } else {
+                Log.error(.storage, "Failed to write to the usage log")
+            }
         }
     }
 

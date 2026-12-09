@@ -174,6 +174,7 @@ private struct SessionDetail: View {
 
     private func export() {
         let panel = NSSavePanel()
+        applyStealth(panel)
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         let safe = session.title.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
         panel.nameFieldStringValue = "\(safe) \(session.startedAt.formatted(.iso8601.year().month().day())).md"

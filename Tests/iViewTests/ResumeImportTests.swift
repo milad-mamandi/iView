@@ -101,6 +101,21 @@ struct PDFTextTests {
         let text = DocumentImporter.clean("Jane Doe\n• •\n\u{FB01}ve \u{FB02}ows\u{0}\nnext")
         #expect(text == "Jane Doe\n\nfive flows\nnext")
     }
+
+    @Test func htmlToTextDecodesEntitiesSafelyAndImportsOffline() throws {
+        let html = "<p>C&amp;lt;script&amp;gt; &apos;hello&#39; &#x2014; &#8217;world</p>"
+        let parsed = DocumentImporter.clean(DocumentImporter.htmlToText(html))
+        #expect(parsed == "C&lt;script&gt; 'hello' — ’world")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("html-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("job.html")
+        try "<html><body><h1>Staff Engineer</h1><p>Build reliable systems &amp; APIs.</p></body></html>"
+            .write(to: file, atomically: true, encoding: .utf8)
+        let imported = try DocumentImporter.text(from: file)
+        #expect(imported.contains("Staff Engineer") && imported.contains("Build reliable systems & APIs."))
+    }
 }
 
 struct ResumeFactsTests {

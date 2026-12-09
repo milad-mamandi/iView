@@ -138,6 +138,7 @@ private struct DropZone: View {
 
     private func pick() {
         let panel = NSOpenPanel()
+        applyStealth(panel)
         panel.allowedContentTypes = DocumentImporter.allowedTypes
         panel.allowsMultipleSelection = allowsMultiple
         NSApp.activate()

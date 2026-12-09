@@ -324,24 +324,46 @@ final class MCPTools {
 
     private func importFile(_ a: [String: Any]) throws -> String {
         var p = try profile(a)
+        let role = a["as"] as? String
+        guard role == "resume" || role == "job_description" || role == "document" else {
+            throw MCPToolError("“as” must be resume, job_description or document.")
+        }
         let path = (try string(a, "path") as NSString).expandingTildeInPath
-        let url = URL(fileURLWithPath: path)
-        guard FileManager.default.fileExists(atPath: path) else { throw MCPToolError("No file at \(path).") }
-        let text = try DocumentImporter.text(from: url)
-        switch a["as"] as? String {
+        let resolved = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+        let storeRoot = Store.root.standardizedFileURL.resolvingSymlinksInPath().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        let blockedDirs = [storeRoot, "\(home)/.ssh", "\(home)/.aws", "\(home)/.gnupg", "\(home)/.config"]
+        for dir in blockedDirs where resolved.path == dir || resolved.path.hasPrefix(dir + "/") {
+            throw MCPToolError("Cannot import files from protected directory \(dir).")
+        }
+        let allowedExts: Set<String> = ["pdf", "docx", "doc", "rtf", "rtfd", "odt", "txt", "md", "markdown", "text", "html", "htm"]
+        let ext = resolved.pathExtension.lowercased()
+        guard allowedExts.contains(ext) else {
+            throw MCPToolError("Unsupported file type “.\(ext.isEmpty ? "none" : ext)” for import_file.")
+        }
+        guard FileManager.default.fileExists(atPath: resolved.path) else { throw MCPToolError("No file at \(path).") }
+        let vals = try resolved.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey])
+        if ext == "rtfd" {
+            guard vals.isDirectory == true else { throw MCPToolError("Not a valid .rtfd package.") }
+        } else {
+            guard vals.isRegularFile == true else { throw MCPToolError("Path is not a regular file.") }
+            guard (vals.fileSize ?? 0) <= 25_000_000 else { throw MCPToolError("File exceeds 25 MB limit.") }
+        }
+        let text = try DocumentImporter.text(from: resolved)
+        switch role {
         case "resume":
             p.resumeText = text
-            p.resumeFileName = url.lastPathComponent
+            p.resumeFileName = resolved.lastPathComponent
             ResumeFacts.parse(text).apply(to: &p)
         case "job_description":
             p.jobDescription = text
         case "document":
-            p.extraDocs.append(ContextDoc(name: url.lastPathComponent, text: text))
+            p.extraDocs.append(ContextDoc(name: resolved.lastPathComponent, text: text))
         default:
-            throw MCPToolError("“as” must be resume, job_description or document.")
+            break
         }
         profiles.update(p)
-        return "Imported \(url.lastPathComponent) (\(text.count) characters) as \(a["as"] as? String ?? "") into “\(p.name)”."
+        return "Imported \(resolved.lastPathComponent) (\(text.count) characters) as \(role ?? "") into “\(p.name)”."
     }
 
     private func listSessions(limit: Int) -> String {
