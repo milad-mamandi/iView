@@ -115,13 +115,10 @@ enum ModelPreset: String, CaseIterable, Identifiable, Equatable {
     var models: [ModelRole: ModelRef] {
         switch self {
         case .standard:
-            AppSettings.defaultModels
+            return AppSettings.defaultModels
         case .introBudget:
-            [
-                .fast: ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash"),
-                .main: ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash"),
-                .vision: ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash"),
-            ]
+            let ref = ModelRef(provider: .openrouter, model: "deepseek/deepseek-v4.1-flash")
+            return Dictionary(uniqueKeysWithValues: ModelRole.allCases.map { ($0, ref) })
         }
     }
 

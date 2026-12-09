@@ -71,7 +71,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
 | `answer.update` | `question` (as finished), `previous` (blob: the early draft), `partial` (the draft was still streaming) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft and rewrite |
-| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, or a hotkey action name), `source` | Copilot entry points, `AppState.handle` |
+| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, `profileChanged` + `profile`, `modelPreset` + `preset`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, profile change) |
 | `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
 | `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |
 | `teleprompter` | `covered`, `referenced`, `total` | When leaving an answer and at Stop. Total counts text points. Referenced counts covered points plus any others with a confirmed four-word match. Older events use covered for both measures. |

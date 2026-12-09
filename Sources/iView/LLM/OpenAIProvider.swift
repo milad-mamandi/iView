@@ -74,10 +74,13 @@ struct OpenAIProvider: LLMProvider {
     /// `{"enabled": false}` on OpenRouter, turning reasoning off for `minimalLatency` calls as `AnthropicProvider`
     /// does. Other models keep their default: several reject reasoning being turned off, and requests that
     /// aren't latency-bound keep their default too.
+    /// Model ID substrings verified to accept `reasoning: {"enabled": false}` on OpenRouter.
+    private static let openRouterNoReasoningModels = ["claude-haiku", "deepseek-v4.1-flash"]
+
     static func openRouterReasoning(model: String, request: LLMRequest) -> [String: Any]? {
         guard request.minimalLatency else { return nil }
         let lower = model.lowercased()
-        guard lower.contains("claude-haiku") || lower.contains("deepseek-v4.1-flash") else { return nil }
+        guard openRouterNoReasoningModels.contains(where: lower.contains) else { return nil }
         return ["enabled": false]
     }
 
