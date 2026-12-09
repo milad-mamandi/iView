@@ -22,30 +22,31 @@ struct SessionContext {
 
     /// Live local facts (with weather) during a session, or place and time zone derived directly from the profile.
     var effectiveLocalFacts: LocalFacts? {
-        if let localFacts { return localFacts }
-        guard let profile else { return nil }
-        let derived = LocalFacts(profile: profile)
-        return derived.isEmpty && profile.timeZone.trimmingCharacters(in: .whitespaces).isEmpty ? nil : derived
+        localFacts ?? profile.flatMap(LocalFacts.forProfile)
     }
 
-    /// The profile's prepared self-introduction (from Ready Answers or Prep Pack), or `nil` when none is prepared yet.
-    var preparedIntroduction: String? {
+    /// The profile's prepared self-introduction entry (from Ready Answers or Prep Pack), or `nil` when none is prepared yet.
+    var preparedIntroductionEntry: (title: String, body: String)? {
         let prepared = profile?.readyAnswers.filter {
             $0.phase == .introduction && !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         } ?? []
         if let answer = ReadyAnswers.match("Tell me about yourself", in: prepared) {
-            return answer.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = answer.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (title.isEmpty ? "Tell me about yourself" : title, answer.answer.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         if let pitch = profile?.prep?.pitch.trimmingCharacters(in: .whitespacesAndNewlines), !pitch.isEmpty {
-            return pitch
+            return ("Tell me about yourself", pitch)
         }
         if let first = prepared.first {
-            return first.answer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = first.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (title.isEmpty ? "Introduction" : title, first.answer.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return nil
     }
 
-    var hasPreparedIntroduction: Bool { preparedIntroduction != nil }
+    var preparedIntroduction: String? { preparedIntroductionEntry?.body }
+
+    var hasPreparedIntroduction: Bool { preparedIntroductionEntry != nil }
 
     var introduction: String {
         if let prepared = preparedIntroduction { return prepared }

@@ -88,7 +88,7 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 ## Two-stage answers
 
-Each new answer selects the latest script, including follow-ups and questions received while browsing older answers. Automatic small talk keeps the selected opening tab visible.
+Each new answer selects the latest script, including follow-ups and questions received while browsing older answers. Automatic small talk keeps the selected Local facts or Introduction tab visible.
 
 Replay rebuilds the story ledger from the answer completions recorded before each new question, including when two scripts stream concurrently. Multi-part résumé probes keep the main model under default routing.
 

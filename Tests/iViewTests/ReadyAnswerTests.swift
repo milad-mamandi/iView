@@ -45,8 +45,9 @@ struct ReadyAnswerTests {
         #expect(SessionContext(profile: p).introduction == "My edited introduction")
 
         var altOnly = Profile()
-        altOnly.readyAnswers = [.init(phase: .introduction, prompt: "Introduce yourself", answer: "First paragraph.\n\nSecond paragraph.")]
+        altOnly.readyAnswers = [.init(phase: .introduction, prompt: "Walk me through your resume", answer: "First paragraph.\n\nSecond paragraph.")]
         #expect(SessionContext(profile: altOnly).hasPreparedIntroduction)
+        #expect(SessionContext(profile: altOnly).preparedIntroductionEntry?.title == "Walk me through your resume")
         #expect(SessionContext(profile: altOnly).introduction == "First paragraph.\n\nSecond paragraph.")
         #expect(SessionContext(profile: altOnly).alternateIntroductions.isEmpty)
     }
@@ -54,6 +55,9 @@ struct ReadyAnswerTests {
     @Test func effectiveLocalFactsWorkBeforeSessionStart() {
         #expect(SessionContext().effectiveLocalFacts == nil)
         #expect(SessionContext(profile: Profile()).effectiveLocalFacts == nil)
+        var badZone = Profile()
+        badZone.timeZone = "Not/ATimeZone"
+        #expect(SessionContext(profile: badZone).effectiveLocalFacts == nil)
         var p = Profile()
         p.city = "Lisbon"
         p.country = "Portugal"
