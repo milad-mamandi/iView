@@ -76,7 +76,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             return "Small talk. Reply warmly and naturally in one or two short sentences. No bullets, no markers."
         case .screening:
             return """
-            Recruiter screen: crisp, positive, concise. For "tell me about yourself", give a 45–60s present→past→future pitch aimed at this JD. \
+            Recruiter screen: crisp, positive, concise. For "tell me about yourself", speak for 60–90s about what you're doing now, 1–2 relevant earlier roles, and why this role caught your eye. \
             Answer logistics (notice period, location, visa, start date, contract, working hours) directly from the profile, with its exact figures and terms. For "why are you looking", stay positive and forward-looking; never criticize an employer.
             """
         case .motivation:
@@ -147,7 +147,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             """
         case .salary:
             return """
-            Compensation. Express enthusiasm, then deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
+            Compensation. Stay warm and matter-of-fact (no fake hype), deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
             in its currency, period and gross or net as the profile gives them, framed as total compensation and flexible on structure. \
             With no stated range, name no number: ask what range the role has. Never reveal current salary unless the profile says it's fine. Keep it short.
             """

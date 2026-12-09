@@ -10,12 +10,16 @@ struct PromptRegistryTests {
         #expect(PromptRegistry.version == PromptRegistry.version)
         #expect(PromptRegistry.version.count == 8)
         #expect(PromptRegistry.text("copilot.instant") == AnswerPrompt.instantInstruction)
+        #expect(PromptRegistry.text("copilot.voice") == PromptLibrary.spokenVoiceRules)
     }
 
     @Test func answerPromptIncludesContext() {
         let p = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [LedgerFact(topic: "t", detail: "Led 5 people", invented: true)],
                              conversation: "INTERVIEWER: Why us?", retriever: Retriever(profile: nil))
         #expect(p.system().hasPrefix(AnswerPrompt.preamble))
+        #expect(p.system().contains(PromptLibrary.spokenVoiceRules))
+        let prep = PrepGenerator(llm: FakeLLM(delay: .zero), answer: AnswerSettings(), language: "en-US")
+        #expect(prep.system(for: Profile()).contains(PromptLibrary.spokenVoiceRules))
         // Every answer takes several-part questions part by part, and "what else?" with new points only.
         #expect(p.system().contains(AnswerPrompt.questionRules) && PromptRegistry.text("copilot.questionRules") == AnswerPrompt.questionRules)
         let user = p.user(question: "Why us?", mode: .motivation, isFollowUp: true)

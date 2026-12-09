@@ -91,6 +91,8 @@ enum ReadyAnswers {
     location and the job. No preambles. Keep most answers crisp (one to four short sentences), except the main self-introduction \
     and resume walkthrough, which must be full multi-paragraph spoken scripts.
 
+    \(PromptLibrary.spokenVoiceRules)
+
     \(PromptLibrary.factRules)
     """
 
@@ -100,9 +102,9 @@ enum ReadyAnswers {
     Cover, at least:
     - opening: how are you / how's your day or week going; what do you like about where you live; something you did recently (light, personal, safe).
     - introduction:
-      * "Tell me about yourself": a full 60–90 second (~140–200 words) spoken script in 3–4 distinct paragraphs separated by blank lines (\\n\\n): (1) present role, domain and core scope; (2) 2–3 concrete past highlights/projects from the resume most relevant to this job with real specifics and outcomes; (3) why this role and company right now and what you want to build next. Never compress this into one short paragraph.
-      * "Walk me through your resume": a full 90–120 second (~180–240 words) chronological narrative in 3–4 short paragraphs separated by blank lines (\\n\\n) covering career progression, key projects/outcomes, transitions and how they lead to this role.
-      * "Describe your current role in one sentence": a crisp 1–2 sentence summary.
+      * "Tell me about yourself": a 60–90 second (~140–190 words) spoken script in 3–4 short paragraphs separated by blank lines (\\n\\n): what you're working on day to day right now, 1–2 earlier roles or concrete problems you solved that relate to this job, and what caught your eye about this role. Never compress this into one short paragraph.
+      * "Walk me through your resume": a 90–120 second (~170–220 words) spoken story of your career in 3–4 short paragraphs separated by blank lines (\\n\\n): how you got started, the main shifts between roles and what you actually worked on, and why this role makes sense next.
+      * "Describe your current role in one sentence": one plain, conversational sentence you'd say to a peer.
     - background: one highlight per recent role; biggest achievement; a project you're proud of; why you're leaving; why this company and role.
     - logistics: notice period and start date; remote, hybrid or relocation; work authorization or visa; salary expectations (deflect, then anchor on the \
     profile's figure in its currency, gross or net and period; with no figure, name no number); contract types and B2B rate; working hours and time-zone \
@@ -137,7 +139,11 @@ enum ReadyAnswers {
     }
 
     static func request(profile: Profile, settings: AppSettings) -> LLMRequest {
-        let user = source(profile) + "\n" + PromptLibrary.languageRule(settings.language) + "\n\n" + outputSpec
+        var guidance: [String] = ["Tone: \(settings.answer.tone.label.lowercased())."]
+        if let custom = PromptLibrary.standingInstructionsLine(settings.answer) { guidance.append(custom) }
+        let lang = PromptLibrary.languageRule(settings.language)
+        if !lang.isEmpty { guidance.append(lang) }
+        let user = source(profile) + "\n" + guidance.joined(separator: "\n") + "\n\n" + outputSpec
         return LLMRequest(system: system, messages: [.user(user)], maxTokens: 10_000, effort: .low)
     }
 

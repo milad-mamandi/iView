@@ -9,7 +9,7 @@ This page is the developer reference for the tools that improve the copilot from
 | Name | Defined in |
 |---|---|
 | `copilot.preamble`, `copilot.questionRules`, `copilot.instant`, `copilot.refine`, `copilot.questionUpdate`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
-| `copilot.markers` | `Copilot/PromptLibrary.swift` (`markerRules`) |
+| `copilot.markers`, `copilot.voice` | `Copilot/PromptLibrary.swift` (`markerRules`, `spokenVoiceRules`) |
 | `detector.system`, `detector.answerNow` | `Copilot/QuestionDetector.swift` (`systemPrompt`, `answerNowInstruction`) |
 | `prep.system`, `prep.output` | `Context/PrepGenerator.swift` (`coachIntro`, `outputSpec`) |
 | `mock.interviewer`, `mock.opening` | `Extras/MockInterviewer.swift` (`interviewerInstructions`, `openingRequest`) |
