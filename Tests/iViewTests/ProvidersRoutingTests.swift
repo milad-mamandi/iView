@@ -44,6 +44,21 @@ struct ProviderFlavorTests {
         #expect(OpenAIProvider.Flavor.openrouter.base.appendingPathComponent("chat/completions").absoluteString
                 == "https://openrouter.ai/api/v1/chat/completions")
         #expect(OpenAIProvider.Flavor.ollama(URL(string: "http://localhost:11434")!).base.absoluteString == "http://localhost:11434/v1")
+        #expect(OpenAIProvider.Flavor.ollama(URL(string: "http://localhost:11434/v1")!).base.absoluteString == "http://localhost:11434/v1")
+        #expect(LLMService.normalizedOllamaURL("localhost:11434/v1").absoluteString == "http://localhost:11434")
+
+        // Gemini thinkingBudget: 0 only on 2.5+ flash, never on pro.
+        let gemini = GeminiProvider(apiKey: "k")
+        let proBody = gemini.body(for: request, model: "gemini-2.5-pro")
+        #expect((proBody["generationConfig"] as? [String: Any])?["thinkingConfig"] == nil)
+        let flashBody = gemini.body(for: request, model: "gemini-2.5-flash")
+        #expect(((flashBody["generationConfig"] as? [String: Any])?["thinkingConfig"] as? [String: Int])?["thinkingBudget"] == 0)
+
+        // OpenAI o-series models get "low" instead of "minimal" on minimalLatency.
+        let o3 = OpenAIProvider(apiKey: "k", flavor: .openai).body(for: request, model: "o3")
+        #expect(o3["reasoning_effort"] as? String == "low")
+        let nonReasoning = OpenAIProvider(apiKey: "k", flavor: .openai).body(for: request, model: "omni-moderation-latest")
+        #expect(nonReasoning["reasoning_effort"] == nil)
         for p in ProviderID.allCases where p != .ollama {
             #expect(p.secretKey?.provider == p, "\(p)")
         }

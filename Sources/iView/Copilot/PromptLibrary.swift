@@ -37,7 +37,9 @@ enum PromptLibrary {
         case .bullets: s += "Format as short first-person bullets, each a sentence the candidate can say as-is."
         case .fullScript: s += "Format as a natural first-person spoken script in short paragraphs."
         }
-        if !a.customInstructions.isEmpty { s += "\nCANDIDATE'S STANDING INSTRUCTIONS: \(a.customInstructions)" }
+        if !a.customInstructions.isEmpty {
+            s += "\nCANDIDATE'S STANDING INSTRUCTIONS: \(a.customInstructions.prefix(2_000))"
+        }
         return s
     }
 
@@ -47,9 +49,15 @@ enum PromptLibrary {
         return "## STORY LEDGER (facts already claimed; stay consistent with them)\n" + lines.joined(separator: "\n")
     }
 
-    static func storiesBlock(_ stories: [Story]) -> String {
+    static func storiesBlock(_ stories: [Story], maxChars: Int = 6_000) -> String {
         guard !stories.isEmpty else { return "" }
-        return "## STORY BANK\n" + stories.map { "- " + $0.asText }.joined(separator: "\n")
+        var out = "## STORY BANK\n"
+        for s in stories {
+            let line = "- " + s.asText + "\n"
+            guard out.count < maxChars else { break }
+            out += String(line.prefix(maxChars - out.count))
+        }
+        return out.trimmingCharacters(in: .newlines)
     }
 
     static func docsBlock(_ docs: [ContextDoc], maxChars: Int = 12_000) -> String {

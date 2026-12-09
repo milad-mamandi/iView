@@ -35,13 +35,14 @@ protocol LLMClient: Sendable {
 extension LLMClient {
     /// Streams a call and records it in the current session trace: prompts, timings, tokens, outcome.
     func stream(_ role: ModelRole, _ request: LLMRequest, purpose: LLMPurpose = .other,
-                answerID: UUID? = nil) -> AsyncThrowingStream<String, Error> {
+                answerID: UUID? = nil, trace: Bool? = nil) -> AsyncThrowingStream<String, Error> {
         var request = request
         let usage = LLMUsage()
         request.usage = usage
         let ref = model(role)
         let callID = UUID().uuidString
-        let tracer = Trace.current
+        let shouldTrace = trace ?? (purpose != .prep)
+        let tracer = shouldTrace ? Trace.current : nil
         let started = Date()
         if let tracer {
             let convo = request.messages.map { "[\($0.role.rawValue)\($0.images.isEmpty ? "" : " +\($0.images.count) image(s)")]\n\($0.text)" }
@@ -174,9 +175,21 @@ struct LLMService: LLMClient {
             guard let key = Secrets.get(.gemini) else { throw LLMError.missingKey(.gemini) }
             return GeminiProvider(apiKey: key)
         case .ollama:
-            let url = URL(string: settings.ollamaBaseURL) ?? URL(string: "http://localhost:11434")!
+            let raw = settings.ollamaBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let url = normalizedOllamaURL(raw)
             return OpenAIProvider(apiKey: nil, flavor: .ollama(url))
         }
+    }
+
+    static func normalizedOllamaURL(_ raw: String) -> URL {
+        let fallback = URL(string: "http://localhost:11434")!
+        guard !raw.isEmpty else { return fallback }
+        let withScheme = raw.contains("://") ? raw : "http://\(raw)"
+        guard var comps = URLComponents(string: withScheme), comps.host != nil else { return fallback }
+        if comps.path == "/v1" || comps.path == "/v1/" || comps.path == "/" {
+            comps.path = ""
+        }
+        return comps.url ?? fallback
     }
 
     func model(_ role: ModelRole) -> ModelRef {
@@ -312,29 +325,72 @@ enum JSONExtract {
     /// The first JSON object in a model's reply, decoded. A reply without one is `badResponse`, and an empty
     /// one says so (a reasoning model can spend its whole output budget thinking and write nothing).
     static func decode<T: Decodable>(_ type: T.Type, from text: String) throws -> T {
-        guard let json = firstObject(in: text), let data = json.data(using: .utf8) else {
-            throw LLMError.badResponse(text.isEmpty ? "an empty reply (the model may have spent its whole output budget thinking)" : "no JSON object in the reply")
+        let candidates = balancedCandidates(in: text)
+        if !candidates.isEmpty {
+            let decoder = JSONDecoder()
+            var lastError: Error?
+            for candidate in candidates {
+                guard let data = candidate.data(using: .utf8) else { continue }
+                do {
+                    return try decoder.decode(T.self, from: data)
+                } catch {
+                    lastError = error
+                }
+            }
+            if let lastError { throw lastError }
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        throw LLMError.badResponse(text.isEmpty ? "an empty reply (the model may have spent its whole output budget thinking)" : "no JSON object in the reply")
     }
 
-    /// Returns the first balanced `{...}` or `[...]` in `text`, skipping braces inside strings.
+    /// Returns the first balanced `{...}` (preferring fenced JSON blocks and objects over arrays), skipping braces inside strings.
     static func firstObject(in text: String) -> String? {
-        let chars = Array(text)
-        guard let start = chars.firstIndex(where: { $0 == "{" || $0 == "[" }) else { return nil }
-        let open = chars[start], close: Character = open == "{" ? "}" : "]"
-        var depth = 0, inString = false, escaped = false
-        for i in start..<chars.count {
-            let c = chars[i]
-            if inString {
-                if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { inString = false }
-                continue
-            }
-            if c == "\"" { inString = true } else if c == open { depth += 1 } else if c == close {
-                depth -= 1
-                if depth == 0 { return String(chars[start...i]) }
+        balancedCandidates(in: text).first
+    }
+
+    private static func balancedCandidates(in text: String) -> [String] {
+        var out: [String] = []
+        if let regex = try? NSRegularExpression(pattern: "```(?:json)?\\s*\\n([\\s\\S]*?)```", options: .caseInsensitive) {
+            let ns = text as NSString
+            for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                let inner = ns.substring(with: m.range(at: 1))
+                out += scanBalanced(in: inner, preferred: "{")
+                out += scanBalanced(in: inner, preferred: "[")
             }
         }
-        return nil
+        out += scanBalanced(in: text, preferred: "{")
+        out += scanBalanced(in: text, preferred: "[")
+        var seen: Set<String> = []
+        return out.filter { seen.insert($0).inserted }
+    }
+
+    private static func scanBalanced(in text: String, preferred open: Character) -> [String] {
+        let close: Character = open == "{" ? "}" : "]"
+        let chars = Array(text)
+        var results: [String] = []
+        var i = 0
+        while i < chars.count {
+            if chars[i] == open {
+                var depth = 0, inString = false, escaped = false
+                var end: Int?
+                for j in i..<chars.count {
+                    let c = chars[j]
+                    if inString {
+                        if escaped { escaped = false } else if c == "\\" { escaped = true } else if c == "\"" { inString = false }
+                        continue
+                    }
+                    if c == "\"" { inString = true } else if c == open { depth += 1 } else if c == close {
+                        depth -= 1
+                        if depth == 0 { end = j; break }
+                    }
+                }
+                if let end {
+                    results.append(String(chars[i...end]))
+                    i = end + 1
+                    continue
+                }
+            }
+            i += 1
+        }
+        return results
     }
 }

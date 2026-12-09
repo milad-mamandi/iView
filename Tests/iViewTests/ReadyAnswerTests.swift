@@ -9,6 +9,10 @@ struct LocalFactsTests {
         #expect(fr?.timeZone == "Europe/Paris")
         let tx = WeatherService.bestPlace(Data(json.utf8), region: "Texas", country: "USA")
         #expect(tx?.countryCode == "US")
+        let abbr = WeatherService.bestPlace(Data(json.utf8), region: "TX", country: "United States")
+        #expect(abbr?.countryCode == "US")
+        let romania = #"{"results":[{"name":"Paris","latitude":23.5,"longitude":58.4,"country":"Oman","country_code":"OM","admin1":"Muscat","timezone":"Asia/Muscat"},{"name":"Bucharest","latitude":44.43,"longitude":26.10,"country":"Romania","country_code":"RO","admin1":"Bucuresti","timezone":"Europe/Bucharest"}]}"#
+        #expect(WeatherService.bestPlace(Data(romania.utf8), region: "", country: "Romania")?.countryCode == "RO")
         #expect(WeatherService.bestPlace(Data(#"{"generationtime_ms":0.1}"#.utf8), region: "", country: "") == nil)
     }
 

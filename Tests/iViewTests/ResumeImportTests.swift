@@ -55,6 +55,27 @@ struct DocxImportTests {
         #expect(ZipArchive(Data()) == nil)
     }
 
+    @Test func emptyDeflateStreamDoesNotCrash() {
+        // Entry with compression method 8, compressed size 0, uncompressed size 100 must return nil cleanly.
+        var out = Data(), central = Data()
+        func fields(_ list: [(Int, Int)]) -> Data {
+            var d = Data()
+            for (value, width) in list { for i in 0..<width { d.append(UInt8((value >> (8 * i)) & 0xFF)) } }
+            return d
+        }
+        let nameData = Data("word/document.xml".utf8)
+        out.append(fields([(0x0403_4b50, 4), (20, 2), (0, 2), (8, 2), (0, 2), (0, 2), (0, 4),
+                           (0, 4), (100, 4), (nameData.count, 2), (0, 2)]))
+        out.append(nameData)
+        central.append(fields([(0x0201_4b50, 4), (20, 2), (20, 2), (0, 2), (8, 2), (0, 2), (0, 2), (0, 4),
+                               (0, 4), (100, 4), (nameData.count, 2), (0, 2), (0, 2), (0, 2), (0, 2), (0, 4), (0, 4)]))
+        central.append(nameData)
+        let start = out.count
+        out.append(central)
+        out.append(fields([(0x0605_4b50, 4), (0, 2), (0, 2), (1, 2), (1, 2), (central.count, 4), (start, 4), (0, 2)]))
+        #expect(DocxReader.text(from: out) == nil)
+    }
+
     /// A ZIP with stored (uncompressed) entries.
     static func storedZip(_ files: [String: String]) -> Data {
         var out = Data(), central = Data()
@@ -100,6 +121,8 @@ struct PDFTextTests {
     @Test func cleaningDropsIconLinesAndExpandsLigatures() {
         let text = DocumentImporter.clean("Jane Doe\n• •\n\u{FB01}ve \u{FB02}ows\u{0}\nnext")
         #expect(text == "Jane Doe\n\nfive flows\nnext")
+        let bullet = DocumentImporter.clean(PDFText.repairLigatures("\u{F0B7} Led migration", ocrText: ""))
+        #expect(bullet == "Led migration")
     }
 
     @Test func htmlToTextDecodesEntitiesSafelyAndImportsOffline() throws {

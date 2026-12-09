@@ -324,7 +324,13 @@ struct AppSettings: Codable, Equatable {
         let d = AppSettings()
         stt = (try? c.decode(STTChoice.self, forKey: .stt)) ?? d.stt
         language = (try? c.decode(String.self, forKey: .language)) ?? d.language
-        models = (try? c.decode([ModelRole: ModelRef].self, forKey: .models)) ?? d.models
+        let storedModels = (try? c.decode([String: Lossy<ModelRef>].self, forKey: .models)) ?? [:]
+        models = [:]
+        for (key, entry) in storedModels {
+            if let role = ModelRole(rawValue: key), let ref = entry.value, !ref.model.isEmpty {
+                models[role] = ref
+            }
+        }
         for role in ModelRole.allCases where models[role] == nil { models[role] = d.models[role] }
         ollamaBaseURL = (try? c.decode(String.self, forKey: .ollamaBaseURL)) ?? d.ollamaBaseURL
         answer = (try? c.decode(AnswerSettings.self, forKey: .answer)) ?? d.answer
@@ -335,7 +341,8 @@ struct AppSettings: Codable, Equatable {
         recordAudio = (try? c.decode(Bool.self, forKey: .recordAudio)) ?? d.recordAudio
         echoCancellation = (try? c.decode(Bool.self, forKey: .echoCancellation)) ?? d.echoCancellation
         codingLanguage = (try? c.decode(String.self, forKey: .codingLanguage)) ?? d.codingLanguage
-        overlayOpacity = (try? c.decode(Double.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
+        let decodedOpacity = (try? c.decode(Double.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
+        overlayOpacity = decodedOpacity.isFinite ? min(1.0, max(0.35, decodedOpacity)) : d.overlayOpacity
         // Entry by entry, so one damaged or unknown entry doesn't reset every hotkey.
         let stored = (try? c.decode([String: Lossy<KeyCombo>].self, forKey: .hotkeys)) ?? [:]
         hotkeys = [:]

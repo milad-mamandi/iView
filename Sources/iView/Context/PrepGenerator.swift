@@ -14,6 +14,21 @@ struct PrepGenerator {
         var questionsToAsk: [String]?
         var salaryTalkingPoints: [String]?
         var ledger: [LedgerFact]?
+
+        private enum CodingKeys: String, CodingKey {
+            case pitch, gapAnalysis, stories, questions, questionsToAsk, salaryTalkingPoints, ledger
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            pitch = try? c.decode(String.self, forKey: .pitch)
+            gapAnalysis = (try? c.decode([Lossy<GapItem>].self, forKey: .gapAnalysis))?.compactMap(\.value)
+            stories = (try? c.decode([Lossy<Story>].self, forKey: .stories))?.compactMap(\.value)
+            questions = (try? c.decode([Lossy<PrepQA>].self, forKey: .questions))?.compactMap(\.value)
+            questionsToAsk = (try? c.decode([Lossy<String>].self, forKey: .questionsToAsk))?.compactMap(\.value)
+            salaryTalkingPoints = (try? c.decode([Lossy<String>].self, forKey: .salaryTalkingPoints))?.compactMap(\.value)
+            ledger = (try? c.decode([Lossy<LedgerFact>].self, forKey: .ledger))?.compactMap(\.value)
+        }
     }
 
     static let coachIntro = """

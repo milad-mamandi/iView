@@ -12,6 +12,10 @@ struct LocalFacts: Codable, Equatable, Sendable {
         /// "°C" or "°F".
         var unit: String
         var fetchedAt: Date
+
+        private enum CodingKeys: String, CodingKey {
+            case summary, temperature, high, low, unit, fetchedAt
+        }
     }
 
     var city: String
@@ -82,6 +86,18 @@ struct LocalFacts: Codable, Equatable, Sendable {
     }
 }
 
+extension LocalFacts.Weather {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        summary = (try? c.decode(String.self, forKey: .summary)) ?? "mild"
+        temperature = (try? c.decode(Double.self, forKey: .temperature)) ?? 0
+        high = try? c.decode(Double.self, forKey: .high)
+        low = try? c.decode(Double.self, forKey: .low)
+        unit = (try? c.decode(String.self, forKey: .unit)) ?? "°C"
+        fetchedAt = (try? c.decode(Date.self, forKey: .fetchedAt)) ?? .distantPast
+    }
+}
+
 extension LocalFacts {
 
     init(from decoder: Decoder) throws {
@@ -109,7 +125,12 @@ enum WeatherService {
         var geo = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
         geo.queryItems = [.init(name: "name", value: facts.city), .init(name: "count", value: "10"),
                           .init(name: "language", value: "en"), .init(name: "format", value: "json")]
-        let (geoData, _) = try await session.data(from: geo.url!)
+        var geoReq = URLRequest(url: geo.url!)
+        geoReq.timeoutInterval = 10
+        let (geoData, geoResp) = try await session.data(for: geoReq)
+        if let http = geoResp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw LLMError.http(http.statusCode, "Weather geocoding failed")
+        }
         guard let place = bestPlace(geoData, region: facts.region, country: facts.country) else { return facts }
         let fahrenheit = usesFahrenheit(country: facts.country, code: place.countryCode)
         var forecast = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
@@ -120,7 +141,12 @@ enum WeatherService {
             .init(name: "forecast_days", value: "1"), .init(name: "timezone", value: "auto"),
         ]
         if fahrenheit { forecast.queryItems?.append(.init(name: "temperature_unit", value: "fahrenheit")) }
-        let (data, _) = try await session.data(from: forecast.url!)
+        var forecastReq = URLRequest(url: forecast.url!)
+        forecastReq.timeoutInterval = 10
+        let (data, forecastResp) = try await session.data(for: forecastReq)
+        if let http = forecastResp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw LLMError.http(http.statusCode, "Weather forecast failed")
+        }
         var out = facts
         // The geocoder knows the city's zone; it only replaces one we had to guess.
         if let tz = place.timeZone, out.zone == nil || out.timeZoneIsGuess {
@@ -135,13 +161,22 @@ enum WeatherService {
     static func bestPlace(_ data: Data, region: String, country: String) -> Place? {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let results = obj["results"] as? [[String: Any]], !results.isEmpty else { return nil }
-        func matches(_ r: [String: Any], _ key: String, _ want: String) -> Bool {
-            guard !want.isEmpty, let v = r[key] as? String else { return false }
-            return v.localizedCaseInsensitiveContains(want) || want.localizedCaseInsensitiveContains(v)
+        let wantISO = Places.countryCode(country)
+        let expandedRegion = Places.subdivision(region, country: wantISO)?.name ?? region
+        func countryMatches(_ r: [String: Any]) -> Bool {
+            if let wantISO, let code = r["country_code"] as? String {
+                return code.caseInsensitiveCompare(wantISO) == .orderedSame
+            }
+            guard !country.isEmpty, let v = r["country"] as? String else { return false }
+            return v.localizedCaseInsensitiveContains(country) || country.localizedCaseInsensitiveContains(v)
+        }
+        func regionMatches(_ r: [String: Any]) -> Bool {
+            guard !expandedRegion.isEmpty, let admin = r["admin1"] as? String else { return false }
+            return admin.localizedCaseInsensitiveContains(expandedRegion) || expandedRegion.localizedCaseInsensitiveContains(admin)
         }
         let ranked = results.sorted { a, b in
             func score(_ r: [String: Any]) -> Int {
-                (matches(r, "country", country) || matches(r, "country_code", country) ? 2 : 0) + (matches(r, "admin1", region) ? 1 : 0)
+                (countryMatches(r) ? 2 : 0) + (regionMatches(r) ? 1 : 0)
             }
             return score(a) > score(b)
         }

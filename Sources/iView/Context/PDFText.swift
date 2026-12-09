@@ -44,7 +44,12 @@ enum PDFText {
         for m in word.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
             let prefix = ns.substring(with: m.range(at: 1)), suffix = ns.substring(with: m.range(at: 2))
-            out += prefix + ligature(prefix: prefix, suffix: suffix, ocrText: ocrText) + suffix
+            if prefix.count + suffix.count >= 2 || !prefix.isEmpty || !suffix.isEmpty {
+                out += prefix + ligature(prefix: prefix, suffix: suffix, ocrText: ocrText) + suffix
+            } else {
+                // Leave standalone PUA icons/bullets intact so DocumentImporter.clean strips them instead of turning them into "fi".
+                out += ns.substring(with: m.range)
+            }
             last = m.range.location + m.range.length
         }
         out += ns.substring(from: last)
