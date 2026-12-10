@@ -97,6 +97,8 @@ final class LiveTranscriber {
     private(set) var running = false
     private(set) var systemAudioOK = false
     private(set) var micOK = false
+    private(set) var micRestarting = false
+    var micEchoCancellationActive: Bool { mic?.echoCancellation == true }
 
     @ObservationIgnored var onNotice: ((NoticeKind, String) -> Void)?
 
@@ -118,6 +120,7 @@ final class LiveTranscriber {
     @ObservationIgnored private var healthTask: Task<Void, Never>?
     @ObservationIgnored private var startupDeviceChanges: [Speaker: String] = [:]
     @ObservationIgnored private var restartTask: [Speaker: Task<Void, Never>] = [:]
+    @ObservationIgnored private var micRestartID: UUID?
     /// Recent capture restarts per channel, to stop a device that keeps changing from looping.
     @ObservationIgnored private var restarts: [Speaker: [Date]] = [:]
     @ObservationIgnored private var micStartedAt = Date.distantPast
@@ -306,23 +309,28 @@ final class LiveTranscriber {
     @discardableResult
     func retryMicWithoutEchoCancellation() -> Bool {
         guard running, mic?.echoCancellation == true, !reported.contains("micVoiceProcessing") else { return false }
-        reported.insert("micVoiceProcessing")
-        levelLock.withLock { buffersSeen[.me] = 0; soundSeen.remove(.me) }
-        restartTask[.me]?.cancel()
-        restartTask[.me] = Task { [weak self] in
-            await self?.restart(.me, reason: "no mic words with voice processing", voiceProcessing: false)
-        }
+        scheduleMicWithoutEchoCancellation(reason: "no mic words with voice processing")
         return true
     }
 
     /// User-triggered mic restart without Apple's voice processing (echo cancellation).
-    func restartMicCapture() {
+    func restartMicWithoutEchoCancellation() {
         guard running else { return }
+        scheduleMicWithoutEchoCancellation(reason: "manual mic retry")
+    }
+
+    private func scheduleMicWithoutEchoCancellation(reason: String) {
         reported.insert("micVoiceProcessing")
         levelLock.withLock { buffersSeen[.me] = 0; soundSeen.remove(.me) }
         restartTask[.me]?.cancel()
+        let token = UUID()
+        micRestartID = token
+        micRestarting = true
         restartTask[.me] = Task { [weak self] in
-            await self?.restart(.me, reason: "manual mic retry", voiceProcessing: false)
+            defer {
+                if let self, self.micRestartID == token { self.micRestarting = false }
+            }
+            await self?.restart(.me, reason: reason, voiceProcessing: false)
         }
     }
 
@@ -478,6 +486,8 @@ final class LiveTranscriber {
         healthTask = nil
         restartTask.values.forEach { $0.cancel() }
         restartTask = [:]
+        micRestartID = nil
+        micRestarting = false
         startupDeviceChanges = [:]
         deviceListener?.cancel()
         deviceListener = nil

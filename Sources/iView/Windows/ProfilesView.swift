@@ -58,7 +58,18 @@ struct ProfilesRootView: View {
                 ContentUnavailableView("Select a profile", systemImage: "sidebar.left")
             }
         }
-        .onAppear { selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id }
+        .onAppear {
+            if state.requestedProfileSection != nil {
+                selection = state.settings.activeProfileID ?? selection ?? state.profiles.profiles.first?.id
+            } else {
+                selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id
+            }
+        }
+        .onChange(of: state.requestedProfileSection) { _, requested in
+            if requested != nil, let active = state.settings.activeProfileID {
+                selection = active
+            }
+        }
         .safeAreaInset(edge: .top, spacing: 0) { WindowNoticeBanner() }
         .confirmationDialog("Delete “\(pendingDelete?.name ?? "")”?", isPresented: Binding(
             get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {

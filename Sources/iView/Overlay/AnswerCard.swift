@@ -232,7 +232,7 @@ struct AnswerCard: View {
                     if stages.count > 1 {
                         StagedScript(stages: stages, stageIndex: copilot.stageIndex)
                     } else {
-                        ScriptView(text: answer.full, covered: copilot.covered, next: copilot.nextPoint)
+                        ScriptView(text: answer.full, tracking: copilot.teleprompterState, next: copilot.nextPoint)
                     }
                     footer
                 }
@@ -282,9 +282,9 @@ struct AnswerCard: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 4)
-            if compact && answer.kind == .answer && (answer.status == .done || (answer.status == .cancelled && !answer.full.isEmpty)) {
+            if compact && answer.canCopy {
                 Menu {
-                    if answer.status == .done {
+                    if answer.canRefine {
                         ForEach(RefineChips.quick + RefineChips.more, id: \.self) { instruction in
                             Button(instruction) { copilot.refine(instruction.lowercased()) }
                         }
@@ -336,20 +336,44 @@ struct AnswerCard: View {
     }
 }
 
+struct TeleprompterState {
+    var dimmed: Set<Int>
+    var readThrough: [Int: Int]
+    var phrase: SpokenPhrase?
+
+    func isDimmed(_ id: Int) -> Bool { dimmed.contains(id) }
+    func spokenWords(for id: Int) -> Range<Int>? { isDimmed(id) ? nil : (phrase?.point == id ? phrase?.words : nil) }
+    func readUpTo(for id: Int) -> Int? { isDimmed(id) ? nil : readThrough[id] }
+}
+
+private extension Copilot {
+    var teleprompterState: TeleprompterState {
+        TeleprompterState(dimmed: dimmed, readThrough: readThrough, phrase: spokenPhrase)
+    }
+}
+
+private extension AppState {
+    var referenceTeleprompterState: TeleprompterState {
+        TeleprompterState(dimmed: referenceDimmed, readThrough: referenceReadThrough, phrase: referencePhrase)
+    }
+}
+
 private struct InstantBlock: View {
     @Environment(AppState.self) private var state
     let text: String
     var body: some View {
-        let isCovered = state.copilot.covered.contains(ScriptPoint.openerID)
+        let teleprompter = state.copilot.teleprompterState
+        let isDimmed = teleprompter.isDimmed(ScriptPoint.openerID)
         VStack(alignment: .leading, spacing: 4) {
             Text("OPTIONAL OPENER").overlayEyebrow()
             MarkedTextView(text: text, size: 14,
-                           spokenWords: isCovered ? nil : (state.copilot.spokenPhrase?.point == ScriptPoint.openerID ? state.copilot.spokenPhrase?.words : nil))
+                           spokenWords: teleprompter.spokenWords(for: ScriptPoint.openerID),
+                           readUpTo: teleprompter.readUpTo(for: ScriptPoint.openerID))
         }
         .padding(.horizontal, 11).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(Color.white.opacity(0.04)))
-        .teleprompterDimmed(isCovered)
+        .teleprompterDimmed(isDimmed)
     }
 }
 
@@ -365,17 +389,20 @@ private struct TeleprompterRow: View {
     var size: CGFloat = 13.5
     var lineSpacing: CGFloat = 2.5
     var isNext: Bool
-    var isCovered: Bool
+    var isDimmed: Bool
     var spokenWords: Range<Int>?
+    var readUpTo: Int? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 7) {
             Capsule()
                 .fill(isNext ? OV.accent : Color.white.opacity(0.12))
                 .frame(width: 3)
-            MarkedTextView(text: text, size: size, spokenWords: isCovered ? nil : spokenWords)
+            MarkedTextView(text: text, size: size,
+                           spokenWords: isDimmed ? nil : spokenWords,
+                           readUpTo: isDimmed ? nil : readUpTo)
                 .lineSpacing(lineSpacing)
-                .teleprompterDimmed(isCovered)
+                .teleprompterDimmed(isDimmed)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -383,9 +410,8 @@ private struct TeleprompterRow: View {
 
 /// The full script as points: said points dim, the next point is highlighted.
 struct ScriptView: View {
-    @Environment(AppState.self) private var state
     let text: String
-    var covered: Set<Int> = []
+    var tracking = TeleprompterState(dimmed: [], readThrough: [:], phrase: nil)
     var next: Int?
 
     var body: some View {
@@ -402,8 +428,9 @@ struct ScriptView: View {
                     TeleprompterRow(
                         text: p.text,
                         isNext: p.id == next,
-                        isCovered: covered.contains(p.id),
-                        spokenWords: state.copilot.spokenPhrase.flatMap { $0.point == p.id ? $0.words : nil }
+                        isDimmed: tracking.isDimmed(p.id),
+                        spokenWords: tracking.spokenWords(for: p.id),
+                        readUpTo: tracking.readUpTo(for: p.id)
                     )
                     .id(p.id)
                 }
@@ -487,7 +514,7 @@ private struct StagedScript: View {
                 }
                 Text(stages[i].title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OV.accent).padding(.leading, 4)
             }
-            ScriptView(text: stages[i].body, covered: state.copilot.covered, next: state.copilot.nextPoint)
+            ScriptView(text: stages[i].body, tracking: state.copilot.teleprompterState, next: state.copilot.nextPoint)
             Text("\(state.settings.hotkeys[.previous]?.display ?? "") / \(state.settings.hotkeys[.next]?.display ?? "") to move between stages")
                 .font(.system(size: 10)).foregroundStyle(OV.dim)
         }
@@ -510,9 +537,9 @@ private struct RefineChips: View {
                 Spacer()
             }
         }
-        if answer.kind == .answer && (answer.status == .done || (answer.status == .cancelled && !answer.full.isEmpty)) {
+        if answer.canCopy {
             HStack(spacing: 6) {
-                if answer.status == .done {
+                if answer.canRefine {
                     ForEach(Self.quick, id: \.self) { r in
                         Button(r) { state.copilot.refine(r.lowercased()) }.chip()
                     }
@@ -639,6 +666,7 @@ private struct IntroductionPanel: View {
         let intro = context.introduction
         let paragraphs = context.introductionParagraphs
         let firstUnread = (0..<paragraphs.count).first { !state.referenceCovered.contains($0) }
+        let tracking = state.referenceTeleprompterState
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if let entry = context.preparedIntroductionEntry {
@@ -667,20 +695,23 @@ private struct IntroductionPanel: View {
                             text: paragraph,
                             lineSpacing: 3,
                             isNext: idx == firstUnread,
-                            isCovered: state.referenceCovered.contains(idx),
-                            spokenWords: spokenWords(point: idx)
+                            isDimmed: tracking.isDimmed(idx),
+                            spokenWords: tracking.spokenWords(for: idx),
+                            readUpTo: tracking.readUpTo(for: idx)
                         )
                     }
                     ForEach(Array(context.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
                         let point = paragraphs.count + index
-                        let isCovered = state.referenceCovered.contains(point)
+                        let isDimmed = tracking.isDimmed(point)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(r.prompt).overlayEyebrow()
-                            MarkedTextView(text: r.answer, size: 13.5, spokenWords: isCovered ? nil : spokenWords(point: point))
+                            MarkedTextView(text: r.answer, size: 13.5,
+                                           spokenWords: tracking.spokenWords(for: point),
+                                           readUpTo: tracking.readUpTo(for: point))
                                 .lineSpacing(2.5)
                         }
                         .padding(.top, 4)
-                        .teleprompterDimmed(isCovered)
+                        .teleprompterDimmed(isDimmed)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
@@ -709,18 +740,16 @@ private struct IntroductionPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.invented.opacity(0.1)))
                     Text("QUICK GREETING (FALLBACK)").overlayEyebrow(OV.dim)
-                    let isCovered = state.referenceCovered.contains(0)
-                    MarkedTextView(text: intro, size: 13.5, spokenWords: isCovered ? nil : spokenWords(point: 0))
+                    let isDimmed = tracking.isDimmed(0)
+                    MarkedTextView(text: intro, size: 13.5,
+                                   spokenWords: tracking.spokenWords(for: 0),
+                                   readUpTo: tracking.readUpTo(for: 0))
                         .lineSpacing(3)
-                        .teleprompterDimmed(isCovered)
+                        .teleprompterDimmed(isDimmed)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private func spokenWords(point: Int) -> Range<Int>? {
-        state.referencePhrase?.point == point ? state.referencePhrase?.words : nil
     }
 }
 
@@ -771,14 +800,17 @@ struct ReadyPanel: View {
                     .font(.system(size: 12)).foregroundStyle(OV.dim)
             } else {
                 ScrollView {
+                    let tracking = state.referenceTeleprompterState
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(Array(all.filter { $0.phase == phase }.enumerated()), id: \.offset) { index, r in
-                            let isCovered = state.referenceCovered.contains(index)
+                            let isDimmed = tracking.isDimmed(index)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(r.prompt).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(OV.dim)
-                                MarkedTextView(text: r.answer, size: 13, spokenWords: isCovered ? nil : (state.referencePhrase?.point == index ? state.referencePhrase?.words : nil))
+                                MarkedTextView(text: r.answer, size: 13,
+                                               spokenWords: tracking.spokenWords(for: index),
+                                               readUpTo: tracking.readUpTo(for: index))
                             }
-                            .teleprompterDimmed(isCovered)
+                            .teleprompterDimmed(isDimmed)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

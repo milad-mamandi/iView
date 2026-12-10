@@ -46,6 +46,7 @@ struct DebriefModel {
     private let flagsByAnswer: [UUID: [SessionFlag]]
     private let flagsByUtterance: [UUID: [SessionFlag]]
     private let metricsByAnswer: [UUID: AnswerMetrics]
+    private let cancelledReasonByAnswer: [UUID: String]
     /// Summary counts shown above the timeline.
     let summary: (manual: Int, auto: Int, answers: Int, medianTTFT: Int?)
 
@@ -73,6 +74,12 @@ struct DebriefModel {
         for id in answers.keys {
             metricsByAnswer[id] = Self.computeMetrics(for: id, detByAnswer: detByAnswer, callsByAnswer: callsByAnswer)
         }
+        var cancelledReasonByAnswer: [UUID: String] = [:]
+        for e in recorded.timeline.events where e.type == TraceType.answerCancelled {
+            if let aid = e.answerID, let reason = e["reason"]?.string {
+                cancelledReasonByAnswer[aid] = reason
+            }
+        }
 
         self.callsByAnswer = callsByAnswer
         self.detectionByAnswer = detByAnswer
@@ -80,6 +87,7 @@ struct DebriefModel {
         self.flagsByAnswer = flagsByAnswer
         self.flagsByUtterance = flagsByUtterance
         self.metricsByAnswer = metricsByAnswer
+        self.cancelledReasonByAnswer = cancelledReasonByAnswer
 
         let ttfts = answers.keys.compactMap { metricsByAnswer[$0]?.instantTTFTms ?? metricsByAnswer[$0]?.fullTTFTms }.sorted()
         self.summary = (recorded.record.flags.filter { !$0.isAuto }.count,
@@ -141,6 +149,7 @@ struct DebriefModel {
 
     func flags(forAnswer id: UUID) -> [SessionFlag] { flagsByAnswer[id] ?? [] }
     func flags(forUtterance id: UUID) -> [SessionFlag] { flagsByUtterance[id] ?? [] }
+    func cancelLabel(for answerID: UUID) -> String { cancelledReasonByAnswer[answerID] == "user" ? "stopped" : "replaced" }
 
     /// What auto-detect decided for an interviewer turn (skip, no question, answered…).
     func detection(forUtterance id: UUID) -> TraceEvent? {

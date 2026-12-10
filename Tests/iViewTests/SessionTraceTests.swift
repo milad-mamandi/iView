@@ -348,6 +348,20 @@ struct DebriefModelTests {
         #expect(m.offset(b.at(75)) == "01:15")
         #expect(record.markdown().contains("## Flags"))
     }
+
+    @Test func cancelLabelDistinguishesUserStopFromSupersede() {
+        var b = TraceBuilder()
+        let userStopped = UUID()
+        b.add(TraceType.answerStart, at: 1, answer: userStopped, ["kind": "answer", "mode": "behavioral", "question": "Q1", "trigger": "auto"])
+        b.add(TraceType.answerCancelled, at: 2, answer: userStopped, ["chars": 12, "reason": "user"])
+        let superseded = UUID()
+        b.add(TraceType.answerStart, at: 5, answer: superseded, ["kind": "answer", "mode": "behavioral", "question": "Q2", "trigger": "auto"])
+        b.add(TraceType.answerCancelled, at: 6, answer: superseded, ["chars": 12])
+        let record = RecordedSession(record: nil, timeline: b.timeline).record
+        let m = DebriefModel(RecordedSession(record: record, timeline: b.timeline))
+        #expect(m.cancelLabel(for: userStopped) == "stopped")
+        #expect(m.cancelLabel(for: superseded) == "replaced")
+    }
 }
 
 struct DeadChannelTests {

@@ -185,7 +185,7 @@ private struct DebriefRow: View {
                 if let d = m.detectMs { Text("detect \(ms(d))") }
                 if let i = m.instantTTFTms { Text("first line \(ms(i))") }
                 if let f = m.fullTTFTms { Text("answer \(ms(f))") }
-                if a.status == .cancelled { Text("replaced") }
+                if a.status == .cancelled { Text(model.cancelLabel(for: a.id)) }
                 if let r = model.session.rating(for: a.id) { Image(systemName: r.good ? "hand.thumbsup.fill" : "hand.thumbsdown.fill") }
                 if !model.flags(forAnswer: a.id).isEmpty { Image(systemName: "flag.fill").foregroundStyle(.red) }
             }
