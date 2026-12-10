@@ -40,7 +40,7 @@ struct PrepGenerator {
     Return ONLY one JSON object, no prose, with exactly these keys:
 
     {
-      "pitch": "A 60–90 second (~140–190 words) first-person 'tell me about yourself' spoken script tailored to this JD, in 3–4 short paragraphs separated by blank lines (\\n\\n): what you're doing now, 1–2 relevant earlier roles in plain language, and what caught your eye about this role. Use ⟪ ⟫ / ⟦ ⟧ markers.",
+      "pitch": "A 60–90 second (~140–190 words) first-person 'tell me about yourself' spoken script tailored to this JD, in 3–4 short paragraphs separated by blank lines (\\n\\n): naturally mention total years of experience from the resume, keep it general and high-level (domains, problems, scope — lighter on technical details, saving depth for follow-ups), covering what you're doing now, 1–2 earlier roles, and what caught your eye about this role. Use ⟪ ⟫ / ⟦ ⟧ markers.",
       "gapAnalysis": [ { "requirement": "a key JD requirement", "evidence": "what in the resume proves it, or 'none'", "status": "strong | partial | gap", "bridge": "how the candidate should talk about it, including a concrete example (invented if needed, marked ⟦ ⟧)" } ],
       "stories": [ { "title": "short name", "situation": "...", "task": "...", "action": "what I specifically did, with technical detail", "result": "quantified outcome", "tags": ["leadership","conflict","failure","ownership","impact","ambiguity","technical depth", "..."], "invented": false } ],
       "questions": [ { "stage": "screening | hiring manager | behavioral | technical | system design | coding | culture", "question": "a likely question for this role", "answer": "the first-person answer to say, matching the style rules" } ],
