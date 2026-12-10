@@ -118,6 +118,28 @@ import Foundation
         let carried = TeleprompterTracker(points: pts, carrying: t)
         #expect(carried.covered == t.covered)
     }
+
+    @Test func readThroughAdvancesAndLongBulletStaysUndimmedMidSentence() {
+        let bullet = "I designed the distributed billing pipeline with idempotent retries, dead-letter recovery, and per-tenant isolation across twelve services."
+        let next = "That cut reconciliation failures by ninety percent."
+        let pts = ScriptParser.points("- \(bullet)\n- \(next)")
+        var t = TeleprompterTracker(points: pts)
+
+        _ = t.hear("I designed the distributed", interim: true)
+        #expect(t.readThrough[0] == 4)
+        _ = t.hear("we built something", interim: true)
+        #expect(t.readThrough[0] == nil)
+
+        _ = t.hear("I designed the distributed billing pipeline with idempotent retries")
+        #expect(t.readThrough[0] == 9)
+        #expect(t.covered.contains(0))
+        #expect(!t.isDimmed(0))
+
+        _ = t.hear("and per-tenant isolation across twelve services.")
+        #expect(t.isDimmed(0))
+        _ = t.hear("That cut reconciliation failures")
+        #expect(t.isDimmed(0))
+    }
 }
 
 @Suite struct RetrieverTests {

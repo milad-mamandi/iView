@@ -113,27 +113,50 @@ final class AppState {
     var localFacts: LocalFacts?
     /// The ready-answers panel is open in the overlay.
     var warnedAboutMissingMicWords = false
-    @ObservationIgnored private var referenceTracker: TeleprompterTracker?
-    @ObservationIgnored private var trackedReferenceScripts: [String] = []
+    private enum ReferenceScope: Hashable { case introduction, facts(InterviewPhase) }
+    @ObservationIgnored private var referenceTrackers: [ReferenceScope: (scripts: [String], tracker: TeleprompterTracker)] = [:]
     private(set) var referencePhrase: SpokenPhrase?
     private(set) var referenceCovered: Set<Int> = []
+    private(set) var referenceDimmed: Set<Int> = []
+    private(set) var referenceReadThrough: [Int: Int] = [:]
     var requestedProfileSection: ProfileSection?
     var overlayPage = OverlayPage.answer {
         didSet {
-            if oldValue != overlayPage { resetReferenceTracking() }
+            if oldValue != overlayPage { publishReferenceTracking() }
         }
     }
     var readyPhase = InterviewPhase.opening {
         didSet {
-            if oldValue != readyPhase { resetReferenceTracking() }
+            if oldValue != readyPhase { publishReferenceTracking() }
         }
     }
     enum OverlayPage { case facts, introduction, answer }
 
     func resetReferenceTracking() {
-        referenceTracker = nil
+        referenceTrackers = [:]
         referencePhrase = nil
         referenceCovered = []
+        referenceDimmed = []
+        referenceReadThrough = [:]
+    }
+
+    private func publishReferenceTracking() {
+        let scope: ReferenceScope? = switch overlayPage {
+        case .introduction: .introduction
+        case .facts: .facts(readyPhase)
+        case .answer: nil
+        }
+        guard let scope, let tracker = referenceTrackers[scope]?.tracker else {
+            referencePhrase = nil
+            referenceCovered = []
+            referenceDimmed = []
+            referenceReadThrough = [:]
+            return
+        }
+        referencePhrase = tracker.phrase
+        referenceCovered = tracker.covered
+        referenceDimmed = tracker.dimmed
+        referenceReadThrough = tracker.readThrough
     }
 
     func toggleReady() {
@@ -195,17 +218,22 @@ final class AppState {
             case .answer:
                 self.copilot.heard(text, interim: interim)
             case .introduction, .facts:
+                let scope: ReferenceScope = self.overlayPage == .introduction ? .introduction : .facts(self.readyPhase)
                 let context = self.sessionContext
                 let scripts = self.overlayPage == .introduction
                     ? context.introductionParagraphs + context.alternateIntroductions.map(\.answer)
                     : context.readyAnswers.filter { $0.phase == self.readyPhase }.map(\.answer)
-                if self.referenceTracker == nil || scripts != self.trackedReferenceScripts {
-                    self.trackedReferenceScripts = scripts
-                    self.referenceTracker = TeleprompterTracker(points: scripts.enumerated().map { .init(id: $0.offset, kind: .text, text: $0.element) })
+                let existing = self.referenceTrackers[scope]
+                var tracker: TeleprompterTracker
+                if let existing, existing.scripts == scripts {
+                    tracker = existing.tracker
+                } else {
+                    let points = scripts.enumerated().map { ScriptPoint(id: $0.offset, kind: .text, text: $0.element) }
+                    tracker = TeleprompterTracker(points: points, carrying: existing?.tracker)
                 }
-                _ = self.referenceTracker?.hear(text, interim: interim)
-                self.referencePhrase = self.referenceTracker?.phrase
-                self.referenceCovered = self.referenceTracker?.covered ?? []
+                _ = tracker.hear(text, interim: interim)
+                self.referenceTrackers[scope] = (scripts, tracker)
+                self.publishReferenceTracking()
             }
             if self.mock.active { self.mock.candidateIsSpeaking() }
         }

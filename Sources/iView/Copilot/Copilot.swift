@@ -22,6 +22,8 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var model: String?
 
     var isActive: Bool { status == .thinking || status == .streaming }
+    var canRefine: Bool { kind == .answer && status == .done }
+    var canCopy: Bool { kind == .answer && (status == .done || (status == .cancelled && !full.isEmpty)) }
 
     /// The verification note when the verifier found nothing to flag.
     static let consistent = "✓ Consistent with your resume and earlier claims"
@@ -74,6 +76,8 @@ final class Copilot {
     var modeLock: InterviewMode?
     private(set) var ledger: [LedgerFact] = []
     private(set) var covered: Set<Int> = []
+    private(set) var dimmed: Set<Int> = []
+    private(set) var readThrough: [Int: Int] = [:]
     private(set) var spokenPhrase: SpokenPhrase?
     private(set) var nextPoint: Int?
     private(set) var stageIndex = 0
@@ -347,7 +351,7 @@ final class Copilot {
             detecting = false
         }
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
-        cancelStreaming(supersededBy: answer.id)
+        cancelActiveAnswers(supersededBy: answer.id)
         logTeleprompter()
         adopt(host.sessionContext.profile)
         answer.screenshotCount = images.count
@@ -573,10 +577,6 @@ final class Copilot {
         }
     }
 
-    private func cancelStreaming(supersededBy next: UUID) {
-        cancelActiveAnswers(supersededBy: next)
-    }
-
     /// Cancels any answer currently streaming (user-initiated stop), keeping text written so far.
     func stopStreaming() {
         cancelActiveAnswers(reason: "user")
@@ -649,6 +649,10 @@ final class Copilot {
         let advanced = tracker?.hear(text, interim: interim) == true
         if let phrase = tracker?.phrase, phrase != spokenPhrase { lastProgressAt = Date() }
         spokenPhrase = tracker?.phrase
+        if let tracker {
+            dimmed = tracker.dimmed
+            readThrough = tracker.readThrough
+        }
         if advanced {
             lastProgressAt = Date()
             publishTracking()
@@ -696,6 +700,8 @@ final class Copilot {
         spokenPhrase = nil
         trackedPoints = []
         covered = []
+        dimmed = []
+        readThrough = [:]
         nextPoint = nil
     }
 
@@ -721,6 +727,8 @@ final class Copilot {
     private func publishTracking() {
         guard let t = tracker else { return }
         covered = t.covered
+        dimmed = t.dimmed
+        readThrough = t.readThrough
         nextPoint = t.next(in: trackedPoints.filter { $0.id != ScriptPoint.openerID })
     }
 
