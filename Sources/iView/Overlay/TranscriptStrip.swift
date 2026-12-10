@@ -118,8 +118,8 @@ private struct LiveCost: View {
                 }
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(partial ? OV.invented : OV.dim)
-                .contextMenu { Text(cost.tooltip) }
-                .tip(cost.tooltip)
+                .contextMenu { Text(cost.tooltip(openRouterKey: state.openRouterKeyInfo)) }
+                .tip(cost.tooltip(openRouterKey: state.openRouterKeyInfo))
             }
         }
     }

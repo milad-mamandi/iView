@@ -93,10 +93,11 @@ private struct CostTotal: View {
                 .help("""
                     Sessions: \(SessionCost.format(total.sessions.total)) across \(ids.count) saved session\(ids.count == 1 ? "" : "s"), their reports included.
                     Outside sessions: \(SessionCost.format(outside.total)) for \(SessionCost.count(outside.calls, "call")) (profile prep, ready answers, autofill, asking about past sessions, replays).
-                    \(total.all.unpricedCalls > 0 ? "\(SessionCost.count(total.all.unpricedCalls, "call")) with no known price aren't included.\n" : "")An estimate from token counts and list prices.
+                    \(total.all.unpricedCalls > 0 ? "\(SessionCost.count(total.all.unpricedCalls, "call")) with no known price aren't included.\n" : "")\(total.all.costSourceNote)\(state.openRouterKeyInfo.map { "\n\($0.note)" } ?? "")
                     """)
             }
             .background(.bar)
+            .onAppear { state.refreshOpenRouterKeyInfo() }
         }
     }
 }

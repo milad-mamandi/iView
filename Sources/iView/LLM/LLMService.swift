@@ -70,15 +70,39 @@ extension LLMClient {
                     log.record(UsageLog.Entry(purpose: purpose.rawValue, provider: ref.provider.rawValue, model: ref.model,
                                               inputTokens: u.inputTokens, outputTokens: u.outputTokens,
                                               cacheReadTokens: u.cacheReadTokens, cacheWriteTokens: u.cacheWriteTokens,
-                                              outcome: result))
+                                              cost: u.cost, outcome: result))
                 }
                 func outcome() -> [String: TraceValue] {
                     let u = usage.snapshot
-                    return ["call": .string(callID), "purpose": .string(purpose.rawValue), "model": .string(ref.model),
-                            "ttftMs": ms(first), "totalMs": ms(Date()), "chars": .n(text.count),
-                            "inputTokens": .n(u.inputTokens), "outputTokens": .n(u.outputTokens),
-                            "cacheReadTokens": .n(u.cacheReadTokens), "cacheWriteTokens": .n(u.cacheWriteTokens),
-                            "stopReason": .s(u.stopReason), "servedModel": .s(u.servedModel)]
+                    var data: [String: TraceValue] = [
+                        "call": .string(callID), "purpose": .string(purpose.rawValue), "model": .string(ref.model),
+                        "ttftMs": ms(first), "totalMs": ms(Date()), "chars": .n(text.count),
+                        "inputTokens": .n(u.inputTokens), "outputTokens": .n(u.outputTokens),
+                        "cacheReadTokens": .n(u.cacheReadTokens), "cacheWriteTokens": .n(u.cacheWriteTokens),
+                        "stopReason": .s(u.stopReason), "servedModel": .s(u.servedModel),
+                    ]
+                    if let cost = u.cost { data["cost"] = .number(cost) }
+                    if let genID = u.generationID { data["generationID"] = .string(genID) }
+                    return data
+                }
+                func reconcileCancelledOpenRouterCost() {
+                    let u = usage.snapshot
+                    guard self is LLMService, ref.provider == .openrouter, u.cost == nil,
+                          let genID = u.generationID, let tracer,
+                          let apiKey = Secrets.get(.openrouter) else { return }
+                    Task.detached(priority: .utility) { [callID, genID, tracer, answerID, apiKey] in
+                        for delay in [1.5, 2.0] {
+                            try? await Task.sleep(for: .seconds(delay))
+                            if let g = try? await OpenRouterBilling.fetchGenerationCost(id: genID, apiKey: apiKey) {
+                                tracer.log(TraceType.llmCost, answerID: answerID, [
+                                    "call": .string(callID), "generationID": .string(genID),
+                                    "cost": .number(g.totalCost), "inputTokens": .n(g.inputTokens),
+                                    "outputTokens": .n(g.outputTokens), "cacheReadTokens": .n(g.cacheReadTokens),
+                                ])
+                                return
+                            }
+                        }
+                    }
                 }
                 do {
                     for try await chunk in inner {
@@ -92,6 +116,7 @@ extension LLMClient {
                     if Task.isCancelled {
                         tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
                         logUsage("cancelled")
+                        reconcileCancelledOpenRouterCost()
                     } else {
                         var data = outcome()
                         if let tracer { data["response"] = .string(tracer.blob(text)) }
@@ -103,6 +128,7 @@ extension LLMClient {
                     if Task.isCancelled || error is CancellationError {
                         tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
                         logUsage("cancelled")
+                        reconcileCancelledOpenRouterCost()
                     } else {
                         var data = outcome()
                         data["error"] = .string(error.localizedDescription)

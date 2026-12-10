@@ -91,6 +91,8 @@ final class AppState {
     let sessions = SessionStore()
     /// Estimated costs of saved sessions and of calls outside them (Session History).
     let costs: SessionCosts
+    var openRouterKeyInfo: OpenRouterKeyInfo?
+    @ObservationIgnored private var openRouterKeyTask: Task<Void, Never>?
     var reportsInProgress: Set<UUID> = []
     var qaInProgress: Set<UUID> = []
     private(set) var mock: MockInterviewer!
@@ -254,6 +256,25 @@ final class AppState {
                                           : "Recovered \(recovered) sessions. They're in Session History.")
         }
         startWatchingData()
+    }
+
+    /// Refreshes OpenRouter key spend and remaining limit from `GET /api/v1/key`.
+    func refreshOpenRouterKeyInfo() {
+        openRouterKeyTask?.cancel()
+        guard llmOverride == nil, llm is LLMService, let key = Secrets.get(.openrouter), !key.isEmpty else {
+            openRouterKeyInfo = nil
+            return
+        }
+        openRouterKeyTask = Task { [weak self] in
+            do {
+                let info = try await OpenRouterBilling.fetchKeyInfo(apiKey: key)
+                guard let self, !Task.isCancelled else { return }
+                self.openRouterKeyInfo = info
+            } catch {
+                guard !Task.isCancelled else { return }
+                Log.warning(.llm, "Couldn't refresh OpenRouter key usage: \(error.localizedDescription)")
+            }
+        }
     }
 
     /// (Re)starts watching the data folders; needed again after they are deleted and recreated.

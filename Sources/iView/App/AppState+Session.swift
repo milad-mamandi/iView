@@ -15,6 +15,7 @@ extension AppState {
         }
         isRunning = true
         refreshPriorRounds()
+        refreshOpenRouterKeyInfo()
         transcript.reset()
         session = InterviewSession(isMock: mock, overrides: .init(autoAnswer: mock ? false : nil), recordAudio: settings.recordAudio,
                                    sessions: sessions, transcriber: transcriber) { [weak self] in
@@ -123,8 +124,10 @@ extension AppState {
         priorRounds = []
         guard let record else { return }
         costs.refresh(record.id)
+        refreshOpenRouterKeyInfo()
         let cost = SessionCost(events: s.costEvents, prices: settings.priceBook) // in memory, no disk read
-        let spent = cost.isEmpty ? "" : " It cost about \(SessionCost.format(cost.total))."
+        let exact = cost.isExactModels && cost.speechMinutes == 0
+        let spent = cost.isEmpty ? "" : " It cost\(exact ? "" : " about") \(SessionCost.format(cost.total))."
         if record.deservesReport {
             generateReport(record.id)
             show(.info, "Session saved.\(spent) Your interview report is being written. Open Session History to read it.")

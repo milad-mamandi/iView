@@ -556,6 +556,7 @@ private struct ProvidersSettings: View {
             guard !loaded else { return }
             for k in SecretKey.allCases { values[k] = Secrets.get(k) ?? "" }
             loaded = true
+            state.refreshOpenRouterKeyInfo()
         }
         .onDisappear { save() }
     }
@@ -575,7 +576,7 @@ private struct ProvidersSettings: View {
             }
         } label: {
             Text(name(key))
-            status(key.rawValue, placeholder: (values[key] ?? "").isEmpty ? "Not set" : "Saved on this Mac")
+            status(key.rawValue, placeholder: placeholderText(for: key))
         }
         .task(id: values[key]) {
             // Save shortly after typing stops.
@@ -607,9 +608,17 @@ private struct ProvidersSettings: View {
         })
     }
 
+    private func placeholderText(for key: SecretKey) -> String {
+        guard !(values[key] ?? "").isEmpty else { return "Not set" }
+        if key == .openrouter, let info = state.openRouterKeyInfo { return info.summary }
+        return "Saved on this Mac"
+    }
+
     private func save() {
+        let refreshOpenRouter = edited.contains(.openrouter)
         for key in edited { Secrets.set(key, values[key]) }
         edited = []
+        if refreshOpenRouter { state.refreshOpenRouterKeyInfo() }
     }
 
     private func test(_ provider: ProviderID) {
@@ -620,6 +629,7 @@ private struct ProvidersSettings: View {
             do {
                 let p = try LLMService.provider(for: provider, settings: settings)
                 let models = try await p.listModels()
+                if provider == .openrouter { state.refreshOpenRouterKeyInfo() }
                 results[provider.rawValue] = TestResult(kind: .ok, text: "Connected · \(models.count) models")
             } catch {
                 results[provider.rawValue] = TestResult(kind: .failure, text: error.localizedDescription)
