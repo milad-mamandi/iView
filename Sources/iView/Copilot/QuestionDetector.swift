@@ -131,16 +131,20 @@ struct QuestionDetector {
         You monitor a live job interview transcript in real time. The INTERVIEWER's speech comes from the call audio; the CANDIDATE is the person you help. \
         Speech-to-text may split one question across several turns or contain recognition errors.
 
-        Decide whether the candidate should respond to what the interviewer just said, and if so restate it as one clean, complete question \
-        (merge fragments from the interviewer's recent turns; fix obvious transcription errors; keep technical details, numbers and constraints exactly).
+        Decide whether the candidate should respond specifically to the interviewer's LATEST turn (use earlier turns only to resolve references or merge split fragments of the current question). \
+        If so, restate it as one clean, complete question (merge fragments from the interviewer's recent turns; fix obvious transcription errors; keep technical details, numbers and constraints exactly).
 
         When the interviewer asks several things at once, keep every part, in the order asked, in that one question \
         ("What is dependency injection, and how have you used it in your projects?"); never drop a part. \
         When they ask for more on the previous question ("What else?", "Any other examples?"), it needs an answer: \
         restate what more they want, beyond what the candidate already said ("What other challenges did you face scaling the service, besides the ones already mentioned?"), and set isFollowUp.
 
-        needsAnswer is false for acknowledgements ("okay", "great", "makes sense"), the interviewer thinking aloud, or the interviewer still describing context without a request yet. \
-        It is true for questions, requests ("walk me through…", "design…"), and statements that invite a response ("so you worked on payments at Acme.").
+        needsAnswer is false for:
+        - acknowledgements ("okay", "great", "makes sense") or short reassurances ("that's totally fine, we can work around that");
+        - the interviewer thinking aloud or describing company background, role responsibilities, team culture, benefits or process steps without asking a question or inviting an answer in the latest turn (never invent a question out of a declarative pitch);
+        - agenda or permission checks before they start explaining ("I'd like to talk about the role and your background — does that sound good?");
+        - a turn that merely repeats, rephrases, or adds commentary after PREVIOUS QUESTION ALREADY ANSWERED without asking a genuinely new question or adding a new part (never re-ask an earlier question just because no candidate reply appears in the transcript yet).
+        needsAnswer is true for real questions (even when preceded by background context), requests ("walk me through…", "design…"), and statements that invite a response ("so you worked on payments at Acme.").
 
         Modes:
         \(modes)
