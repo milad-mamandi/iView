@@ -122,6 +122,64 @@ import Testing
         #expect(cost.calls == 3 && cost.unpricedCalls == 1)
     }
 
+    @Test func exactReportedCostWinsOverEstimatesAndReconcilesCancelledCalls() {
+        var b = TraceBuilder()
+        // 1. Unknown model with exact provider cost (OpenRouter): exact, never unpriced.
+        b.add(TraceType.llmCall, at: 1, ["call": "ex", "provider": "openrouter", "model": "vendor/new-model", "purpose": "full"])
+        b.add(TraceType.llmDone, at: 2, ["call": "ex", "inputTokens": 100, "outputTokens": 50, "cost": 0.015])
+        // 2. Cancelled unpriced call later reconciled with llm.cost: clears unpricedCalls and adds tokens once.
+        b.add(TraceType.llmCall, at: 3, ["call": "cx", "provider": "openrouter", "model": "vendor/new-model", "purpose": "full"])
+        b.add(TraceType.llmCancelled, at: 4, ["call": "cx", "generationID": "gen-cx"])
+        b.add(TraceType.llmCost, at: 6, ["call": "cx", "generationID": "gen-cx", "cost": 0.005, "inputTokens": 40, "outputTokens": 10])
+        // Duplicate llm.cost for the same call does not double count.
+        b.add(TraceType.llmCost, at: 7, ["call": "cx", "generationID": "gen-cx", "cost": 0.005])
+        // 3. Cancelled call that had estimated tokens, later reconciled with exact cost: replaces estimate.
+        b.add(TraceType.llmCall, at: 8, ["call": "est", "provider": "openrouter", "model": "anthropic/claude-sonnet-5.5", "purpose": "refine"])
+        b.add(TraceType.llmCancelled, at: 9, ["call": "est", "inputTokens": 1_000_000, "outputTokens": 0]) // $2.00 estimate
+        b.add(TraceType.llmCost, at: 10, ["call": "est", "generationID": "gen-est", "cost": 0.42])
+
+        let cost = SessionCost(events: b.events, prices: PriceBook())
+        #expect(cost.calls == 3)
+        #expect(cost.exactCalls == 3 && cost.estimatedCalls == 0 && cost.unpricedCalls == 0)
+        #expect(cost.hasExactModelCosts)
+        #expect(abs(cost.models - 0.44) < 1e-9)
+        #expect(abs((cost.byPurpose[.refine] ?? 0) - 0.42) < 1e-9)
+        #expect(cost.inputTokens == 1_000_140 && cost.outputTokens == 60)
+        #expect(cost.tooltip.contains("Exact cost reported by OpenRouter."))
+    }
+
+    @Test func openRouterBillingParsesKeyAndGenerationPayloads() {
+        let limited = OpenRouterBilling.parseKeyInfo([
+            "data": [
+                "usage": 12.34,
+                "usage_daily": 0.56,
+                "usage_monthly": 8.90,
+                "limit_remaining": 37.66,
+            ]
+        ])
+        #expect(limited?.limitRemaining == 37.66)
+        #expect(limited?.summary == "Today $0.56 · Month $8.90 · $37.66 left")
+
+        let overLimit = OpenRouterBilling.parseKeyInfo(["data": ["usage": 51.0, "limit_remaining": -1.25]])
+        #expect(overLimit?.summary == "$0.00 left")
+
+        let unlimited = OpenRouterBilling.parseKeyInfo(["data": ["usage": 4.2, "usage_daily": 0.0]])
+        #expect(unlimited?.summary == "Today $0.00 · Total $4.20")
+        #expect(OpenRouterBilling.parseKeyInfo(["data": ["usage": true]]) == nil)
+
+        let gen = OpenRouterBilling.parseGenerationCost([
+            "data": [
+                "id": "gen-99",
+                "total_cost": 0.00123,
+                "native_tokens_prompt": 320,
+                "native_tokens_completion": 80,
+                "native_tokens_cached": 128,
+            ]
+        ])
+        #expect(gen == OpenRouterGenerationCost(id: "gen-99", totalCost: 0.00123, inputTokens: 320, outputTokens: 80, cacheReadTokens: 128))
+        #expect(OpenRouterBilling.parseGenerationCost(["data": ["id": "", "total_cost": 1.0]]) == nil)
+    }
+
     @Test func liveSessionsCountSpeechUntilNow() {
         var b = TraceBuilder()
         b.add(TraceType.sttEngine, at: 0, ["state": "started", "engine": "Deepgram", "mic": true, "systemAudio": false])
@@ -198,11 +256,15 @@ extension DataFolderTests {
                          outputTokens: 100_000, cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "done"))
         log.record(.init(purpose: "ask", provider: "openai", model: "unknown-model", inputTokens: 10, outputTokens: 10,
                          cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "done"))
+        log.record(.init(call: "cx-1", purpose: "prep", provider: "openrouter", model: "vendor/exact-model", inputTokens: nil, outputTokens: nil,
+                         cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "cancelled"))
+        log.record(.init(call: "cx-1", purpose: "prep", provider: "openrouter", model: "vendor/exact-model", inputTokens: 50, outputTokens: 10,
+                         cacheReadTokens: nil, cacheWriteTokens: nil, cost: 0.012, outcome: "cost"))
         log.flush()
-        #expect(UsageLog.read(url).map(\.purpose) == ["prep", "ask"])
+        #expect(UsageLog.read(url).map(\.purpose) == ["prep", "ask", "prep", "prep"])
         let cost = UsageLog.cost(url, prices: PriceBook())
-        #expect(abs(cost.models - 3) < 1e-9) // $2 in + $1 out
-        #expect(cost.calls == 2 && cost.unpricedCalls == 1)
+        #expect(abs(cost.models - 3.012) < 1e-9) // $2 in + $1 out + $0.012 reconciled exact
+        #expect(cost.calls == 3 && cost.exactCalls == 1 && cost.estimatedCalls == 1 && cost.unpricedCalls == 1)
         #expect(cost.byPurpose[.prep] != nil)
     }
 

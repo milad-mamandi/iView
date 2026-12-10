@@ -108,12 +108,26 @@ import Foundation
 
     @Test func openAIUsage() throws {
         let u = LLMUsage()
-        _ = try OpenAIProvider.parse(#"{"model":"gpt-5","choices":[{"delta":{},"finish_reason":"stop"}]}"#, usage: u)
-        _ = try OpenAIProvider.parse(#"{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":9,"prompt_tokens_details":{"cached_tokens":32}}}"#, usage: u)
+        _ = try OpenAIProvider.parse(#"{"id":"gen-123","model":"gpt-5","choices":[{"delta":{},"finish_reason":"stop"}]}"#, usage: u, parsesCost: true)
+        _ = try OpenAIProvider.parse(#"{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":9,"cost":0.00042,"prompt_tokens_details":{"cached_tokens":32}}}"#, usage: u, parsesCost: true)
         let s = u.snapshot
-        #expect(s.inputTokens == 50 && s.outputTokens == 9 && s.cacheReadTokens == 32 && s.stopReason == "stop" && s.servedModel == "gpt-5")
+        #expect(s.generationID == "gen-123" && s.inputTokens == 50 && s.outputTokens == 9 && s.cacheReadTokens == 32)
+        #expect(s.cost == 0.00042 && s.stopReason == "stop" && s.servedModel == "gpt-5")
         let body = OpenAIProvider(apiKey: "k").body(for: LLMRequest(system: "s", messages: [.user("u")]), model: "gpt-5")
         #expect((body["stream_options"] as? [String: Any])?["include_usage"] as? Bool == true)
+
+        // Non-OpenRouter flavors ignore `usage.cost`; OpenRouter keeps 0 and rejects booleans/negatives.
+        let standardOpenAI = LLMUsage()
+        _ = try OpenAIProvider.parse(#"{"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":0.5}}"#, usage: standardOpenAI)
+        #expect(standardOpenAI.snapshot.cost == nil)
+
+        let zero = LLMUsage()
+        _ = try OpenAIProvider.parse(#"{"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":0}}"#, usage: zero, parsesCost: true)
+        #expect(zero.snapshot.cost == 0)
+        let invalid = LLMUsage()
+        _ = try OpenAIProvider.parse(#"{"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":true}}"#, usage: invalid, parsesCost: true)
+        _ = try OpenAIProvider.parse(#"{"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":-0.5}}"#, usage: invalid, parsesCost: true)
+        #expect(invalid.snapshot.cost == nil)
     }
 
     @Test func geminiUsage() throws {

@@ -98,7 +98,7 @@ final class SessionCosts {
 extension SessionCost {
     /// A multi-line breakdown: models by purpose, then transcription.
     var breakdown: String {
-        var lines = ["Estimated cost: \(Self.format(total))"]
+        var lines = ["\(exactCalls > 0 ? "Cost" : "Estimated cost"): \(Self.format(total))"]
         let parts = byPurpose.sorted { $0.value > $1.value }
             .map { "\($0.key.label) \(Self.format($0.value))" }
         lines.append("Models: \(Self.format(models)) over \(Self.count(calls, "call"))"
@@ -114,6 +114,20 @@ extension SessionCost {
         return lines.joined(separator: "\n")
     }
 
+    var costSourceNote: String {
+        if hasExactModelCosts && speechMinutes == 0 {
+            return "Exact cost reported by OpenRouter."
+        } else if exactCalls > 0 {
+            return "Combines exact provider-reported costs with list-price estimates."
+        }
+        return "An estimate from token counts and list prices."
+    }
+
     /// The breakdown with a note on what it rests on, for tooltips.
-    var tooltip: String { breakdown + "\nAn estimate from token counts and list prices." }
+    var tooltip: String { "\(breakdown)\n\(costSourceNote)" }
+
+    func tooltip(openRouterKey: OpenRouterKeyInfo?) -> String {
+        guard let openRouterKey else { return tooltip }
+        return "\(tooltip)\n\(openRouterKey.note)"
+    }
 }

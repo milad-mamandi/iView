@@ -362,6 +362,20 @@ struct DebriefModelTests {
         #expect(m.cancelLabel(for: userStopped) == "stopped")
         #expect(m.cancelLabel(for: superseded) == "replaced")
     }
+
+    @Test func traceTimelineBackfillsTokensFromLlmCostAndTracerAppendsLate() throws {
+        let tracer = tempTracer()
+        let aid = UUID()
+        tracer.log(TraceType.llmCall, answerID: aid, ["call": "c1", "purpose": "full", "role": "main", "provider": "openrouter", "model": "vendor/m"])
+        tracer.log(TraceType.llmCancelled, answerID: aid, ["call": "c1", "purpose": "full", "model": "vendor/m", "chars": 20])
+        tracer.close()
+        tracer.appendLate(TraceType.llmCost, answerID: aid, ["call": "c1", "cost": 0.015, "inputTokens": 90, "outputTokens": 15, "cacheReadTokens": 10])
+        tracer.flush()
+        let events = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
+        let timeline = TraceTimeline(sessionID: tracer.sessionID, events: events, blob: { _ in nil })
+        let call = try #require(timeline.calls(for: aid).first)
+        #expect(call.inputTokens == 90 && call.outputTokens == 15 && call.cacheReadTokens == 10 && call.cancelled)
+    }
 }
 
 struct DeadChannelTests {

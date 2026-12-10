@@ -149,7 +149,7 @@ enum CLI {
         }
     }
 
-    /// Prints each saved session's estimated cost, newest first, and the total.
+    /// Prints each saved session's cost (exact where reported, else estimated), newest first, and the total.
     static func costs(prices: PriceBook) -> Int32 {
         let sessions = Store.loadAll(SessionRecord.self, in: "sessions").sorted { $0.startedAt > $1.startedAt }
         print("Data: \(Store.root.path) · built-in prices checked \(PriceBook.checked)\n")
@@ -170,6 +170,7 @@ enum CLI {
         print("\nTotal: \(SessionCost.format(total.total)) (sessions \(SessionCost.format(sessionsTotal)) across "
               + "\(SessionCost.count(sessions.count, "session")), outside sessions \(SessionCost.format(outside.total)))")
         print(total.breakdown.split(separator: "\n").dropFirst().map { "  \($0)" }.joined(separator: "\n"))
+        print("  \(total.costSourceNote)")
         return 0
     }
 

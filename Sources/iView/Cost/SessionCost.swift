@@ -9,6 +9,10 @@ struct SessionCost: Equatable, Sendable {
     /// Dollars for Deepgram transcription (on-device transcription is free).
     var speech: Double = 0
     var calls = 0
+    /// Calls whose cost came directly from the provider (e.g. OpenRouter `usage.cost`).
+    var exactCalls = 0
+    /// Calls whose cost was estimated from token counts and `PriceBook`.
+    var estimatedCalls = 0
     /// Calls whose model has no known price, or that reported no token counts.
     var unpricedCalls = 0
     var inputTokens = 0
@@ -23,10 +27,11 @@ struct SessionCost: Equatable, Sendable {
 
     var total: Double { models + speech }
     var isEmpty: Bool { calls == 0 && speechMinutes == 0 }
+    var hasExactModelCosts: Bool { exactCalls > 0 && estimatedCalls == 0 && unpricedCalls == 0 }
 
     private static let relevantTypes: Set<String> = [
         TraceType.sessionStart, TraceType.sessionStop, TraceType.sttEngine,
-        TraceType.llmCall, TraceType.llmDone, TraceType.llmError, TraceType.llmCancelled,
+        TraceType.llmCall, TraceType.llmDone, TraceType.llmError, TraceType.llmCancelled, TraceType.llmCost,
     ]
     /// Large fields costing never reads (prompt, response and settings hashes or snapshots).
     private static let unusedKeys: Set<String> = ["system", "messages", "response", "settings", "prompts", "profile"]
@@ -45,6 +50,8 @@ struct SessionCost: Equatable, Sendable {
         models += other.models
         speech += other.speech
         calls += other.calls
+        exactCalls += other.exactCalls
+        estimatedCalls += other.estimatedCalls
         unpricedCalls += other.unpricedCalls
         inputTokens += other.inputTokens
         outputTokens += other.outputTokens
@@ -54,12 +61,49 @@ struct SessionCost: Equatable, Sendable {
         byModel.merge(other.byModel, uniquingKeysWith: +)
     }
 
+    private mutating func addDollars(_ delta: Double, purpose: LLMPurpose, model: String) {
+        models += delta
+        byPurpose[purpose, default: 0] += delta
+        byModel[model, default: 0] += delta
+    }
+
+    private mutating func removeDollars(_ delta: Double, purpose: LLMPurpose, model: String) {
+        models = max(0, models - delta)
+        if models <= 1e-12 { models = 0 }
+        let remPurpose = max(0, (byPurpose[purpose] ?? 0) - delta)
+        if remPurpose <= 1e-12 { byPurpose.removeValue(forKey: purpose) } else { byPurpose[purpose] = remPurpose }
+        let remModel = max(0, (byModel[model] ?? 0) - delta)
+        if remModel <= 1e-12 { byModel.removeValue(forKey: model) } else { byModel[model] = remModel }
+    }
+
     init() {}
 
     /// Costs a session's events. `now` closes Deepgram time that is still running (a live session);
     /// without it, open time ends at the session's stop or its last event.
     init(events: [TraceEvent], prices: PriceBook, now: Date? = nil) {
+        struct FinishedCall {
+            var purpose: LLMPurpose
+            var model: String
+            var dollars: Double?
+            var exact: Bool
+            var countedUnpriced: Bool
+            var hadTokens: Bool
+        }
         var calls: [String: (provider: String, model: String, purpose: LLMPurpose)] = [:]
+        var finishedCalls: [String: FinishedCall] = [:]
+
+        func recordTokens(input: Int?, output: Int?, cacheRead: Int) {
+            inputTokens += input ?? 0
+            outputTokens += output ?? 0
+            cacheReadTokens += cacheRead
+        }
+
+        func recordExact(_ reported: Double, for id: String, purpose: LLMPurpose, model: String, hadTokens: Bool) {
+            exactCalls += 1
+            addDollars(reported, purpose: purpose, model: model)
+            finishedCalls[id] = FinishedCall(purpose: purpose, model: model, dollars: reported,
+                                             exact: true, countedUnpriced: false, hadTokens: hadTokens)
+        }
         var language = "en-US"
         var deepgramSince: Date?
         var streams = 0
@@ -107,27 +151,55 @@ struct SessionCost: Equatable, Sendable {
                 self.calls += 1
                 let input = e["inputTokens"]?.int, output = e["outputTokens"]?.int
                 let read = e["cacheReadTokens"]?.int ?? 0, write = e["cacheWriteTokens"]?.int ?? 0
-                inputTokens += input ?? 0
-                outputTokens += output ?? 0
-                cacheReadTokens += read
+                let hadTokens = input != nil || output != nil
+                recordTokens(input: input, output: output, cacheRead: read)
+                if let reported = e["cost"]?.double, reported.isFinite, reported >= 0 {
+                    recordExact(reported, for: id, purpose: call.purpose, model: call.model, hadTokens: hadTokens)
+                    continue
+                }
                 let price = prices.price(provider: call.provider, model: call.model)
                 let isFree = price.map {
                     $0.input == 0 && $0.output == 0 && ($0.cacheRead ?? 0) == 0 && ($0.cacheWrite ?? 0) == 0
                         && ($0.longInput ?? 0) == 0 && ($0.longOutput ?? 0) == 0
                 } ?? false
-                guard input != nil || output != nil else {
+                guard hadTokens else {
                     // A failed/cancelled call that never received tokens, or a zero-cost call (e.g. Ollama), is not unpriced.
-                    if !isFree && e.type != TraceType.llmError && e.type != TraceType.llmCancelled { unpricedCalls += 1 }
+                    let unpriced = !isFree && e.type != TraceType.llmError && e.type != TraceType.llmCancelled
+                    if unpriced { unpricedCalls += 1 }
+                    finishedCalls[id] = FinishedCall(purpose: call.purpose, model: call.model, dollars: nil,
+                                                     exact: false, countedUnpriced: unpriced, hadTokens: false)
                     continue
                 }
                 guard let dollars = prices.cost(provider: call.provider, model: call.model, input: input ?? 0,
                                                 output: output ?? 0, cacheRead: read, cacheWrite: write) else {
                     unpricedCalls += 1
+                    finishedCalls[id] = FinishedCall(purpose: call.purpose, model: call.model, dollars: nil,
+                                                     exact: false, countedUnpriced: true, hadTokens: true)
                     continue
                 }
-                models += dollars
-                byPurpose[call.purpose, default: 0] += dollars
-                byModel[call.model, default: 0] += dollars
+                estimatedCalls += 1
+                addDollars(dollars, purpose: call.purpose, model: call.model)
+                finishedCalls[id] = FinishedCall(purpose: call.purpose, model: call.model, dollars: dollars,
+                                                 exact: false, countedUnpriced: false, hadTokens: true)
+            case TraceType.llmCost:
+                guard let id = e["call"]?.string, let reported = e["cost"]?.double, reported.isFinite, reported >= 0 else { continue }
+                let input = e["inputTokens"]?.int, output = e["outputTokens"]?.int, read = e["cacheReadTokens"]?.int ?? 0
+                if let prev = finishedCalls[id] {
+                    guard !prev.exact else { continue }
+                    if let prevDollars = prev.dollars {
+                        removeDollars(prevDollars, purpose: prev.purpose, model: prev.model)
+                        estimatedCalls = max(0, estimatedCalls - 1)
+                    }
+                    if prev.countedUnpriced { unpricedCalls = max(0, unpricedCalls - 1) }
+                    if !prev.hadTokens { recordTokens(input: input, output: output, cacheRead: read) }
+                    recordExact(reported, for: id, purpose: prev.purpose, model: prev.model,
+                                hadTokens: prev.hadTokens || input != nil || output != nil)
+                } else if let call = calls.removeValue(forKey: id) {
+                    self.calls += 1
+                    recordTokens(input: input, output: output, cacheRead: read)
+                    recordExact(reported, for: id, purpose: call.purpose, model: call.model,
+                                hadTokens: input != nil || output != nil)
+                }
             default: break
             }
         }

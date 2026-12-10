@@ -16,13 +16,16 @@ struct OpenAIProvider: LLMProvider {
         var filterChatModels = false
         /// Sends OpenRouter's `reasoning` setting, which reaches every vendor's models (see `openRouterReasoning`).
         var sendsOpenRouterReasoning = false
+        /// Parses OpenRouter's `usage.cost` field in chat completion SSE usage payloads.
+        var parsesCost = false
 
         static let openai = Flavor(base: URL(string: "https://api.openai.com/v1")!, maxTokensKey: "max_completion_tokens",
                                    streamUsage: true, reasoningEffort: true, filterChatModels: true)
         static let xai = Flavor(base: URL(string: "https://api.x.ai/v1")!, streamUsage: true)
         static let mistral = Flavor(base: URL(string: "https://api.mistral.ai/v1")!)
         static let deepseek = Flavor(base: URL(string: "https://api.deepseek.com/v1")!, streamUsage: true)
-        static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!, sendsOpenRouterReasoning: true)
+        static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!,
+                                       sendsOpenRouterReasoning: true, parsesCost: true)
         static func ollama(_ root: URL) -> Flavor {
             let trimmed = root.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             return Flavor(base: trimmed.hasSuffix("v1") ? root : root.appendingPathComponent("v1"))
@@ -32,10 +35,12 @@ struct OpenAIProvider: LLMProvider {
     let apiKey: String?
     var flavor: Flavor = .openai
 
-    var headers: [String: String] {
+    static func bearerHeaders(_ apiKey: String?) -> [String: String] {
         guard let apiKey else { return [:] }
         return ["authorization": "Bearer \(apiKey)"]
     }
+
+    var headers: [String: String] { Self.bearerHeaders(apiKey) }
 
     func body(for request: LLMRequest, model: String) -> [String: Any] {
         var messages: [[String: Any]] = [["role": "system", "content": request.system]]
@@ -84,16 +89,18 @@ struct OpenAIProvider: LLMProvider {
         return ["enabled": false]
     }
 
-    static func parse(_ payload: String, usage: LLMUsage? = nil) throws -> String? {
+    static func parse(_ payload: String, usage: LLMUsage? = nil, parsesCost: Bool = false) throws -> String? {
         guard let obj = SSE.json(payload) else { return nil }
         if let err = obj["error"] as? [String: Any] {
             throw LLMError.badResponse((err["message"] as? String) ?? payload)
         }
+        if let id = obj["id"] as? String, !id.isEmpty { usage.set { $0.generationID = id } }
         if let u = obj["usage"] as? [String: Any] {
             usage.set {
                 $0.inputTokens = u["prompt_tokens"] as? Int ?? $0.inputTokens
                 $0.outputTokens = u["completion_tokens"] as? Int ?? $0.outputTokens
                 $0.cacheReadTokens = (u["prompt_tokens_details"] as? [String: Any])?["cached_tokens"] as? Int ?? $0.cacheReadTokens
+                if parsesCost, let cost = OpenRouterBilling.nonNegativeDouble(u["cost"]) { $0.cost = cost }
             }
         }
         if let model = obj["model"] as? String { usage.set { $0.servedModel = model } }
@@ -112,7 +119,7 @@ struct OpenAIProvider: LLMProvider {
     func stream(_ request: LLMRequest, model: String) -> AsyncThrowingStream<String, Error> {
         SSE.streamPOST(url: flavor.base.appendingPathComponent("chat/completions"), headers: headers,
                        body: body(for: request, model: model), usage: request.usage, timeout: request.minimalLatency ? 25 : 120,
-                       handle: { [usage = request.usage] in try Self.parse($0, usage: usage) })
+                       handle: { [usage = request.usage, parsesCost = flavor.parsesCost] in try Self.parse($0, usage: usage, parsesCost: parsesCost) })
     }
 
     func listModels() async throws -> [String] {

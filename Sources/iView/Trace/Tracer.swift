@@ -100,6 +100,37 @@ final class Tracer: @unchecked Sendable {
         }
     }
 
+    /// Appends a cost reconciliation event even if the live trace already closed at session end
+    /// (does nothing if the trace file no longer exists on disk).
+    func appendLate(_ type: String, answerID: UUID? = nil, at: Date = Date(), _ data: [String: TraceValue] = [:],
+                    onWrite: (@Sendable () -> Void)? = nil) {
+        let event = TraceEvent(t: at, ms: Int(at.timeIntervalSince(start) * 1000), type: type, answerID: answerID, data: data)
+        if let costEvent = SessionCost.costEvent(event) {
+            costLock.withLock { costLog.append(costEvent) }
+        }
+        queue.async { [self] in
+            guard var line = try? Self.encoder.encode(event) else { return }
+            line.append(0x0A)
+            if !closed, fd >= 0 {
+                if Store.writeAllPOSIX(fd, line) {
+                    onWrite?()
+                } else {
+                    Log.error(.trace, "Trace write failed")
+                }
+                return
+            }
+            let url = dir.appendingPathComponent("trace.jsonl")
+            let lateFD = Darwin.open(url.path, O_WRONLY | O_APPEND)
+            guard lateFD >= 0 else { return }
+            defer { Darwin.close(lateFD) }
+            if Store.writeAllPOSIX(lateFD, line) {
+                onWrite?()
+            } else {
+                Log.error(.trace, "Late trace write failed")
+            }
+        }
+    }
+
     /// Stores `text` once and returns its hash, for referencing from events.
     @discardableResult
     func blob(_ text: String) -> String {
