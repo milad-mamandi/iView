@@ -115,7 +115,7 @@ They work everywhere, even while your call app is focused. You can rebind them i
 
 ## Interview types
 
-Each question is classified into one of 16 modes. Each mode has its own answer playbook (details in [copilot.md](copilot.md#interview-modes)):
+Each question is classified into one of 17 modes. Each mode has its own answer playbook (details in [copilot.md](copilot.md#interview-modes)):
 
 - small talk;
 - screening;
@@ -124,6 +124,7 @@ Each question is classified into one of 16 modes. Each mode has its own answer p
 - resume deep-dive;
 - technical concept;
 - coding;
+- debug / review (debugging, incident triage, PR and AI-code review);
 - system design;
 - SQL / data;
 - product / case;
@@ -161,7 +162,7 @@ You don't need to know the interview type in advance. Each question's type is de
 |---|---|---|
 | Fast | The fast model, no extra thinking | Small talk, screening, culture, salary, your questions for them, general |
 | Balanced | The main model, light thinking | Behavioral, motivation, resume deep-dives, technical concepts, AI tools, quizzes, SQL, product |
-| Deep | The main model, more thinking and room for code | Coding, system design |
+| Deep | The main model, more thinking and room for code | Coding, debug / review, system design |
 
 - The optional opener gives you a single sentence while a new Balanced or Deep answer starts. Follow-ups skip the opener call.
 - Automatic short factual résumé follow-ups use Fast unless you set a résumé tier. Other follow-ups retain at least the previous tier. New questions and follow-ups select their answers immediately. Previous and Next still let you revisit earlier scripts.

@@ -8,7 +8,7 @@ This page is the developer reference for the tools that improve the copilot from
 
 | Name | Defined in |
 |---|---|
-| `copilot.preamble`, `copilot.questionRules`, `copilot.instant`, `copilot.refine`, `copilot.questionUpdate`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
+| `copilot.preamble`, `copilot.questionRules`, `copilot.followUp`, `copilot.instant`, `copilot.refine`, `copilot.questionUpdate`, `copilot.recap`, `copilot.followUps`, `copilot.verify` | `Copilot/AnswerPrompt.swift` |
 | `copilot.markers`, `copilot.voice` | `Copilot/PromptLibrary.swift` (`markerRules`, `spokenVoiceRules`) |
 | `detector.system`, `detector.answerNow` | `Copilot/QuestionDetector.swift` (`systemPrompt`, `answerNowInstruction`) |
 | `prep.system`, `prep.output` | `Context/PrepGenerator.swift` (`coachIntro`, `outputSpec`) |
@@ -17,7 +17,7 @@ This page is the developer reference for the tools that improve the copilot from
 | `qa.system`, `qa.output` | `History/CopilotQA.swift` (`system`, `outputSpec`) |
 | `judge.system`, `judge.compare`, `judge.grade` | `Tuning/AnswerJudge.swift` (`system`, `compareInstruction`, `gradeInstruction`) |
 | `creativity.strict` / `.balanced` / `.bold` | `App/Settings.swift` (`Creativity.guidance`) + `PromptLibrary.creativityRules` |
-| `mode.<mode>` (16) | `Copilot/InterviewMode.swift` (`playbook`, rendered with default answer settings) |
+| `mode.<mode>` (17) and `mode.<mode>.followUp` (`coding`, `debugging`, `systemDesign`) | `Copilot/InterviewMode.swift` (`playbook`, rendered with default answer settings) |
 
 - `PromptRegistry.fingerprints()` maps each name to a hash.
 - `PromptRegistry.version` is an 8-character hash over all of them. It changes whenever any prompt changes.
