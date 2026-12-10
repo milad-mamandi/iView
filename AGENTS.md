@@ -49,7 +49,7 @@ swift build                    # debug build
 | `Sources/iView/App/` | `main.swift` (mode switch), `Snapshot` (window PNGs for UI checks), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers), `AppSettings`, hotkeys, `Log`, `Local` |
 | `Audio/`, `STT/` | Mic and system-audio capture (permission, device-change listener, `AudioCheck`), Deepgram and Apple engines, `LiveTranscriber` (with capture health checks), `Transcript` |
 | `LLM/` | Providers (raw HTTP + SSE), `LLMClient` (traced `stream` / `complete` / `completeJSON`), `LLMService`, `FakeLLM` |
-| `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `InterviewMode` (16 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), teleprompter |
+| `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `InterviewMode` (17 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), teleprompter |
 | `Context/` | `Profile`, `ProfileStore`, document import (`DocumentImporter`, `DocxReader`, `PDFText`), `ResumeFacts` (header basics without a model), `TimeZoneResolver`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswers`, `LocalFacts`/`WeatherService` |
 | `History/` | `SessionRecord`/`SessionStore`, `InterviewSession` (running), `RecordedSession` (past: record + trace, one merge rule), flags and ratings, reports, recovery, `DebriefModel`, `CopilotQA` |
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |

@@ -123,7 +123,7 @@ enum ScreenTask: String, CaseIterable, Identifiable {
             Work out what is on the screen and respond accordingly:
             - a coding problem: follow the Coding playbook (Clarify, Approach, Code, Complexity, Edge cases & tests, Talk track);
             - a multiple-choice or short-answer quiz: correct answer(s) first in bold, then a one-line reason each;
-            - code with an error or failing test: the bug, the fix as a code block, and what to say;
+            - code with an error, failing test, or under PR/AI-code review: root cause or issues (correctness/security first), minimal fix as a code block, and what to say;
             - a system design diagram or whiteboard: what's there, gaps, and the next things to add or say;
             - anything else: explain it and tell me what to say.
             Start with one line naming what you see, e.g. "**LeetCode 146 · LRU Cache**".
@@ -133,7 +133,7 @@ enum ScreenTask: String, CaseIterable, Identifiable {
         case .explain:
             return "Explain the problem or code on screen as I'd explain it aloud to the interviewer: what it asks, the key insight, and how the solution works, step by step. Keep code to the minimum."
         case .debug:
-            return "Find the bugs in the code on screen (including any error output or failing tests visible). Give **Bug** (what and where), **Fix** (the corrected code block, keeping my structure), and **What to say** (two lines narrating the fix)."
+            return "Find the bugs in the code on screen (including any error output or failing tests visible). Give **Bug** (likely root cause and where), **Fix** (minimal corrected code block, keeping existing structure), **Prevent** (one regression test or check), and **What to say** (two lines narrating the hypothesis and fix)."
         case .optimize:
             return "Improve the solution on screen: current complexity, the better approach, optimized code in a code block, new complexity, and two lines to say when proposing the optimization."
         case .hint:

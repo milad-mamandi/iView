@@ -22,7 +22,7 @@ Everything else is one call, `QuestionDetector.decide(input, answerNow:)`, which
 
    The total is capped at 1. Skips are traced as `detect.skip` with the reason and score.
    `Copilot` runs this pre-check itself before cancelling a classification in flight, so an "okay" can't cancel a real question.
-2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the input's transcript and last question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It judges the interviewer's latest turn, merges fragments split across turns, fixes obvious transcription errors, and picks one of the 16 modes—while returning `needsAnswer: false` for acknowledgements/reassurances, declarative company/role/culture/benefits pitches, agenda/permission checks, and commentary that merely repeats the previous question. A turn that asks several things becomes one question that keeps every part, in the order asked, and a request for more ("What else?") becomes a question asking for more beyond what you already said, marked as a follow-up. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
+2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the input's transcript and last question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It judges the interviewer's latest turn, merges fragments split across turns, fixes obvious transcription errors, and picks one of the 17 modes—while returning `needsAnswer: false` for acknowledgements/reassurances, declarative company/role/culture/benefits pitches, agenda/permission checks, and commentary that merely repeats the previous question (hints, challenges, and constraint changes on the previous answer still need an answer with `isFollowUp: true`). A turn that asks several things becomes one question that keeps every part, in the order asked, and a request for more ("What else?") becomes a question asking for more beyond what you already said, marked as a follow-up. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
 3. **Repeat check.** For automatic triggers, a question too close to the most recent answer's question is not answered again: overlap of 0.7 or more on content tokens (`QuestionDetector.isRepeat`). A recap or other response in between doesn't reset this. A turn that asks for more (`asksForMore`) is never a repeat: it asks the last question again on purpose. Only the turn's own words count: a "what else" said in an earlier turn that the classifier merges in doesn't.
 4. **Fallback.** If the classifier fails and the turn itself looks like a question (heuristic score of 0.6 or more, `QuestionDetector.fallbackScore`), or the candidate pressed Answer now, iView answers that same turn as said, in General mode.
 
@@ -44,7 +44,7 @@ The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`EarlyOut
 
 ## Interview modes
 
-`InterviewMode` has 16 cases. Each has a one-line `definition` (for the classifier), a `playbook` (for the answer), and its own `defaultTier` (`ModelRouting.defaults`), `getsInstantLine` (an instant line or matching ready answer while it streams; every mode but `assessment`) and `isDoubleChecked`. Playbooks are registered as `mode.<name>`.
+`InterviewMode` has 17 cases. Each has a one-line `definition` (for the classifier), a `playbook` (for the answer, with dedicated follow-up playbooks for `coding`, `debugging` and `systemDesign` registered as `mode.<name>.followUp`), and its own `defaultTier` (`ModelRouting.defaults`), `getsInstantLine` (an instant line or matching ready answer while it streams; every mode but `assessment`) and `isDoubleChecked`. Playbooks are registered as `mode.<name>`.
 
 The third column shows which interview type in the original request each mode serves. The request named screening, hiring manager, technical interview, coding challenges and system design "and…"; the plan's interview-type list added the rest.
 
@@ -56,14 +56,15 @@ The third column shows which interview type in the original request each mode se
 | `behavioral` | STAR, CARL (Context, Action, Result, Learning), or freeform: pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
 | `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
 | `technical` | Crisp answer → how it works → my example → trade-offs | Technical interview |
-| `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track** | Coding challenges |
-| `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives, Bottlenecks & trade-offs, Wrap-up | System design |
+| `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track**; follow-ups jump straight to the changed code/diff and complexity | Coding challenges (greenfield) |
+| `debugging` | **Triage / Clarify**, **Hypotheses**, **Isolate & verify**, **Fix / Review**, **Prevent**, **Talk track**; follow-ups address the probe directly with only the changed diff | Debugging, incident triage, PR and AI-code review |
+| `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives (incl. AI/LLM systems when relevant), Bottlenecks & trade-offs (blast radius, cost, security/IAM), Wrap-up; follow-ups give a focused architectural pivot without the 7-stage outline | System design |
 | `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance | SQL and data |
 | `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math | Product and case |
 | `assessment` | The answer alone in bold on line 1, then at most two short sentences of why; overrides the STYLE format and length (the style rules say "unless the MODE says otherwise"), not your standing instructions; no instant line and no ready answer before it | Online assessments, quizzes and rapid-fire questions with one right answer |
 | `salary` | Warm, matter-of-fact tone → defer → anchor at the top of your stated range (its currency, gross or net and period) as total compensation; with no range, no number: ask the role's range (or acknowledge stated figures without re-asking) | Salary negotiation |
 | `culture` | Company values plus one specific example | Culture fit |
-| `aiTools` | Which tools I use for which tasks of my role, how I check their output, keeping confidential data out of unapproved tools, where they don't help, one example; tools from the resume, JD or ledger first, others marked invented; productive, not dependent | "How do you use AI tools?" |
+| `aiTools` | Which tools I use for which tasks, scoping context, skeptical diff review (correctness, edge cases, security), keeping confidential data out of unapproved tools, knowing when to stop prompting and debug directly, owning every line, one example | "How do you use AI tools?" |
 | `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation | Reverse questions |
 | `general` | Direct and concise | The fallback when classification fails or a question fits no other mode |
 
@@ -77,14 +78,14 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI or internal context ("the profile", "the prompt", "the story ledger").
 2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers (the salary expectation with its currency, gross or net and period, or "no figure set" when only the terms are; then each screening fact that's set, and other logistics) and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
-3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), spoken-voice rules (`copilot.voice`, `PromptLibrary.spokenVoiceRules`), question rules (`copilot.questionRules`: answer every part of a question that asks several things, in order; give only new points when asked for more), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
+3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), spoken-voice rules (`copilot.voice`, `PromptLibrary.spokenVoiceRules`), question rules (`copilot.questionRules`: answer every part of a question that asks several things, in order; give only new points when asked for more; acknowledge pushback, hints and constraint changes and pivot cleanly), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
 
 **User prompt** (`AnswerPrompt.user(...)`) contains:
 
 1. **Story Ledger:** the last 80 facts already claimed.
 2. **Retrieved excerpts:** the top 6 BM25 chunks (see below) for the question plus the interviewer's last words.
 3. **Conversation so far:** the last 5,000 characters (`AnswerPrompt.conversationChars`) of finished lines, without "(still speaking)" interim text, so `Replayer` rebuilds exactly this conversation from the trace (`RecordedSession.utterances(asOf:)`).
-4. **Mode playbook**, a screenshots note when images are attached, and the **question**, with a follow-up hint when relevant.
+4. **Mode playbook** (`isFollowUp`-aware), a screenshots note when images are attached, and the **question**, with `copilot.followUp` when relevant (stay consistent on facts, pivot openly on pushback or constraint changes).
 
 ## Two-stage answers
 
@@ -99,7 +100,7 @@ The plan has two streams for `kind == .answer` when "Instant line first" is on, 
 | Stream | Model | Request |
 |---|---|---|
 | Instant line | Fast | The same prompts plus `copilot.instant`: one optional opening sentence. 120 tokens, minimal latency. |
-| Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, system design, SQL, product and screenshots |
+| Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, debugging, system design, SQL, product and screenshots |
 
 Starting a new answer cancels any answer still streaming. A cut-off answer keeps its text but stays `cancelled`: it isn't added to the Story Ledger, replay skips it, and session Markdown marks it "cut off by the next question". Answers are kept in a history you step through with ⇧⌘← / ⇧⌘→.
 
@@ -147,7 +148,7 @@ It uses BM25 (k1 = 1.4, b = 0.75) over lowercase tokens longer than 2 characters
 
 ## Verification (optional)
 
-With **Double-check answers** on, each finished answer is checked by the fast model against the resume, the JD and the ledger (`copilot.verify`). Coding, assessment, SQL, small-talk and reverse-question answers are skipped (`InterviewMode.isDoubleChecked`). The reply is either "OK" (shown as ✓) or up to three bullets naming contradictions.
+With **Double-check answers** on, each finished answer is checked by the fast model against the resume, the JD and the ledger (`copilot.verify`). Coding, debugging/review, assessment, SQL, small-talk and reverse-question answers are skipped (`InterviewMode.isDoubleChecked`). The reply is either "OK" (shown as ✓) or up to three bullets naming contradictions.
 
 ## Teleprompter
 

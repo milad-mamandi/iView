@@ -52,7 +52,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 ## What's in it
 
 - **Live copilot**:
-  - Auto-detects questions and sorts them into 16 interview modes: screening, behavioral, technical, coding, system design, SQL, product case, salary, AI tools, reverse questions and more.
+  - Auto-detects questions and sorts them into 17 interview modes: screening, behavioral, technical, coding, debugging/review, system design, SQL, product case, salary, AI tools, reverse questions and more.
   - Each mode has its own answer playbook.
   - Shows a fast "say first" line, then the full script.
   - Points dim as you say them.

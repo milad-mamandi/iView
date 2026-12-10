@@ -138,4 +138,9 @@ struct CompatibilityTests {
         let w = try decode(LocalFacts.Weather.self, #"{"summary":"sunny","temperature":21}"#)
         #expect(w.summary == "sunny" && w.unit == "°C")
     }
+
+    @Test func legacyModelRoutingDefaultsNewModes() throws {
+        let routing = try decode(ModelRouting.self, #"{"auto":true,"tiers":{"coding":"balanced"}}"#)
+        #expect(routing.tier(for: .coding) == .balanced && routing.tier(for: .debugging) == .deep)
+    }
 }

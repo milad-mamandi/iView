@@ -410,7 +410,7 @@ final class Copilot {
         if effectiveMode != answers[i].mode || isFollowUp {
             let upgraded = answerPrompt(host.copilotSettings).plan(question: question, mode: effectiveMode, kind: .answer,
                                                                   isFollowUp: isFollowUp, previousTier: plan.tier)
-            if upgraded.tier > plan.tier || (modeLock == nil && (effectiveMode == .coding || effectiveMode == .systemDesign) && effectiveMode != answers[i].mode) {
+            if upgraded.tier > plan.tier || (modeLock == nil && effectiveMode.defaultTier == .deep && effectiveMode != answers[i].mode) {
                 plan = upgraded
                 plans[id] = plan
                 answers[i].mode = effectiveMode

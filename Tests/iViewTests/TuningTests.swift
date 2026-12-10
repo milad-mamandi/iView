@@ -70,6 +70,32 @@ struct PromptRegistryTests {
         #expect(!InterviewMode.assessment.isDoubleChecked && !InterviewMode.assessment.getsInstantLine)
     }
 
+    @Test func debuggingFollowUpsAndCoachability() {
+        #expect(InterviewMode.from("debugging") == .debugging)
+        #expect(QuestionDetector.systemPrompt.contains("- debugging: "))
+        #expect(PromptRegistry.text("mode.debugging") != nil)
+        #expect(PromptRegistry.text("copilot.followUp") == AnswerPrompt.followUpHint)
+        for mode in [InterviewMode.coding, .debugging, .systemDesign] {
+            #expect(PromptRegistry.text("mode.\(mode.rawValue).followUp") != nil, "\(mode)")
+        }
+        #expect(InterviewMode.debugging.defaultTier == .deep && InterviewMode.debugging.getsInstantLine && !InterviewMode.debugging.isDoubleChecked)
+
+        let p = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", retriever: Retriever(profile: nil))
+        let sdInitial = p.user(question: "Design a URL shortener", mode: .systemDesign, isFollowUp: false)
+        let sdFollowUp = p.user(question: "What if writes are 100x reads?", mode: .systemDesign, isFollowUp: true)
+        #expect(sdInitial.contains("## 1 · Clarify"))
+        #expect(!sdFollowUp.contains("## 1 · Clarify") && sdFollowUp.contains("pivot") && sdFollowUp.contains(AnswerPrompt.followUpHint))
+
+        let codingFollowUp = p.user(question: "Can we do it in O(1) space?", mode: .coding, isFollowUp: true)
+        #expect(!codingFollowUp.contains("**Clarify**:") && codingFollowUp.contains(AnswerPrompt.followUpHint))
+        let debugInitial = p.user(question: "Debug this flaky test", mode: .debugging, isFollowUp: false)
+        let debugFollowUp = p.user(question: "What if two threads hit that map?", mode: .debugging, isFollowUp: true)
+        #expect(debugInitial.contains("**Hypotheses**:") && !debugFollowUp.contains("**Hypotheses**:") && debugFollowUp.contains(AnswerPrompt.followUpHint))
+
+        #expect(AnswerPrompt.questionRules.contains("pushes back") && QuestionDetector.systemPrompt.contains("constraint changes"))
+        #expect(InterviewMode.aiTools.playbook(AnswerSettings(), codingLanguage: "auto").contains("AI diffs"))
+    }
+
     @Test func noCreativityLevelMayInventPersonalFacts() {
         for c in Creativity.allCases {
             #expect(PromptRegistry.text("creativity.\(c.rawValue)")?.contains(PromptLibrary.factRules) == true, "\(c)")

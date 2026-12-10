@@ -75,10 +75,10 @@ struct ModelRoutingTests {
         let r = ModelRouting()
         #expect(r.tier(for: .smallTalk) == .fast && r.tier(for: .screening) == .fast)
         #expect(r.tier(for: .technical) == .balanced && r.tier(for: .behavioral) == .balanced)
-        #expect(r.tier(for: .coding) == .deep && r.tier(for: .systemDesign) == .deep)
+        #expect(r.tier(for: .coding) == .deep && r.tier(for: .debugging) == .deep && r.tier(for: .systemDesign) == .deep)
         var off = r
         off.auto = false
-        #expect(off.tier(for: .screening) == .balanced && off.tier(for: .coding) == .deep && off.tier(for: .smallTalk) == .fast)
+        #expect(off.tier(for: .screening) == .balanced && off.tier(for: .coding) == .deep && off.tier(for: .debugging) == .deep && off.tier(for: .smallTalk) == .fast)
         #expect(r.tier(for: .aiTools) == .balanced && r.tier(for: .assessment) == .balanced)
     }
 
@@ -120,6 +120,8 @@ struct ModelRoutingTests {
     @Test func instantLineOnlyWhenItHelps() {
         let p = prompt()
         #expect(p.plan(question: "Tell me about a conflict", mode: .behavioral, isFollowUp: false, previousTier: nil).instant != nil)
+        #expect(p.plan(question: "Debug this race condition", mode: .debugging, isFollowUp: false, previousTier: nil).instant != nil)
+        #expect(p.plan(question: "What if two threads write at once?", mode: .debugging, isFollowUp: true, previousTier: .deep).instant == nil)
         #expect(p.plan(question: "How are you?", mode: .smallTalk, isFollowUp: false, previousTier: nil).instant == nil) // fast tier
         #expect(p.plan(question: "q", mode: .assessment, isFollowUp: false, previousTier: nil).instant == nil)
         #expect(p.plan(question: "q", mode: .behavioral, isFollowUp: false, previousTier: nil, hasReadyAnswer: true).instant == nil)
