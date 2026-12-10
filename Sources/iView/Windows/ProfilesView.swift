@@ -168,6 +168,16 @@ struct ProfileEditor: View {
         .onAppear {
             draft = state.profiles.profile(id)
             dirty = false
+            if let requested = state.requestedProfileSection {
+                section = requested
+                state.requestedProfileSection = nil
+            }
+        }
+        .onChange(of: state.requestedProfileSection) { _, requested in
+            if let requested {
+                section = requested
+                state.requestedProfileSection = nil
+            }
         }
         .onChange(of: state.profiles.profile(id)) { _, updated in
             if let updated, !dirty, updated != draft { draft = updated }

@@ -570,6 +570,18 @@ final class Copilot {
         }
     }
 
+    /// Cancels any answer currently streaming (user-initiated stop), keeping text written so far.
+    func stopStreaming() {
+        for a in answers where a.isActive {
+            cancel(a.id)
+            Trace.log(TraceType.answerCancelled, answerID: a.id, [
+                "reason": "user", "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
+                "full": a.full.isEmpty ? .null : Trace.blob(a.full),
+            ])
+            mutate(a.id) { $0.status = .cancelled }
+        }
+    }
+
     func cancelAll() {
         classifyTask?.cancel()
         earlyRecheck?.cancel()
