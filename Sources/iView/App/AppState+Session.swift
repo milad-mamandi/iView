@@ -79,6 +79,7 @@ extension AppState {
         queuedShots = []
         readyPhase = .opening
         overlayPage = .facts
+        resetReferenceTracking()
         copilot.reset(context: sessionContext)
         refreshLocalFacts()
         var warnings: [(kind: Notice.Kind, text: String)] = []

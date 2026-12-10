@@ -116,18 +116,25 @@ final class AppState {
     @ObservationIgnored private var referenceTracker: TeleprompterTracker?
     @ObservationIgnored private var trackedReferenceScripts: [String] = []
     private(set) var referencePhrase: SpokenPhrase?
+    private(set) var referenceCovered: Set<Int> = []
+    var requestedProfileSection: ProfileSection?
     var overlayPage = OverlayPage.answer {
         didSet {
-            if oldValue != overlayPage {
-                referenceTracker = nil
-                referencePhrase = nil
-            }
+            if oldValue != overlayPage { resetReferenceTracking() }
         }
     }
     var readyPhase = InterviewPhase.opening {
-        didSet { if oldValue != readyPhase { referencePhrase = nil; referenceTracker = nil } }
+        didSet {
+            if oldValue != readyPhase { resetReferenceTracking() }
+        }
     }
     enum OverlayPage { case facts, introduction, answer }
+
+    func resetReferenceTracking() {
+        referenceTracker = nil
+        referencePhrase = nil
+        referenceCovered = []
+    }
 
     func toggleReady() {
         overlayPage = overlayPage == .answer ? .facts : .answer
@@ -164,7 +171,11 @@ final class AppState {
                 if self.transcriber.micOK, !self.warnedAboutMissingMicWords,
                    self.transcript.missingMicWords(after: u) {
                     self.warnedAboutMissingMicWords = true
-                    self.show(.warning, "No words from your microphone yet. If you’ve been speaking, check the selected input in System Settings → Sound. Speech highlighting needs your mic transcript.")
+                    if self.transcriber.retryMicWithoutEchoCancellation() {
+                        self.show(.warning, "No words heard from your microphone with echo cancellation on — turned it off for this session so teleprompter dimming can work.")
+                    } else {
+                        self.show(.warning, "No words from your microphone yet. If you’ve been speaking, check the selected input in System Settings → Sound. Teleprompter dimming needs your mic transcript.")
+                    }
                 }
                 self.copilot.onInterviewerTurn(u)
                 self.session?.scheduleAutosave()
@@ -177,20 +188,24 @@ final class AppState {
                 if !interim { self.copilot.interviewerSpoke() }
                 return
             }
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, self.warnedAboutMissingMicWords {
+                self.warnedAboutMissingMicWords = false
+            }
             switch self.overlayPage {
             case .answer:
                 self.copilot.heard(text, interim: interim)
             case .introduction, .facts:
                 let context = self.sessionContext
-                let intro = self.overlayPage == .introduction
-                    ? [context.introduction] + context.alternateIntroductions.map(\.answer)
+                let scripts = self.overlayPage == .introduction
+                    ? context.introductionParagraphs + context.alternateIntroductions.map(\.answer)
                     : context.readyAnswers.filter { $0.phase == self.readyPhase }.map(\.answer)
-                if self.referenceTracker == nil || intro != self.trackedReferenceScripts {
-                    self.trackedReferenceScripts = intro
-                    self.referenceTracker = TeleprompterTracker(points: intro.enumerated().map { .init(id: $0.offset, kind: .text, text: $0.element) })
+                if self.referenceTracker == nil || scripts != self.trackedReferenceScripts {
+                    self.trackedReferenceScripts = scripts
+                    self.referenceTracker = TeleprompterTracker(points: scripts.enumerated().map { .init(id: $0.offset, kind: .text, text: $0.element) })
                 }
                 _ = self.referenceTracker?.hear(text, interim: interim)
                 self.referencePhrase = self.referenceTracker?.phrase
+                self.referenceCovered = self.referenceTracker?.covered ?? []
             }
             if self.mock.active { self.mock.candidateIsSpeaking() }
         }
