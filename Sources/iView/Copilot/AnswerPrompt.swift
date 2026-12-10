@@ -305,16 +305,15 @@ enum PromptRegistry {
             Entry(name: "creativity.\($0.rawValue)", text: PromptLibrary.creativityRules($0),
                   file: "Sources/iView/App/Settings.swift (Creativity.guidance) and PromptLibrary.creativityRules (with factRules)")
         }
-        out += InterviewMode.allCases.map {
-            Entry(name: "mode.\($0.rawValue)", text: $0.playbook(AnswerSettings(), codingLanguage: "auto"),
-                  file: "Sources/iView/Copilot/InterviewMode.swift (playbook)")
-        }
-        out += InterviewMode.allCases.compactMap { mode in
+        out += InterviewMode.allCases.flatMap { mode -> [Entry] in
+            let file = "Sources/iView/Copilot/InterviewMode.swift (playbook)"
             let initial = mode.playbook(AnswerSettings(), codingLanguage: "auto")
             let followUp = mode.playbook(AnswerSettings(), codingLanguage: "auto", isFollowUp: true)
-            guard followUp != initial else { return nil }
-            return Entry(name: "mode.\(mode.rawValue).followUp", text: followUp,
-                         file: "Sources/iView/Copilot/InterviewMode.swift (playbook)")
+            var entries = [Entry(name: "mode.\(mode.rawValue)", text: initial, file: file)]
+            if followUp != initial {
+                entries.append(Entry(name: "mode.\(mode.rawValue).followUp", text: followUp, file: file))
+            }
+            return entries
         }
         out += ScreenTask.allCases.map {
             Entry(name: "screen.\($0.rawValue)", text: $0.instruction, file: "Sources/iView/Screen/ScreenCapture.swift")

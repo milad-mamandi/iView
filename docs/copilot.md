@@ -100,7 +100,7 @@ The plan has two streams for `kind == .answer` when "Instant line first" is on, 
 | Stream | Model | Request |
 |---|---|---|
 | Instant line | Fast | The same prompts plus `copilot.instant`: one optional opening sentence. 120 tokens, minimal latency. |
-| Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, system design, SQL, product and screenshots |
+| Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, debugging, system design, SQL, product and screenshots |
 
 Starting a new answer cancels any answer still streaming. A cut-off answer keeps its text but stays `cancelled`: it isn't added to the Story Ledger, replay skips it, and session Markdown marks it "cut off by the next question". Answers are kept in a history you step through with ⇧⌘← / ⇧⌘→.
 

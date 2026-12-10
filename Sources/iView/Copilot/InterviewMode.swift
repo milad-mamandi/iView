@@ -30,7 +30,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
     }
 
     /// The answer tier when routing is automatic (`ModelRouting.defaults`): fast for short replies, deep for
-    /// coding and system design, balanced for the rest.
+    /// coding, debugging and system design, balanced for the rest.
     var defaultTier: AnswerTier {
         switch self {
         case .smallTalk, .screening, .culture, .salary, .reverseQuestions, .general: .fast
