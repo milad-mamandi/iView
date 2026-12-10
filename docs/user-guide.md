@@ -170,7 +170,7 @@ You don't need to know the interview type in advance. Each question's type is de
 
 ## What a session costs
 
-iView estimates what each session costs you, from the token counts every model call reports and the providers' list prices:
+iView tracks what each session costs you using exact provider-reported charges where available (OpenRouter `usage.cost` and cancelled-stream generation lookups), and estimates all other calls from reported token counts and the providers' list prices:
 
 - **During a session:** the overlay shows the running estimate next to the transcription engine (for example `$ 0.18`). Secondary-click it for the breakdown: model calls by purpose (answers, first lines, question detection…) and Deepgram transcription.
 - **When it ends:** the "Session saved" notice says what it cost.
@@ -183,7 +183,7 @@ What's counted:
 - **Work outside sessions:** profile prep, ready answers, autofill, asking about past sessions, replays and evals. These count toward **Total so far** (hover it to see sessions and outside work apart), not toward any one session. They're logged from this version on; earlier ones weren't recorded.
 - Not counted: anything a provider bills beyond tokens (taxes, fees, minimums).
 
-The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and DeepSeek models iView suggests (including `deepseek/deepseek-v4.1-flash`). For any other model, or if your price differs, enter it in Settings → Models → Prices. Calls to a model with no price are left out of the figure: the breakdown counts them, and the overlay shows the estimate in orange with a "+" (it's at least that much). The estimate is a guide; your provider's bill is the final word. `iView --costs` prints the same figures in Terminal ([tuning.md](tuning.md#cli-reference)).
+The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and DeepSeek models iView suggests (including `deepseek/deepseek-v4.1-flash`). When using OpenRouter, live per-call charges come directly from OpenRouter's response (even for models not in the built-in price list), and Settings → AI Providers / the cost tooltips also show your OpenRouter key's daily, monthly, and remaining budget when available. For any other model, or if your price differs, enter it in Settings → Models → Prices. Calls to a model with no price or exact charge are left out of the figure: the breakdown counts them, and the overlay shows the estimate in orange with a "+" (it's at least that much). Estimated figures are a guide; your provider's bill is the final word. `iView --costs` prints the same figures in Terminal ([tuning.md](tuning.md#cli-reference)).
 
 ## Screen analysis (coding, quizzes, diagrams)
 

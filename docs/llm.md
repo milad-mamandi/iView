@@ -70,8 +70,10 @@ The protocol extension provides `stream(_:_:purpose:answerID:)`, `complete` and 
 |---|---|
 | `llm.call` | Purpose, role, provider, model, system prompt and messages (as blobs), image count, max tokens, effort |
 | `llm.first` | Time to first token |
-| `llm.done` | Total time, characters, input, output and cache tokens, stop reason, served model, response (blob) |
-| `llm.error` / `llm.cancelled` | Same, with the error |
+| `llm.done` | Total time, characters, input, output and cache tokens, stop reason, served model, optional exact `cost` and `generationID` (e.g. OpenRouter), response (blob) |
+| `llm.error` / `llm.cancelled` | Same, with the error; cancelled OpenRouter streams follow up with `llm.cost` via `GET /api/v1/generation` when a `generationID` arrived before cancellation |
+
+When an OpenRouter key is configured, `OpenRouterBilling` (`Sources/iView/Cost/OpenRouterBilling.swift`) also reads key spend and remaining limit from `GET /api/v1/key` for Settings → AI Providers, the live overlay cost tooltip, and History totals.
 
 `LLMPurpose` labels why a call was made, so latency and cost can be broken down:
 
