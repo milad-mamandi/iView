@@ -6,6 +6,7 @@ enum NoticeKind { case info, warning, error }
 
 extension Notification.Name {
     static let iViewFlushPendingSaves = Notification.Name("iViewFlushPendingSaves")
+    static let iViewTraceCostUpdated = Notification.Name("iViewTraceCostUpdated")
 }
 
 /// Root observable state shared by the overlay and every window.
@@ -243,12 +244,19 @@ final class AppState {
 
     @ObservationIgnored private var dataWatcher: DataWatcher?
     @ObservationIgnored private var dataSnapshot: [String: Date] = [:]
+    @ObservationIgnored private var costUpdateObserver: NSObjectProtocol?
 
     /// Called once the overlay exists.
     func didLaunch() {
         Log.prune()
         // Keep Session History's total current when prep or other out-of-session work spends.
         UsageLog.shared?.didRecord = { [weak costs] in Task { @MainActor in costs?.refreshOutside() } }
+        if costUpdateObserver == nil {
+            costUpdateObserver = NotificationCenter.default.addObserver(forName: .iViewTraceCostUpdated, object: nil, queue: .main) { [weak self] note in
+                guard let id = note.object as? UUID else { return }
+                Task { @MainActor [weak self] in self?.costs.refresh(id) }
+            }
+        }
         Log.info(.app, "Launched \(BuildInfo.version) (\(BuildInfo.gitCommit))")
         let recovered = SessionRecovery.run(sessions: sessions)
         if recovered > 0 {
@@ -367,6 +375,9 @@ final class AppState {
     /// Called after "Delete all data" so in-memory copies are dropped too.
     func dataWasReset() {
         costs.reset()
+        openRouterKeyTask?.cancel()
+        openRouterKeyTask = nil
+        openRouterKeyInfo = nil
         queuedShots = []
         priorRounds = []
         localFacts = nil

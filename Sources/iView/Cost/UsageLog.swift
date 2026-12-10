@@ -11,6 +11,8 @@ import Foundation
 final class UsageLog: @unchecked Sendable {
     struct Entry: Codable, Equatable, Sendable {
         var t: Date
+        /// Links a late cost reconciliation entry back to its call in `SessionCost`.
+        var call: String?
         var purpose: String
         var provider: String
         var model: String
@@ -20,16 +22,17 @@ final class UsageLog: @unchecked Sendable {
         var cacheWriteTokens: Int?
         /// Exact USD cost reported by the provider (when available, e.g. OpenRouter).
         var cost: Double?
-        /// "done", "cancelled" or "error".
+        /// "done", "cancelled", "error" or "cost".
         var outcome: String
 
         private enum CodingKeys: String, CodingKey {
-            case t, purpose, provider, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cost, outcome
+            case t, call, purpose, provider, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cost, outcome
         }
 
-        init(t: Date = Date(), purpose: String, provider: String, model: String, inputTokens: Int?, outputTokens: Int?,
+        init(t: Date = Date(), call: String? = nil, purpose: String, provider: String, model: String, inputTokens: Int?, outputTokens: Int?,
              cacheReadTokens: Int?, cacheWriteTokens: Int?, cost: Double? = nil, outcome: String) {
             self.t = t
+            self.call = call
             self.purpose = purpose
             self.provider = provider
             self.model = model
@@ -43,16 +46,24 @@ final class UsageLog: @unchecked Sendable {
 
         /// The entry as the trace events `SessionCost` prices.
         var traceEvents: [TraceEvent] {
-            let call = UUID().uuidString
+            let id = call ?? UUID().uuidString
+            if outcome == "cost" {
+                var data: [String: TraceValue] = [
+                    "call": .string(id), "inputTokens": .n(inputTokens), "outputTokens": .n(outputTokens),
+                    "cacheReadTokens": .n(cacheReadTokens), "cacheWriteTokens": .n(cacheWriteTokens),
+                ]
+                if let cost { data["cost"] = .number(cost) }
+                return [TraceEvent(t: t, ms: 0, type: TraceType.llmCost, answerID: nil, data: data)]
+            }
             let end = outcome == "error" ? TraceType.llmError : outcome == "cancelled" ? TraceType.llmCancelled : TraceType.llmDone
             var endData: [String: TraceValue] = [
-                "call": .string(call), "inputTokens": .n(inputTokens), "outputTokens": .n(outputTokens),
+                "call": .string(id), "inputTokens": .n(inputTokens), "outputTokens": .n(outputTokens),
                 "cacheReadTokens": .n(cacheReadTokens), "cacheWriteTokens": .n(cacheWriteTokens),
             ]
             if let cost { endData["cost"] = .number(cost) }
             return [
                 TraceEvent(t: t, ms: 0, type: TraceType.llmCall, answerID: nil, data: [
-                    "call": .string(call), "purpose": .string(purpose), "provider": .string(provider), "model": .string(model),
+                    "call": .string(id), "purpose": .string(purpose), "provider": .string(provider), "model": .string(model),
                 ]),
                 TraceEvent(t: t, ms: 0, type: end, answerID: nil, data: endData),
             ]
@@ -133,6 +144,7 @@ extension UsageLog.Entry {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         t = (try? c.decode(Date.self, forKey: .t)) ?? .distantPast
+        call = try? c.decode(String.self, forKey: .call)
         purpose = (try? c.decode(String.self, forKey: .purpose)) ?? "other"
         provider = (try? c.decode(String.self, forKey: .provider)) ?? ""
         model = try c.decode(String.self, forKey: .model)

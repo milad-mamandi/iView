@@ -141,7 +141,7 @@ import Testing
         let cost = SessionCost(events: b.events, prices: PriceBook())
         #expect(cost.calls == 3)
         #expect(cost.exactCalls == 3 && cost.estimatedCalls == 0 && cost.unpricedCalls == 0)
-        #expect(cost.isExactModels)
+        #expect(cost.hasExactModelCosts)
         #expect(abs(cost.models - 0.44) < 1e-9)
         #expect(abs((cost.byPurpose[.refine] ?? 0) - 0.42) < 1e-9)
         #expect(cost.inputTokens == 1_000_140 && cost.outputTokens == 60)
@@ -153,16 +153,15 @@ import Testing
             "data": [
                 "usage": 12.34,
                 "usage_daily": 0.56,
-                "usage_weekly": 3.21,
                 "usage_monthly": 8.90,
-                "limit": 50.0,
                 "limit_remaining": 37.66,
-                "is_free_tier": false,
             ]
         ])
-        #expect(limited?.limit == 50.0)
         #expect(limited?.limitRemaining == 37.66)
         #expect(limited?.summary == "Today $0.56 · Month $8.90 · $37.66 left")
+
+        let overLimit = OpenRouterBilling.parseKeyInfo(["data": ["usage": 51.0, "limit_remaining": -1.25]])
+        #expect(overLimit?.summary == "$0.00 left")
 
         let unlimited = OpenRouterBilling.parseKeyInfo(["data": ["usage": 4.2, "usage_daily": 0.0]])
         #expect(unlimited?.summary == "Today $0.00 · Total $4.20")
@@ -257,12 +256,14 @@ extension DataFolderTests {
                          outputTokens: 100_000, cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "done"))
         log.record(.init(purpose: "ask", provider: "openai", model: "unknown-model", inputTokens: 10, outputTokens: 10,
                          cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "done"))
-        log.record(.init(purpose: "prep", provider: "openrouter", model: "vendor/exact-model", inputTokens: 50, outputTokens: 10,
-                         cacheReadTokens: nil, cacheWriteTokens: nil, cost: 0.012, outcome: "done"))
+        log.record(.init(call: "cx-1", purpose: "prep", provider: "openrouter", model: "vendor/exact-model", inputTokens: nil, outputTokens: nil,
+                         cacheReadTokens: nil, cacheWriteTokens: nil, outcome: "cancelled"))
+        log.record(.init(call: "cx-1", purpose: "prep", provider: "openrouter", model: "vendor/exact-model", inputTokens: 50, outputTokens: 10,
+                         cacheReadTokens: nil, cacheWriteTokens: nil, cost: 0.012, outcome: "cost"))
         log.flush()
-        #expect(UsageLog.read(url).map(\.purpose) == ["prep", "ask", "prep"])
+        #expect(UsageLog.read(url).map(\.purpose) == ["prep", "ask", "prep", "prep"])
         let cost = UsageLog.cost(url, prices: PriceBook())
-        #expect(abs(cost.models - 3.012) < 1e-9) // $2 in + $1 out + $0.012 exact
+        #expect(abs(cost.models - 3.012) < 1e-9) // $2 in + $1 out + $0.012 reconciled exact
         #expect(cost.calls == 3 && cost.exactCalls == 1 && cost.estimatedCalls == 1 && cost.unpricedCalls == 1)
         #expect(cost.byPurpose[.prep] != nil)
     }

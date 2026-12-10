@@ -115,7 +115,7 @@ extension SessionCost {
     }
 
     var costSourceNote: String {
-        if isExactModels && speechMinutes == 0 {
+        if hasExactModelCosts && speechMinutes == 0 {
             return "Exact cost reported by OpenRouter."
         } else if exactCalls > 0 {
             return "Combines exact provider-reported costs with list-price estimates."
@@ -130,8 +130,4 @@ extension SessionCost {
         guard let openRouterKey else { return tooltip }
         return "\(tooltip)\n\(openRouterKey.note)"
     }
-}
-
-extension OpenRouterKeyInfo {
-    var note: String { "OpenRouter key: \(summary)" }
 }

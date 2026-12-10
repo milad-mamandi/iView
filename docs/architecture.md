@@ -34,7 +34,7 @@ All modes read and write the same data folder ([data-and-privacy.md](data-and-pr
 | `Windows/` | Regular windows | Settings, Profiles (and the quick-profile sheet), History, Debrief, Insights, Mock setup |
 | `History/` | Saved sessions, reports, flags, recovery, QA | `SessionRecord`, `SessionStore`, `SessionFlag`, `AnswerRating`, `ReportGenerator`, `SessionRecovery`, `InterviewSession` (a running session), `RecordedSession` (a past session: record + trace), `DebriefModel`, `CopilotQA` |
 | `Trace/` | Per-session event journal | `Tracer`, `Trace`, `TraceEvent`, `TraceValue`, `TraceType`, `TraceTimeline`, `SignalDetector` |
-| `Cost/` | Cost estimates | `PriceBook`, `SessionCost`, `SessionCosts`, `UsageLog` |
+| `Cost/` | Cost tracking and estimates | `PriceBook`, `OpenRouterBilling`, `SessionCost`, `SessionCosts`, `UsageLog` |
 | `Tuning/` | Improving the copilot from recorded sessions | `Replayer`, `AnswerJudge`, `EvalCase`, `EvalStore`, `EvalRunner`, `Insights`, `CLI`, `RunReport` / `runBlocking` (`RunSupport.swift`) |
 | `Extras/` | Mock interviews | `MockInterviewer` |
 | `MCP/` | MCP server and client setup | `MCPServer`, `MCPTools`, `MCPPrompts`, `ConnectorInstaller` |

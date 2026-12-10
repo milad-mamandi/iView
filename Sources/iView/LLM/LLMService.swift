@@ -67,7 +67,7 @@ extension LLMClient {
                 func logUsage(_ result: String) {
                     guard tracer == nil, let log = UsageLog.shared else { return }
                     let u = usage.snapshot
-                    log.record(UsageLog.Entry(purpose: purpose.rawValue, provider: ref.provider.rawValue, model: ref.model,
+                    log.record(UsageLog.Entry(call: callID, purpose: purpose.rawValue, provider: ref.provider.rawValue, model: ref.model,
                                               inputTokens: u.inputTokens, outputTokens: u.outputTokens,
                                               cacheReadTokens: u.cacheReadTokens, cacheWriteTokens: u.cacheWriteTokens,
                                               cost: u.cost, outcome: result))
@@ -85,20 +85,35 @@ extension LLMClient {
                     if let genID = u.generationID { data["generationID"] = .string(genID) }
                     return data
                 }
-                func reconcileCancelledOpenRouterCost() {
+                func finishCancelled() {
+                    tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
+                    logUsage("cancelled")
                     let u = usage.snapshot
                     guard self is LLMService, ref.provider == .openrouter, u.cost == nil,
-                          let genID = u.generationID, let tracer,
+                          let genID = u.generationID,
                           let apiKey = Secrets.get(.openrouter) else { return }
-                    Task.detached(priority: .utility) { [callID, genID, tracer, answerID, apiKey] in
+                    guard tracer != nil || UsageLog.shared != nil else { return }
+                    let sessionID = tracer?.sessionID
+                    Task.detached(priority: .utility) { [callID, genID, tracer, answerID, apiKey, purpose = purpose.rawValue, provider = ref.provider.rawValue, model = ref.model, sessionID] in
                         for delay in [1.5, 2.0] {
                             try? await Task.sleep(for: .seconds(delay))
                             if let g = try? await OpenRouterBilling.fetchGenerationCost(id: genID, apiKey: apiKey) {
-                                tracer.log(TraceType.llmCost, answerID: answerID, [
-                                    "call": .string(callID), "generationID": .string(genID),
-                                    "cost": .number(g.totalCost), "inputTokens": .n(g.inputTokens),
-                                    "outputTokens": .n(g.outputTokens), "cacheReadTokens": .n(g.cacheReadTokens),
-                                ])
+                                if let tracer {
+                                    tracer.appendLate(TraceType.llmCost, answerID: answerID, [
+                                        "call": .string(callID), "generationID": .string(genID),
+                                        "cost": .number(g.totalCost), "inputTokens": .n(g.inputTokens),
+                                        "outputTokens": .n(g.outputTokens), "cacheReadTokens": .n(g.cacheReadTokens),
+                                    ]) {
+                                        if let sessionID {
+                                            NotificationCenter.default.post(name: .iViewTraceCostUpdated, object: sessionID)
+                                        }
+                                    }
+                                } else {
+                                    UsageLog.shared?.record(UsageLog.Entry(call: callID, purpose: purpose, provider: provider, model: model,
+                                                                           inputTokens: g.inputTokens, outputTokens: g.outputTokens,
+                                                                           cacheReadTokens: g.cacheReadTokens, cacheWriteTokens: nil,
+                                                                           cost: g.totalCost, outcome: "cost"))
+                                }
                                 return
                             }
                         }
@@ -114,9 +129,7 @@ extension LLMClient {
                         continuation.yield(chunk)
                     }
                     if Task.isCancelled {
-                        tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
-                        logUsage("cancelled")
-                        reconcileCancelledOpenRouterCost()
+                        finishCancelled()
                     } else {
                         var data = outcome()
                         if let tracer { data["response"] = .string(tracer.blob(text)) }
@@ -126,9 +139,7 @@ extension LLMClient {
                     continuation.finish()
                 } catch {
                     if Task.isCancelled || error is CancellationError {
-                        tracer?.log(TraceType.llmCancelled, answerID: answerID, outcome())
-                        logUsage("cancelled")
-                        reconcileCancelledOpenRouterCost()
+                        finishCancelled()
                     } else {
                         var data = outcome()
                         data["error"] = .string(error.localizedDescription)

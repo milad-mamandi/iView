@@ -27,7 +27,7 @@ struct SessionCost: Equatable, Sendable {
 
     var total: Double { models + speech }
     var isEmpty: Bool { calls == 0 && speechMinutes == 0 }
-    var isExactModels: Bool { exactCalls > 0 && estimatedCalls == 0 && unpricedCalls == 0 }
+    var hasExactModelCosts: Bool { exactCalls > 0 && estimatedCalls == 0 && unpricedCalls == 0 }
 
     private static let relevantTypes: Set<String> = [
         TraceType.sessionStart, TraceType.sessionStop, TraceType.sttEngine,
@@ -91,6 +91,19 @@ struct SessionCost: Equatable, Sendable {
         }
         var calls: [String: (provider: String, model: String, purpose: LLMPurpose)] = [:]
         var finishedCalls: [String: FinishedCall] = [:]
+
+        func recordTokens(input: Int?, output: Int?, cacheRead: Int) {
+            inputTokens += input ?? 0
+            outputTokens += output ?? 0
+            cacheReadTokens += cacheRead
+        }
+
+        func recordExact(_ reported: Double, for id: String, purpose: LLMPurpose, model: String, hadTokens: Bool) {
+            exactCalls += 1
+            addDollars(reported, purpose: purpose, model: model)
+            finishedCalls[id] = FinishedCall(purpose: purpose, model: model, dollars: reported,
+                                             exact: true, countedUnpriced: false, hadTokens: hadTokens)
+        }
         var language = "en-US"
         var deepgramSince: Date?
         var streams = 0
@@ -139,14 +152,9 @@ struct SessionCost: Equatable, Sendable {
                 let input = e["inputTokens"]?.int, output = e["outputTokens"]?.int
                 let read = e["cacheReadTokens"]?.int ?? 0, write = e["cacheWriteTokens"]?.int ?? 0
                 let hadTokens = input != nil || output != nil
-                inputTokens += input ?? 0
-                outputTokens += output ?? 0
-                cacheReadTokens += read
+                recordTokens(input: input, output: output, cacheRead: read)
                 if let reported = e["cost"]?.double, reported.isFinite, reported >= 0 {
-                    exactCalls += 1
-                    addDollars(reported, purpose: call.purpose, model: call.model)
-                    finishedCalls[id] = FinishedCall(purpose: call.purpose, model: call.model, dollars: reported,
-                                                     exact: true, countedUnpriced: false, hadTokens: hadTokens)
+                    recordExact(reported, for: id, purpose: call.purpose, model: call.model, hadTokens: hadTokens)
                     continue
                 }
                 let price = prices.price(provider: call.provider, model: call.model)
@@ -175,36 +183,22 @@ struct SessionCost: Equatable, Sendable {
                                                  exact: false, countedUnpriced: false, hadTokens: true)
             case TraceType.llmCost:
                 guard let id = e["call"]?.string, let reported = e["cost"]?.double, reported.isFinite, reported >= 0 else { continue }
-                if var prev = finishedCalls[id] {
+                let input = e["inputTokens"]?.int, output = e["outputTokens"]?.int, read = e["cacheReadTokens"]?.int ?? 0
+                if let prev = finishedCalls[id] {
                     guard !prev.exact else { continue }
                     if let prevDollars = prev.dollars {
                         removeDollars(prevDollars, purpose: prev.purpose, model: prev.model)
                         estimatedCalls = max(0, estimatedCalls - 1)
                     }
                     if prev.countedUnpriced { unpricedCalls = max(0, unpricedCalls - 1) }
-                    if !prev.hadTokens {
-                        inputTokens += e["inputTokens"]?.int ?? 0
-                        outputTokens += e["outputTokens"]?.int ?? 0
-                        cacheReadTokens += e["cacheReadTokens"]?.int ?? 0
-                        prev.hadTokens = (e["inputTokens"]?.int != nil || e["outputTokens"]?.int != nil)
-                    }
-                    exactCalls += 1
-                    addDollars(reported, purpose: prev.purpose, model: prev.model)
-                    prev.dollars = reported
-                    prev.exact = true
-                    prev.countedUnpriced = false
-                    finishedCalls[id] = prev
+                    if !prev.hadTokens { recordTokens(input: input, output: output, cacheRead: read) }
+                    recordExact(reported, for: id, purpose: prev.purpose, model: prev.model,
+                                hadTokens: prev.hadTokens || input != nil || output != nil)
                 } else if let call = calls.removeValue(forKey: id) {
                     self.calls += 1
-                    let input = e["inputTokens"]?.int, output = e["outputTokens"]?.int
-                    let read = e["cacheReadTokens"]?.int ?? 0
-                    inputTokens += input ?? 0
-                    outputTokens += output ?? 0
-                    cacheReadTokens += read
-                    exactCalls += 1
-                    addDollars(reported, purpose: call.purpose, model: call.model)
-                    finishedCalls[id] = FinishedCall(purpose: call.purpose, model: call.model, dollars: reported,
-                                                     exact: true, countedUnpriced: false, hadTokens: input != nil || output != nil)
+                    recordTokens(input: input, output: output, cacheRead: read)
+                    recordExact(reported, for: id, purpose: call.purpose, model: call.model,
+                                hadTokens: input != nil || output != nil)
                 }
             default: break
             }

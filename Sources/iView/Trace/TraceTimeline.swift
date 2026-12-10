@@ -256,6 +256,12 @@ struct TraceTimeline {
                 byID[id]?.responseHash = e["response"]?.string
                 byID[id]?.error = e["error"]?.string
                 byID[id]?.cancelled = e.type == TraceType.llmCancelled
+            case TraceType.llmCost:
+                guard var c = byID[id] else { break }
+                c.inputTokens = c.inputTokens ?? e["inputTokens"]?.int
+                c.outputTokens = c.outputTokens ?? e["outputTokens"]?.int
+                c.cacheReadTokens = c.cacheReadTokens ?? e["cacheReadTokens"]?.int
+                byID[id] = c
             default: break
             }
         }

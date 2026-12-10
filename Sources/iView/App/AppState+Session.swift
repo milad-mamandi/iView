@@ -126,8 +126,9 @@ extension AppState {
         costs.refresh(record.id)
         refreshOpenRouterKeyInfo()
         let cost = SessionCost(events: s.costEvents, prices: settings.priceBook) // in memory, no disk read
-        let exact = cost.isExactModels && cost.speechMinutes == 0
-        let spent = cost.isEmpty ? "" : " It cost\(exact ? "" : " about") \(SessionCost.format(cost.total))."
+        let exact = cost.hasExactModelCosts && cost.speechMinutes == 0
+        let keyNote = openRouterKeyInfo.map { " (\($0.note))" } ?? ""
+        let spent = cost.isEmpty ? "" : " It cost\(exact ? "" : " about") \(SessionCost.format(cost.total))\(keyNote)."
         if record.deservesReport {
             generateReport(record.id)
             show(.info, "Session saved.\(spent) Your interview report is being written. Open Session History to read it.")
