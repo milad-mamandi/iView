@@ -70,23 +70,23 @@ From top to bottom:
     - the **model**: pick by question type on or off (see below), a quick switch for the main model, and Model Settings…;
   - on the right: the stealth shield (click it to re-test), 📖 **Ready answers** (⇧⌘G), ⚑ flag (while a session is running), Settings, and Hide (—).
 - **Notices:** short messages, plus the flag toast after ⇧⌘B.
-- **Transcript:** the last two lines of the conversation (YOU in green, THEM in yellow), one line each with the newest words visible, under live level bars for both channels.
-- **Section tabs.** **Local facts**, **Introduction**, and **Answer** stay visible as a separate section bar below the action bar before, during, and after a session. **Local facts** shows your profile's city, local time (with weather fetched at session start), and ready answers by phase. **Introduction** shows your full 60–90 second multi-paragraph self-introduction and walkthrough (or a **Generate introduction** button plus an offline fallback greeting when none are prepared yet). Greetings leave the selected **Local facts** or **Introduction** tab visible; a detected interview question selects **Answer**. Use ⇧⌘G to toggle between ready answers and the script.
+- **Transcript:** the last two lines of the conversation (YOU in green, THEM in yellow), one line each with the newest words visible, under live level bars for both channels. If no microphone words arrive during a call, an inline **No mic speech · Retry** button appears beside **You** to restart mic capture without echo cancellation.
+- **Section tabs.** **Local facts**, **Introduction**, and **Answer** stay visible in a segmented section bar below the action bar before, during, and after a session. **Local facts** shows your profile's city, local time (with weather fetched at session start), and ready answers by phase. **Introduction** shows your full 60–90 second multi-paragraph self-introduction and walkthrough (with Copy and Edit shortcuts, or a **Generate introduction** button plus an offline fallback greeting when none are prepared yet). Greetings leave the selected **Local facts** or **Introduction** tab visible; a detected interview question selects **Answer** (and shows a live dot while streaming or the answer count when browsing other tabs). Use ⇧⌘G to toggle between ready answers and the script.
 - **Answer card:**
-  - the question, its type, the model that answered, and ‹ 1 of 3 › to step through earlier answers;
+  - the question, its type, the model that answered, a **Stop** button while streaming, and ‹ 1 of 3 › to step through earlier answers;
   - the **instant line** (what to say right now) and three key points;
   - the **full script**.
 
   In the script:
   - <span style="color:#1a6bd9">⟪sourced⟫</span> facts come from your resume or documents;
   - <span style="color:#d97300">⟦invented⟧</span> details were made up to fill a gap;
-  - as you speak, points you've covered dim and the next one is highlighted (the teleprompter);
-  - if you pause mid-answer without covering anything new, a **SAY NEXT** line shows the next point below the script.
+  - as you speak, points you've covered dim and the next one is highlighted (the teleprompter) — across the Answer script (including the optional opener), Introduction paragraphs, and Ready answers;
+  - if you pause mid-answer without covering anything new, a **SAY NEXT** line appears below the script with the next point.
 
   System design answers come in stages you step through with ⇧⌘← / ⇧⌘→. The teleprompter follows the visible stage.
 - **Refine chips:** Shorter, More detail, Add an example, and ⋯ for Simpler, More technical, Add metrics; Copy on the right. Coding answers also get Explain, Debug, Optimize and Hint.
 - **Action bar:**
-  - **Answer** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
+  - **Answer now** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
   - **Screen**: click to analyze the screen, or click the adjacent arrow for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.

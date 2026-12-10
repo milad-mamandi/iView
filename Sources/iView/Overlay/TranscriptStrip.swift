@@ -13,6 +13,17 @@ struct TranscriptStrip: View {
             HStack(spacing: 12) {
                 LevelMeter(label: "You", level: state.transcriber.levels[.me] ?? 0,
                            ok: state.transcriber.micOK, color: OV.you)
+                if state.isRunning && state.warnedAboutMissingMicWords {
+                    Button { state.transcriber.restartMicCapture() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "mic.slash")
+                            Text("No mic speech · Retry")
+                        }
+                    }
+                    .chip(OV.invented)
+                    .fixedSize()
+                    .tip("Restart microphone capture without echo cancellation")
+                }
                 LevelMeter(label: "Interviewer", level: state.transcriber.levels[.interviewer] ?? 0,
                            ok: state.transcriber.systemAudioOK, color: OV.them)
                 Spacer()

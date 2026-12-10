@@ -213,7 +213,8 @@ final class WindowManager {
         present(settingsWindow!)
     }
 
-    func showProfiles() {
+    func showProfiles(_ section: ProfileSection? = nil) {
+        if let section { state.requestedProfileSection = section }
         if profilesWindow == nil {
             profilesWindow = make("Profiles & Prep", NSSize(width: 980, height: 700), ProfilesRootView().environment(state))
         }

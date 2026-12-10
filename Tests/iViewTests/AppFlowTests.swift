@@ -144,6 +144,14 @@ extension DataFolderTests {
         try await waitUntil { app.currentSessionID == nil }
     }
 
+    @Test func missingMicWarningClearsOnceCandidateSpeaks() {
+        useFreshDataDir()
+        let app = AppState()
+        app.warnedAboutMissingMicWords = true
+        app.transcript.apply(.interim("Hi, thanks for having me"), from: .me)
+        #expect(!app.warnedAboutMissingMicWords)
+    }
+
     @Test func emptySessionsAreStillSaved() async throws {
         useFreshDataDir()
         let app = AppState()

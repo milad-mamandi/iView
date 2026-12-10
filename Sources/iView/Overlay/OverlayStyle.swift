@@ -106,9 +106,49 @@ private struct IconBody<Label: View>: View {
     }
 }
 
+/// Segmented tab button for the overlay section switcher (`Local facts` | `Introduction` | `Answer`),
+/// visually distinct from the primary blue CTA chip.
+struct SegmentTabStyle: ButtonStyle {
+    var selected: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        SegmentTabBody(label: configuration.label, pressed: configuration.isPressed, selected: selected)
+    }
+}
+
+private struct SegmentTabBody<Label: View>: View {
+    let label: Label
+    let pressed: Bool
+    let selected: Bool
+    @Local private var hovering = false
+
+    var body: some View {
+        label
+            .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+            .lineLimit(1)
+            .foregroundStyle(selected ? OV.text : OV.dim)
+            .padding(.horizontal, 10)
+            .frame(height: OV.controlHeight - 2)
+            .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                .strokeBorder(selected ? Color.white.opacity(0.16) : .clear, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+            .onHoverAlways { hovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+
+    private var fill: Color {
+        if selected { return Color.white.opacity(pressed ? 0.22 : 0.15) }
+        return Color.white.opacity(pressed ? 0.12 : hovering ? 0.08 : 0)
+    }
+}
+
 extension View {
     func chip(_ tint: Color = OV.text, prominent: Bool = false) -> some View {
         buttonStyle(ChipButtonStyle(tint: tint, prominent: prominent))
+    }
+
+    func segmentTab(selected: Bool) -> some View {
+        buttonStyle(SegmentTabStyle(selected: selected))
     }
 
     func iconButton(_ tint: Color = OV.text, active: Bool = false) -> some View {

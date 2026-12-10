@@ -301,6 +301,31 @@ final class LiveTranscriber {
         systemAudioOK = false
     }
 
+    /// Turns off Apple's voice processing once per session when the mic produced audio buffers
+    /// (so digital-silence checks didn't fire) yet yielded no transcribed words.
+    @discardableResult
+    func retryMicWithoutEchoCancellation() -> Bool {
+        guard running, mic?.echoCancellation == true, !reported.contains("micVoiceProcessing") else { return false }
+        reported.insert("micVoiceProcessing")
+        levelLock.withLock { buffersSeen[.me] = 0; soundSeen.remove(.me) }
+        restartTask[.me]?.cancel()
+        restartTask[.me] = Task { [weak self] in
+            await self?.restart(.me, reason: "no mic words with voice processing", voiceProcessing: false)
+        }
+        return true
+    }
+
+    /// User-triggered mic restart without Apple's voice processing (echo cancellation).
+    func restartMicCapture() {
+        guard running else { return }
+        reported.insert("micVoiceProcessing")
+        levelLock.withLock { buffersSeen[.me] = 0; soundSeen.remove(.me) }
+        restartTask[.me]?.cancel()
+        restartTask[.me] = Task { [weak self] in
+            await self?.restart(.me, reason: "manual mic retry", voiceProcessing: false)
+        }
+    }
+
     /// Restarts one channel's capture shortly after a device change (changes come in bursts).
     private func scheduleRestart(_ speaker: Speaker, reason: String) {
         guard useAudioDevices, captures(speaker) else { return }

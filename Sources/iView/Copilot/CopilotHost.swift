@@ -57,6 +57,15 @@ struct SessionContext {
         return "\(hello) Thanks for taking the time today. I'm looking forward to talking about \(topic) and sharing a bit about my background."
     }
 
+    /// The primary introduction split into non-empty paragraphs so each paragraph tracks and dims as it's read.
+    var introductionParagraphs: [String] {
+        let parts = introduction
+            .components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? [introduction] : parts
+    }
+
     var alternateIntroductions: [ReadyAnswer] {
         let primary = introduction
         return (profile?.readyAnswers ?? []).filter {
