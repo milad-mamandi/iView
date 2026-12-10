@@ -15,16 +15,13 @@ struct TranscriptStrip: View {
                            ok: state.transcriber.micOK, color: OV.you)
                 if state.isRunning && state.warnedAboutMissingMicWords {
                     Button { state.transcriber.restartMicCapture() } label: {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 4) {
                             Image(systemName: "mic.slash")
                             Text("No mic speech · Retry")
                         }
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(OV.invented)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule(style: .continuous).fill(OV.invented.opacity(0.14)))
                     }
-                    .buttonStyle(.plain)
+                    .chip(OV.invented)
+                    .fixedSize()
                     .tip("Restart microphone capture without echo cancellation")
                 }
                 LevelMeter(label: "Interviewer", level: state.transcriber.levels[.interviewer] ?? 0,

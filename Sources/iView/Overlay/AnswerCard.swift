@@ -282,13 +282,15 @@ struct AnswerCard: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 4)
-            if compact && answer.kind == .answer && answer.status == .done {
+            if compact && answer.kind == .answer && (answer.status == .done || (answer.status == .cancelled && !answer.full.isEmpty)) {
                 Menu {
-                    ForEach(RefineChips.quick + RefineChips.more, id: \.self) { instruction in
-                        Button(instruction) { copilot.refine(instruction.lowercased()) }
+                    if answer.status == .done {
+                        ForEach(RefineChips.quick + RefineChips.more, id: \.self) { instruction in
+                            Button(instruction) { copilot.refine(instruction.lowercased()) }
+                        }
+                        Divider()
                     }
-                    Divider()
-                    Button("Copy Answer") { RefineChips.copy(answer) }
+                    Button("Copy Answer") { CopyIconButton.copy(MarkedText.plain(answer.full)) }
                 } label: { Image(systemName: "ellipsis") }
                 .chipMenu().accessibilityLabel("Answer actions").tip("Refine or copy answer")
             }
@@ -347,8 +349,35 @@ private struct InstantBlock: View {
         .padding(.horizontal, 11).padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(Color.white.opacity(0.04)))
-        .opacity(isCovered ? 0.38 : 1)
-        .animation(.easeOut(duration: 0.2), value: isCovered)
+        .teleprompterDimmed(isCovered)
+    }
+}
+
+private extension View {
+    func teleprompterDimmed(_ covered: Bool) -> some View {
+        opacity(covered ? 0.38 : 1).animation(.easeOut(duration: 0.2), value: covered)
+    }
+}
+
+/// One script point or paragraph with an active-next capsule indicator and spoken-word dimming.
+private struct TeleprompterRow: View {
+    let text: String
+    var size: CGFloat = 13.5
+    var lineSpacing: CGFloat = 2.5
+    var isNext: Bool
+    var isCovered: Bool
+    var spokenWords: Range<Int>?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            Capsule()
+                .fill(isNext ? OV.accent : Color.white.opacity(0.12))
+                .frame(width: 3)
+            MarkedTextView(text: text, size: size, spokenWords: isCovered ? nil : spokenWords)
+                .lineSpacing(lineSpacing)
+                .teleprompterDimmed(isCovered)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -370,18 +399,12 @@ struct ScriptView: View {
                 case .code:
                     CodeBlock(code: p.text)
                 case .text:
-                    let isCovered = covered.contains(p.id)
-                    HStack(alignment: .top, spacing: 7) {
-                        Capsule()
-                            .fill(p.id == next ? OV.accent : Color.white.opacity(0.12))
-                            .frame(width: 3)
-                        MarkedTextView(text: p.text, size: 13.5,
-                                       spokenWords: isCovered ? nil : state.copilot.spokenPhrase.flatMap { $0.point == p.id ? $0.words : nil })
-                            .lineSpacing(2.5)
-                            .opacity(isCovered ? 0.38 : 1)
-                            .animation(.easeOut(duration: 0.2), value: isCovered)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+                    TeleprompterRow(
+                        text: p.text,
+                        isNext: p.id == next,
+                        isCovered: covered.contains(p.id),
+                        spokenWords: state.copilot.spokenPhrase.flatMap { $0.point == p.id ? $0.words : nil }
+                    )
                     .id(p.id)
                 }
             }
@@ -396,10 +419,14 @@ struct CopyIconButton: View {
     @Local private var copied = false
     @Local private var resetTask: Task<Void, Never>?
 
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     var body: some View {
         Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+            Self.copy(text)
             copied = true
             resetTask?.cancel()
             resetTask = Task {
@@ -474,11 +501,6 @@ private struct RefineChips: View {
     static let quick = ["Shorter", "More detail", "Add an example"]
     static let more = ["Simpler", "More technical", "Add metrics"]
 
-    static func copy(_ answer: CopilotAnswer) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(MarkedText.plain(answer.full), forType: .string)
-    }
-
     var body: some View {
         if answer.status == .done && answer.kind == .screen {
             HStack(spacing: 6) {
@@ -488,18 +510,20 @@ private struct RefineChips: View {
                 Spacer()
             }
         }
-        if answer.status == .done && answer.kind == .answer {
+        if answer.kind == .answer && (answer.status == .done || (answer.status == .cancelled && !answer.full.isEmpty)) {
             HStack(spacing: 6) {
-                ForEach(Self.quick, id: \.self) { r in
-                    Button(r) { state.copilot.refine(r.lowercased()) }.chip()
+                if answer.status == .done {
+                    ForEach(Self.quick, id: \.self) { r in
+                        Button(r) { state.copilot.refine(r.lowercased()) }.chip()
+                    }
+                    Menu {
+                        ForEach(Self.more, id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .chipMenu()
+                    .tip("More ways to rework this answer")
                 }
-                Menu {
-                    ForEach(Self.more, id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .chipMenu()
-                .tip("More ways to rework this answer")
                 Spacer()
                 CopyIconButton(text: MarkedText.plain(answer.full), tip: "Copy answer")
             }
@@ -639,17 +663,13 @@ private struct IntroductionPanel: View {
                         CopyIconButton(text: MarkedText.plain(entry.body), tip: "Copy introduction")
                     }
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { idx, paragraph in
-                        let isCovered = state.referenceCovered.contains(idx)
-                        HStack(alignment: .top, spacing: 7) {
-                            Capsule()
-                                .fill(idx == firstUnread ? OV.accent : Color.white.opacity(0.12))
-                                .frame(width: 3)
-                            MarkedTextView(text: paragraph, size: 13.5, spokenWords: isCovered ? nil : spokenWords(point: idx))
-                                .lineSpacing(3)
-                                .opacity(isCovered ? 0.38 : 1)
-                                .animation(.easeOut(duration: 0.2), value: isCovered)
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
+                        TeleprompterRow(
+                            text: paragraph,
+                            lineSpacing: 3,
+                            isNext: idx == firstUnread,
+                            isCovered: state.referenceCovered.contains(idx),
+                            spokenWords: spokenWords(point: idx)
+                        )
                     }
                     ForEach(Array(context.alternateIntroductions.enumerated()), id: \.element.id) { index, r in
                         let point = paragraphs.count + index
@@ -660,8 +680,7 @@ private struct IntroductionPanel: View {
                                 .lineSpacing(2.5)
                         }
                         .padding(.top, 4)
-                        .opacity(isCovered ? 0.38 : 1)
-                        .animation(.easeOut(duration: 0.2), value: isCovered)
+                        .teleprompterDimmed(isCovered)
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
@@ -693,8 +712,7 @@ private struct IntroductionPanel: View {
                     let isCovered = state.referenceCovered.contains(0)
                     MarkedTextView(text: intro, size: 13.5, spokenWords: isCovered ? nil : spokenWords(point: 0))
                         .lineSpacing(3)
-                        .opacity(isCovered ? 0.38 : 1)
-                        .animation(.easeOut(duration: 0.2), value: isCovered)
+                        .teleprompterDimmed(isCovered)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -760,8 +778,7 @@ struct ReadyPanel: View {
                                 Text(r.prompt).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(OV.dim)
                                 MarkedTextView(text: r.answer, size: 13, spokenWords: isCovered ? nil : (state.referencePhrase?.point == index ? state.referencePhrase?.words : nil))
                             }
-                            .opacity(isCovered ? 0.38 : 1)
-                            .animation(.easeOut(duration: 0.2), value: isCovered)
+                            .teleprompterDimmed(isCovered)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

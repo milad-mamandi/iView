@@ -120,4 +120,4 @@ With Settings → Privacy & Data → **Record interview audio** on, `SessionAudi
 
 Stopping during a permission request cancels capture startup. A later permission grant takes effect on a subsequent start. If Auto falls back to on-device speech during startup, the listening notice includes the reason.
 
-If at least three interviewer turns span a minute and the active microphone has produced no candidate transcript, the overlay shows a one-time input-device reminder. The “You” transcript is the input to spoken-word highlighting.
+If at least three interviewer turns span a minute and the active microphone has produced no candidate transcript, the overlay warns once, automatically retries microphone capture without echo cancellation if it was on, and shows an inline **No mic speech · Retry** button beside the **You** level meter (which clears once microphone words arrive). The “You” transcript is the input to teleprompter dimming and spoken-word highlighting.

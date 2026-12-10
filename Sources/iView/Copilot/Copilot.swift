@@ -559,27 +559,27 @@ final class Copilot {
         tasks[id] = nil
     }
 
-    private func cancelStreaming(supersededBy next: UUID) {
+    private func cancelActiveAnswers(supersededBy next: UUID? = nil, reason: String? = nil) {
         for a in answers where a.isActive {
             cancel(a.id)
-            Trace.log(TraceType.answerCancelled, answerID: a.id, [
-                "supersededBy": .id(next), "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
+            var fields: [String: TraceValue] = [
+                "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
                 "full": a.full.isEmpty ? .null : Trace.blob(a.full),
-            ])
+            ]
+            if let next { fields["supersededBy"] = .id(next) }
+            if let reason { fields["reason"] = .string(reason) }
+            Trace.log(TraceType.answerCancelled, answerID: a.id, fields)
             mutate(a.id) { $0.status = .cancelled } // a cut-off script is kept, but never counted as finished
         }
     }
 
+    private func cancelStreaming(supersededBy next: UUID) {
+        cancelActiveAnswers(supersededBy: next)
+    }
+
     /// Cancels any answer currently streaming (user-initiated stop), keeping text written so far.
     func stopStreaming() {
-        for a in answers where a.isActive {
-            cancel(a.id)
-            Trace.log(TraceType.answerCancelled, answerID: a.id, [
-                "reason": "user", "chars": .n(a.full.count), "instantChars": .n(a.instant.count),
-                "full": a.full.isEmpty ? .null : Trace.blob(a.full),
-            ])
-            mutate(a.id) { $0.status = .cancelled }
-        }
+        cancelActiveAnswers(reason: "user")
     }
 
     func cancelAll() {

@@ -67,7 +67,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `answer.ready` | `prompt`, `live` | `Copilot.startAnswer`, when a prepared Ready Answer matches the question |
 | `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
 | `answer.failed` | `error` | Full-answer stream |
-| `answer.cancelled` | `supersededBy`, `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming` |
+| `answer.cancelled` | `supersededBy` or `reason` (`user`), `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming`, `Copilot.stopStreaming` |
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
 | `answer.update` | `question` (as finished), `previous` (blob: the early draft), `partial` (the draft was still streaming) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft and rewrite |

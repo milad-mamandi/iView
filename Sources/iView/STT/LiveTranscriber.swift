@@ -315,13 +315,14 @@ final class LiveTranscriber {
         return true
     }
 
-    /// User-triggered mic restart (turns off voice processing if it was on).
+    /// User-triggered mic restart without Apple's voice processing (echo cancellation).
     func restartMicCapture() {
         guard running else { return }
-        let nextVP = mic?.echoCancellation == true ? false : settings.echoCancellation
+        reported.insert("micVoiceProcessing")
+        levelLock.withLock { buffersSeen[.me] = 0; soundSeen.remove(.me) }
         restartTask[.me]?.cancel()
         restartTask[.me] = Task { [weak self] in
-            await self?.restart(.me, reason: "manual mic retry", voiceProcessing: nextVP)
+            await self?.restart(.me, reason: "manual mic retry", voiceProcessing: false)
         }
     }
 

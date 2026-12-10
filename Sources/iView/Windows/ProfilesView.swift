@@ -168,17 +168,9 @@ struct ProfileEditor: View {
         .onAppear {
             draft = state.profiles.profile(id)
             dirty = false
-            if let requested = state.requestedProfileSection {
-                section = requested
-                state.requestedProfileSection = nil
-            }
+            applyRequestedSection()
         }
-        .onChange(of: state.requestedProfileSection) { _, requested in
-            if let requested {
-                section = requested
-                state.requestedProfileSection = nil
-            }
-        }
+        .onChange(of: state.requestedProfileSection) { _, _ in applyRequestedSection() }
         .onChange(of: state.profiles.profile(id)) { _, updated in
             if let updated, !dirty, updated != draft { draft = updated }
         }
@@ -186,6 +178,12 @@ struct ProfileEditor: View {
         .onDisappear { flushSave() }
         .onReceive(NotificationCenter.default.publisher(for: .iViewFlushPendingSaves)) { _ in flushSave() }
         .task(id: id) { await state.checkPreparationHistory(for: id) }
+    }
+
+    private func applyRequestedSection() {
+        guard let requested = state.requestedProfileSection else { return }
+        section = requested
+        state.requestedProfileSection = nil
     }
 
     private var binding: Binding<Profile> {

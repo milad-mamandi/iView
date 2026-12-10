@@ -183,6 +183,15 @@ extension DataFolderTests {
         #expect(!app.referenceCovered.contains(1))
         app.overlayPage = .answer
         #expect(app.referencePhrase == nil && app.referenceCovered.isEmpty)
+
+        var p2 = Profile()
+        p2.readyAnswers = [ReadyAnswer(phase: .opening, prompt: "How are you?", answer: "Doing great thanks, happy to be here today.")]
+        _ = app.profiles.add(p2)
+        app.settings.activeProfileID = p2.id
+        app.overlayPage = .facts
+        app.readyPhase = .opening
+        app.transcript.apply(.final("Doing great thanks happy to be here today"), from: .me)
+        #expect(app.referenceCovered == [0])
     }
 
     @Test func switchingProfileWhileIdleClearsStaleLocalFacts() {

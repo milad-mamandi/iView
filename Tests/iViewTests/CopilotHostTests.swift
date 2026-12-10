@@ -365,6 +365,9 @@ extension DataFolderTests {
     }
 
     @Test func stopStreamingCancelsActiveAnswerAndKeepsDraft() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil; tracer.close() }
         let host = TestHost()
         let longAnswer = Array(repeating: "I would shard reads and add caching.", count: 15).joined(separator: " ")
         host.llm = FakeLLM(delay: .milliseconds(25), responder: { _, _ in longAnswer })
@@ -374,6 +377,9 @@ extension DataFolderTests {
         copilot.stopStreaming()
         #expect(copilot.current?.status == .cancelled)
         #expect(!(copilot.current?.full.isEmpty ?? true))
+        tracer.flush()
+        let events = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
+        #expect(events.contains { $0.type == TraceType.answerCancelled && $0["reason"]?.string == "user" })
     }
 }
 }
