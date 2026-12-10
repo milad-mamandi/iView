@@ -115,6 +115,9 @@ import Foundation
         #expect(QuestionDetector.heuristicScore("Okay, so tell me about your background") >= 0.5)
         #expect(QuestionDetector.heuristicScore("你能介绍一下你的项目经验吗？") >= 0.6)
         #expect(QuestionDetector.prefilter("你能介绍一下你的项目经验吗？") == nil)
+        for prompt in ["Debug this race condition", "Review this pull request", "Refactor this handler", "Optimize this query"] {
+            #expect(QuestionDetector.heuristicScore(prompt) >= QuestionDetector.questionScore, "\(prompt)")
+        }
     }
 }
 
