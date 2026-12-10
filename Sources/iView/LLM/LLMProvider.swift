@@ -39,6 +39,8 @@ final class LLMUsage: @unchecked Sendable {
         var cacheWriteTokens: Int?
         var stopReason: String?
         var servedModel: String?
+        var cost: Double? = nil
+        var generationID: String? = nil
     }
 
     private let lock = NSLock()

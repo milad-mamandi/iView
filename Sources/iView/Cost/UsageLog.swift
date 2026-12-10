@@ -18,15 +18,17 @@ final class UsageLog: @unchecked Sendable {
         var outputTokens: Int?
         var cacheReadTokens: Int?
         var cacheWriteTokens: Int?
+        /// Exact USD cost reported by the provider (when available, e.g. OpenRouter).
+        var cost: Double?
         /// "done", "cancelled" or "error".
         var outcome: String
 
         private enum CodingKeys: String, CodingKey {
-            case t, purpose, provider, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, outcome
+            case t, purpose, provider, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cost, outcome
         }
 
         init(t: Date = Date(), purpose: String, provider: String, model: String, inputTokens: Int?, outputTokens: Int?,
-             cacheReadTokens: Int?, cacheWriteTokens: Int?, outcome: String) {
+             cacheReadTokens: Int?, cacheWriteTokens: Int?, cost: Double? = nil, outcome: String) {
             self.t = t
             self.purpose = purpose
             self.provider = provider
@@ -35,6 +37,7 @@ final class UsageLog: @unchecked Sendable {
             self.outputTokens = outputTokens
             self.cacheReadTokens = cacheReadTokens
             self.cacheWriteTokens = cacheWriteTokens
+            self.cost = cost
             self.outcome = outcome
         }
 
@@ -42,14 +45,16 @@ final class UsageLog: @unchecked Sendable {
         var traceEvents: [TraceEvent] {
             let call = UUID().uuidString
             let end = outcome == "error" ? TraceType.llmError : outcome == "cancelled" ? TraceType.llmCancelled : TraceType.llmDone
+            var endData: [String: TraceValue] = [
+                "call": .string(call), "inputTokens": .n(inputTokens), "outputTokens": .n(outputTokens),
+                "cacheReadTokens": .n(cacheReadTokens), "cacheWriteTokens": .n(cacheWriteTokens),
+            ]
+            if let cost { endData["cost"] = .number(cost) }
             return [
                 TraceEvent(t: t, ms: 0, type: TraceType.llmCall, answerID: nil, data: [
                     "call": .string(call), "purpose": .string(purpose), "provider": .string(provider), "model": .string(model),
                 ]),
-                TraceEvent(t: t, ms: 0, type: end, answerID: nil, data: [
-                    "call": .string(call), "inputTokens": .n(inputTokens), "outputTokens": .n(outputTokens),
-                    "cacheReadTokens": .n(cacheReadTokens), "cacheWriteTokens": .n(cacheWriteTokens),
-                ]),
+                TraceEvent(t: t, ms: 0, type: end, answerID: nil, data: endData),
             ]
         }
     }
@@ -135,6 +140,7 @@ extension UsageLog.Entry {
         outputTokens = try? c.decode(Int.self, forKey: .outputTokens)
         cacheReadTokens = try? c.decode(Int.self, forKey: .cacheReadTokens)
         cacheWriteTokens = try? c.decode(Int.self, forKey: .cacheWriteTokens)
+        cost = (try? c.decode(Double.self, forKey: .cost)).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
         outcome = (try? c.decode(String.self, forKey: .outcome)) ?? "done"
     }
 }

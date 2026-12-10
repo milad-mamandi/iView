@@ -89,11 +89,13 @@ struct OpenAIProvider: LLMProvider {
         if let err = obj["error"] as? [String: Any] {
             throw LLMError.badResponse((err["message"] as? String) ?? payload)
         }
+        if let id = obj["id"] as? String, !id.isEmpty { usage.set { $0.generationID = id } }
         if let u = obj["usage"] as? [String: Any] {
             usage.set {
                 $0.inputTokens = u["prompt_tokens"] as? Int ?? $0.inputTokens
                 $0.outputTokens = u["completion_tokens"] as? Int ?? $0.outputTokens
                 $0.cacheReadTokens = (u["prompt_tokens_details"] as? [String: Any])?["cached_tokens"] as? Int ?? $0.cacheReadTokens
+                if let cost = OpenRouterBilling.nonNegativeDouble(u["cost"]) { $0.cost = cost }
             }
         }
         if let model = obj["model"] as? String { usage.set { $0.servedModel = model } }

@@ -89,7 +89,7 @@ enum TraceType {
     static let sttFinal = "stt.final", sttTurnEnd = "stt.turnEnd", sttTurnHeld = "stt.turnHeld", sttEngine = "stt.engine", audioSilent = "audio.silent"
     static let audioStart = "audio.start"
     static let detectSkip = "detect.skip", detectCall = "detect.call", detectResult = "detect.result", detectError = "detect.error"
-    static let llmCall = "llm.call", llmFirst = "llm.first", llmDone = "llm.done", llmError = "llm.error", llmCancelled = "llm.cancelled"
+    static let llmCall = "llm.call", llmFirst = "llm.first", llmDone = "llm.done", llmError = "llm.error", llmCancelled = "llm.cancelled", llmCost = "llm.cost"
     static let answerStart = "answer.start", answerDone = "answer.done", answerFailed = "answer.failed"
     static let answerCancelled = "answer.cancelled", answerVerify = "answer.verify", answerRefine = "answer.refine"
     static let answerReady = "answer.ready", answerUpdate = "answer.update"
