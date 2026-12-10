@@ -174,10 +174,15 @@ extension DataFolderTests {
                                       answer: "First paragraph covers my current backend leadership role.\n\nSecond paragraph highlights scaling payments reliability by forty percent.")]
         _ = app.profiles.add(p)
         app.settings.activeProfileID = p.id
+        #expect(app.sessionContext.introductionParagraphs.count == 2)
         app.overlayPage = .introduction
+        app.transcript.apply(.final("First paragraph covers my current backend leadership role."), from: .me)
+        #expect(app.referenceCovered == [0])
         app.transcript.apply(.interim("highlights scaling payments reliability"), from: .me)
-        #expect(app.referencePhrase?.point == 0)
-        #expect(app.referencePhrase != nil)
+        #expect(app.referencePhrase?.point == 1)
+        #expect(!app.referenceCovered.contains(1))
+        app.overlayPage = .answer
+        #expect(app.referencePhrase == nil && app.referenceCovered.isEmpty)
     }
 
     @Test func switchingProfileWhileIdleClearsStaleLocalFacts() {
