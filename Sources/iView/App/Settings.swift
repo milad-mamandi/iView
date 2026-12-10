@@ -467,7 +467,7 @@ extension AutoFlagSettings {
 
 /// How much model a full answer gets. Speed comes first: the instant line already covers the wait,
 /// and a good prompt carries most technical questions, so extra reasoning is kept for problems
-/// that need it (coding, system design).
+/// that need it (coding, debugging, system design).
 enum AnswerTier: String, Codable, CaseIterable, Identifiable, Comparable {
     case fast, balanced, deep
     var id: String { rawValue }
@@ -496,7 +496,7 @@ enum AnswerTier: String, Codable, CaseIterable, Identifiable, Comparable {
 /// Picks the model tier for each answer from the question's type, as detected live, so you don't
 /// need to know the interview type in advance.
 struct ModelRouting: Codable, Hashable {
-    /// Off: every answer uses the main model, with more thinking only for coding and system design.
+    /// Off: every answer uses the main model, with more thinking only for coding, debugging and system design.
     var auto = true
     /// Per-type overrides of `defaults`.
     var tiers: [InterviewMode: AnswerTier] = [:]
@@ -505,7 +505,7 @@ struct ModelRouting: Codable, Hashable {
     static let defaults: [InterviewMode: AnswerTier] = Dictionary(uniqueKeysWithValues: InterviewMode.allCases.map { ($0, $0.defaultTier) })
 
     func tier(for mode: InterviewMode) -> AnswerTier {
-        guard auto else { return mode == .smallTalk ? .fast : ([.coding, .systemDesign].contains(mode) ? .deep : .balanced) }
+        guard auto else { return mode == .smallTalk ? .fast : (mode.defaultTier == .deep ? .deep : .balanced) }
         return tiers[mode] ?? Self.defaults[mode] ?? .balanced
     }
 

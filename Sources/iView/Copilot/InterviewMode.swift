@@ -2,7 +2,7 @@ import Foundation
 
 /// What kind of question is being asked; each mode has its own answer playbook.
 enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
-    case smallTalk, screening, motivation, behavioral, resumeDeepDive, technical, coding, systemDesign
+    case smallTalk, screening, motivation, behavioral, resumeDeepDive, technical, coding, debugging, systemDesign
     case sqlData, productCase, assessment, salary, culture, aiTools, reverseQuestions, general
 
     var id: String { rawValue }
@@ -16,6 +16,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .resumeDeepDive: "Resume deep-dive"
         case .technical: "Technical"
         case .coding: "Coding"
+        case .debugging: "Debug / review"
         case .systemDesign: "System design"
         case .sqlData: "SQL / data"
         case .productCase: "Product / case"
@@ -33,7 +34,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
     var defaultTier: AnswerTier {
         switch self {
         case .smallTalk, .screening, .culture, .salary, .reverseQuestions, .general: .fast
-        case .coding, .systemDesign: .deep
+        case .coding, .debugging, .systemDesign: .deep
         case .motivation, .behavioral, .resumeDeepDive, .technical, .sqlData, .productCase, .assessment, .aiTools: .balanced
         }
     }
@@ -44,7 +45,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
 
     /// Whether a finished answer is double-checked against the profile (Double-check answers). Not answers that
     /// make no claims about me: small talk, code, quiz answers, queries and my questions for them.
-    var isDoubleChecked: Bool { ![.smallTalk, .coding, .assessment, .sqlData, .reverseQuestions].contains(self) }
+    var isDoubleChecked: Bool { ![.smallTalk, .coding, .debugging, .assessment, .sqlData, .reverseQuestions].contains(self) }
 
     /// One-line definitions for the classifier.
     var definition: String {
@@ -55,7 +56,8 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .behavioral: "tell me about a time…, conflict, failure, leadership, ambiguity, feedback, prioritization"
         case .resumeDeepDive: "probing a specific project, employer or claim from the candidate's resume or earlier answers"
         case .technical: "conceptual technical questions: how X works, compare A vs B, explain a concept, debugging approach"
-        case .coding: "a coding/algorithm problem to solve or code to write, review or debug"
+        case .coding: "a greenfield coding or algorithm problem to solve or implement from scratch"
+        case .debugging: "debugging unfamiliar or broken code, diagnosing a production incident or failure, reviewing a PR or AI-generated code, or refactoring existing code"
         case .systemDesign: "design a system/service/architecture end to end"
         case .sqlData: "write a SQL query, data modeling, analytics, statistics or ML questions"
         case .productCase: "product sense, case interviews, market sizing, metrics, estimation"
@@ -109,6 +111,16 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             **Complexity**: time and space with a one-line justification.
             **Edge cases & tests**: a few bullet cases, including a quick dry run on one example.
             **Talk track**: three to six short lines to say while typing.
+            """
+        case .debugging:
+            return """
+            Debugging, incident triage, or code/PR review. Use these bold sections in order:
+            **Triage / Clarify**: one or two quick checks (symptoms, repro or logs, invariants, scope).
+            **Hypotheses**: the top two or three likely root causes or review findings ranked by severity (logic, concurrency/races, state/edge cases, security, subtle bugs in AI-generated code).
+            **Isolate & verify**: exact checks, logs or breakpoints to confirm the root cause before editing.
+            **Fix / Review**: minimal, idiomatic \(lang) fix in one fenced code block keeping existing structure intact, or prioritized review comments (correctness/security first, then clarity/performance).
+            **Prevent**: one targeted regression test or production guardrail.
+            **Talk track**: three to five short first-person lines narrating the hypothesis-driven process aloud.
             """
         case .systemDesign:
             return """
