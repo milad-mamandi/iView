@@ -78,9 +78,32 @@ struct TeleprompterTracker {
     private(set) var phrase: SpokenPhrase?
     private var scriptWords: [Int: [String]] = [:]
     private var finalWords: [String] = []
+    private var finalReadThrough: [Int: Int] = [:]
     private var spoken: [String] = []
     private var pointPhrases: [Int: Set<[String]>] = [:]
     private var pointWords: [Int: Set<String>] = [:]
+
+    /// How many words have been read in each point (including live provisional speech).
+    var readThrough: [Int: Int] {
+        var out = finalReadThrough
+        if let phrase {
+            out[phrase.point] = max(out[phrase.point] ?? 0, phrase.words.upperBound)
+        }
+        return out
+    }
+
+    /// Blocks whole-row dimming while the speaker is actively reading the first half of a point.
+    func isDimmed(_ id: Int) -> Bool {
+        guard covered.contains(id) else { return false }
+        if let phrase, phrase.point == id, let total = scriptWords[id]?.count, total > 0 {
+            return phrase.words.upperBound >= max(1, total - 2)
+        }
+        return true
+    }
+
+    var dimmed: Set<Int> {
+        Set(covered.filter { isDimmed($0) })
+    }
 
     init(points: [ScriptPoint], carrying previous: TeleprompterTracker? = nil) {
         var phraseCounts: [[String]: Int] = [:]
@@ -99,6 +122,7 @@ struct TeleprompterTracker {
             covered = previous.covered.filter { pointWords[$0] != nil }
             spoken = previous.spoken
             finalWords = previous.finalWords
+            finalReadThrough = previous.finalReadThrough.filter { pointWords[$0.key] != nil }
             referenced = previous.referenced
             phrase = previous.phrase
         }
@@ -121,7 +145,10 @@ struct TeleprompterTracker {
         phrase = words.isEmpty ? nil : locate(tail)
         if !interim {
             finalWords = tail
-            if let phrase, phrase.words.count >= 4 { referenced.insert(phrase.point) }
+            if let phrase {
+                finalReadThrough[phrase.point] = max(finalReadThrough[phrase.point] ?? 0, phrase.words.upperBound)
+                if phrase.words.count >= 4 { referenced.insert(phrase.point) }
+            }
         }
         let tokens = Retriever.tokens(text)
         let recent = Array((spoken + tokens).suffix(60))

@@ -183,8 +183,12 @@ extension DataFolderTests {
         #expect(!app.referenceCovered.contains(1))
         app.overlayPage = .answer
         #expect(app.referencePhrase == nil && app.referenceCovered.isEmpty)
+        app.overlayPage = .introduction
+        #expect(app.referenceCovered == [0])
 
         var p2 = Profile()
+        p2.city = "Lisbon"
+        p2.country = "Portugal"
         p2.readyAnswers = [ReadyAnswer(phase: .opening, prompt: "How are you?", answer: "Doing great thanks, happy to be here today.")]
         _ = app.profiles.add(p2)
         app.settings.activeProfileID = p2.id
@@ -192,6 +196,12 @@ extension DataFolderTests {
         app.readyPhase = .opening
         app.transcript.apply(.final("Doing great thanks happy to be here today"), from: .me)
         #expect(app.referenceCovered == [0])
+
+        // Async weather or minute ticks change scripts on .facts; existing read progress carries over.
+        app.localFacts = LocalFacts(city: "Lisbon", region: "", country: "Portugal",
+                                    weather: .init(summary: "Sunny", temperature: 22, unit: "°C", fetchedAt: Date()))
+        app.transcript.apply(.final("Checking in from Lisbon"), from: .me)
+        #expect(app.referenceCovered.contains(0))
     }
 
     @Test func switchingProfileWhileIdleClearsStaleLocalFacts() {

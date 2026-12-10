@@ -14,15 +14,22 @@ struct TranscriptStrip: View {
                 LevelMeter(label: "You", level: state.transcriber.levels[.me] ?? 0,
                            ok: state.transcriber.micOK, color: OV.you)
                 if state.isRunning && state.warnedAboutMissingMicWords {
-                    Button { state.transcriber.restartMicCapture() } label: {
+                    Button { state.transcriber.restartMicWithoutEchoCancellation() } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: "mic.slash")
-                            Text("No mic speech · Retry")
+                            if state.transcriber.micRestarting {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "mic.slash")
+                            }
+                            Text(state.transcriber.micRestarting ? "Retrying…" : "Retry mic")
                         }
                     }
                     .chip(OV.invented)
+                    .disabled(state.transcriber.micRestarting)
                     .fixedSize()
-                    .tip("Restart microphone capture without echo cancellation")
+                    .tip(state.transcriber.micEchoCancellationActive
+                         ? "Restart microphone without echo cancellation"
+                         : "Restart microphone capture")
                 }
                 LevelMeter(label: "Interviewer", level: state.transcriber.levels[.interviewer] ?? 0,
                            ok: state.transcriber.systemAudioOK, color: OV.them)
