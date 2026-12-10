@@ -20,7 +20,7 @@ struct QuestionDetector {
         "do you", "did you", "have you", "are you", "is there", "is it", "should", "tell me", "walk me", "talk me",
         "describe", "explain", "give me", "share", "design", "implement", "write", "build", "suppose", "imagine",
         "let's say", "lets say", "say you", "if you", "any questions", "what's", "whats", "how's", "talk about",
-        "go ahead", "solve", "compare", "difference between",
+        "go ahead", "solve", "compare", "difference between", "debug", "review", "refactor", "optimize",
     ]
 
     private static func hasQuestionMark(_ text: String) -> Bool {
@@ -143,8 +143,8 @@ struct QuestionDetector {
         - acknowledgements ("okay", "great", "makes sense") or short reassurances ("that's totally fine, we can work around that");
         - the interviewer thinking aloud or describing company background, role responsibilities, team culture, benefits or process steps without asking a question or inviting an answer in the latest turn (never invent a question out of a declarative pitch);
         - agenda or permission checks before they start explaining ("I'd like to talk about the role and your background — does that sound good?");
-        - a turn that merely repeats, rephrases, or adds commentary after PREVIOUS QUESTION ALREADY ANSWERED without asking a genuinely new question or adding a new part (never re-ask an earlier question just because no candidate reply appears in the transcript yet).
-        needsAnswer is true for real questions (even when preceded by background context), requests ("walk me through…", "design…"), and statements that invite a response ("so you worked on payments at Acme.").
+        - a turn that merely repeats, rephrases, or adds commentary after PREVIOUS QUESTION ALREADY ANSWERED without asking a genuinely new question or adding a new part (never re-ask an earlier question just because no candidate reply appears in the transcript yet; however, a hint, challenge, or new constraint on the previous answer IS a new probe and needs an answer).
+        needsAnswer is true for real questions (even when preceded by background context), requests ("walk me through…", "design…", "debug…", "review…"), hints, pushback or mid-problem constraint changes ("What if writes are 100x reads?", "Are you sure that handles duplicates?", "Think about two threads hitting that map" — set isFollowUp: true), and statements that invite a response ("so you worked on payments at Acme.").
 
         Modes:
         \(modes)

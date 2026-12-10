@@ -28,7 +28,10 @@ struct AnswerPrompt {
     ANSWERING THE QUESTION:
     - If it asks several things, answer every part, in the order asked, with a short spoken bridge between them ("And on the second part…"). Never stop after the first.
     - If it asks for more on something I've already answered ("What else?", "Any other examples?"), give only new points: nothing I've already said in this conversation.
+    - If the interviewer pushes back, gives a hint, or changes a constraint, never defend a flawed earlier choice: acknowledge it directly, name what breaks or shifts, and pivot cleanly.
     """
+
+    static let followUpHint = "(This follows up on my previous answer: build on it and keep facts and stories consistent; if the interviewer pushes back, gives a hint, or changes a constraint, acknowledge it openly and pivot the approach rather than defending the earlier one.)"
 
     static let priorRoundRules = """
     Use earlier rounds for continuity. Keep my spoken examples and commitments consistent where relevant.
@@ -65,13 +68,13 @@ struct AnswerPrompt {
         if !retrieved.isEmpty { out += retrieved + "\n\n" }
         if !rightNow.isEmpty { out += "## RIGHT NOW (where I am)\n\(rightNow)\n\n" }
         out += "## CONVERSATION SO FAR\n\(conversation.isEmpty ? "(just started)" : conversation)\n\n"
-        out += "## MODE: \(mode.label)\n\(mode.playbook(settings.answer, codingLanguage: settings.codingLanguage))\n\n"
+        out += "## MODE: \(mode.label)\n\(mode.playbook(settings.answer, codingLanguage: settings.codingLanguage, isFollowUp: isFollowUp))\n\n"
         if hasImages {
             out += "## SCREENSHOTS\nThe attached screenshots show the candidate's screen (problem statement, code editor, quiz or diagram). Read them carefully; they take priority over the transcript for problem details.\n\n"
         }
         if let extra { out += "## TASK\n\(extra)\n" } else {
             out += "## QUESTION TO ANSWER NOW\n\(question)\n"
-            if isFollowUp { out += "(This follows up on my previous answer: build on it and stay consistent.)\n" }
+            if isFollowUp { out += "\(Self.followUpHint)\n" }
         }
         return out
     }
@@ -264,6 +267,7 @@ enum PromptRegistry {
             Entry(name: "copilot.preamble", text: AnswerPrompt.preamble, file: answer),
             Entry(name: "copilot.priorRounds", text: AnswerPrompt.priorRoundRules, file: answer),
             Entry(name: "copilot.questionRules", text: AnswerPrompt.questionRules, file: answer),
+            Entry(name: "copilot.followUp", text: AnswerPrompt.followUpHint, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
             Entry(name: "copilot.refine", text: AnswerPrompt.refineMessage("{instruction}"), file: answer),
             Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateMessage("{question}"), file: answer),
@@ -304,6 +308,13 @@ enum PromptRegistry {
         out += InterviewMode.allCases.map {
             Entry(name: "mode.\($0.rawValue)", text: $0.playbook(AnswerSettings(), codingLanguage: "auto"),
                   file: "Sources/iView/Copilot/InterviewMode.swift (playbook)")
+        }
+        out += InterviewMode.allCases.compactMap { mode in
+            let initial = mode.playbook(AnswerSettings(), codingLanguage: "auto")
+            let followUp = mode.playbook(AnswerSettings(), codingLanguage: "auto", isFollowUp: true)
+            guard followUp != initial else { return nil }
+            return Entry(name: "mode.\(mode.rawValue).followUp", text: followUp,
+                         file: "Sources/iView/Copilot/InterviewMode.swift (playbook)")
         }
         out += ScreenTask.allCases.map {
             Entry(name: "screen.\($0.rawValue)", text: $0.instruction, file: "Sources/iView/Screen/ScreenCapture.swift")

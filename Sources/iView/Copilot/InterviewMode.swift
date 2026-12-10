@@ -71,7 +71,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
     }
 
     /// Mode playbook appended to the answer request.
-    func playbook(_ a: AnswerSettings, codingLanguage: String) -> String {
+    func playbook(_ a: AnswerSettings, codingLanguage: String, isFollowUp: Bool = false) -> String {
         let lang = codingLanguage == "auto" ? "the language the interviewer or problem uses (default Python)" : codingLanguage
         switch self {
         case .smallTalk:
@@ -103,6 +103,13 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             then trade-offs and when not to use it. Use the precise terminology an expert interviewer listens for. Include a tiny code snippet only if it clearly helps.
             """
         case .coding:
+            if isFollowUp {
+                return """
+                Coding follow-up (hint, optimization, constraint change, or edge-case probe). Do not restart the full template. \
+                Acknowledge the hint or new constraint directly, address the exact change or bottleneck, show only the updated \(lang) code or diff in one fenced block if code changes, \
+                give updated complexity, and end with 2–3 short spoken lines.
+                """
+            }
             return """
             Live coding problem. Use these bold sections in order:
             **Clarify**: two or three questions to ask before coding (input size, constraints, edge cases).
@@ -113,6 +120,13 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             **Talk track**: three to six short lines to say while typing.
             """
         case .debugging:
+            if isFollowUp {
+                return """
+                Debugging or code-review follow-up (hint, new symptom, constraint, or edge-case probe). Do not restart the full template. \
+                Answer the exact probe directly, update the root-cause hypothesis or review callout, show only the changed \(lang) code or diff in one fenced block if code changes, \
+                and end with 2–3 short spoken lines.
+                """
+            }
             return """
             Debugging, incident triage, or code/PR review. Use these bold sections in order:
             **Triage / Clarify**: one or two quick checks (symptoms, repro or logs, invariants, scope).
@@ -123,6 +137,13 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             **Talk track**: three to five short first-person lines narrating the hypothesis-driven process aloud.
             """
         case .systemDesign:
+            if isFollowUp {
+                return """
+                System design follow-up (deep dive, pushback, or constraint change). Do not repeat the 7-stage outline. \
+                Give a focused first-person architectural pivot addressing the exact bottleneck, component, or constraint probed: \
+                what changes in the current design, the concrete trade-offs and rejected options, and the operational impact (latency, consistency, failure modes, blast radius, cost, security/IAM).
+                """
+            }
             return """
             System design. Output exactly these stage headers, each followed by short first-person talk-track bullets:
             ## 1 · Clarify
@@ -134,9 +155,9 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             ## 4 · High-level design
             (components and data flow, plus an ASCII box diagram in a code block)
             ## 5 · Deep dives
-            (the two or three hardest parts: partitioning, caching, consistency, queues, hot keys)
+            (the two or three hardest parts: partitioning, caching, consistency, queues, hot keys, and for AI/LLM systems: retrieval, serving, evals/guardrails)
             ## 6 · Bottlenecks & trade-offs
-            (scaling limits, failure modes, monitoring, alternatives rejected)
+            (scaling limits, failure modes, blast radius, cost, security/IAM/privacy, monitoring, alternatives rejected)
             ## 7 · Wrap-up
             (a 30-second summary and what I'd improve with more time)
             Weave in a relevant real or invented experience once (for example "at my last company we hit this with…").
@@ -167,10 +188,11 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             """
         case .aiTools:
             return """
-            AI-tools question. Answer as a practitioner, in this order: which tools I use and for which concrete tasks of my role (for an engineer: \
-            boilerplate, tests, refactors, docs, finding my way around unfamiliar code; for other roles, their equivalents); how I check what they \
-            produce before relying on it, and that confidential data stays out of tools the company hasn't approved; where they don't help (judgement \
-            calls, subtle problems, anything I can't verify); and one specific example from my work. Productive, not dependent: the judgement stays mine. \
+            AI-tools question. Answer as a practitioner: which tools I use and for which concrete tasks of my role (for an engineer: \
+            boilerplate, tests, refactors, docs, exploring unfamiliar code; for other roles, their equivalents); how I scope context before prompting; \
+            how I review AI diffs skeptically like a PR reviewer (correctness, edge cases, security/secrets) and keep confidential data out of unapproved tools; \
+            where they fall short and when I stop prompting to debug directly; and one specific example showing I own every line I ship. \
+            Productive, not dependent: the judgement stays mine. \
             Prefer tools named in my resume, the JD or the STORY LEDGER, and mark any other tool or example as invented.
             """
         case .culture:
