@@ -279,9 +279,12 @@ struct TraceTimeline {
 
     /// The answer started early for an interviewer turn, before the turn ended.
     func earlyAnswer(forTurn id: UUID) -> UUID? {
-        events.first { e in
-            e.type == TraceType.detectResult && DetectionTrigger(event: e) == .earlyCheck && e["utterance"]?.uuid == id
-        }.flatMap { $0["answer"]?.uuid }
+        events.lazy.compactMap { e -> UUID? in
+            guard e.type == TraceType.detectResult,
+                  DetectionTrigger(event: e) == .earlyCheck,
+                  e["utterance"]?.uuid == id else { return nil }
+            return e["answer"]?.uuid
+        }.first
     }
 
     /// An early answer's rewrite for the question as the interviewer finished it (`answer.update`):

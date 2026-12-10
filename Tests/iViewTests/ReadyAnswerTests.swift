@@ -73,7 +73,11 @@ struct ReadyAnswerTests {
         #expect(ReadyAnswers.system.contains("multi-paragraph"))
         #expect(ReadyAnswers.outputSpec.contains("60–90 second"))
         #expect(ReadyAnswers.outputSpec.contains("3–4 short paragraphs"))
+        #expect(ReadyAnswers.outputSpec.contains("total years of experience"))
+        #expect(ReadyAnswers.outputSpec.contains("general and high-level"))
         #expect(PrepGenerator.outputSpec.contains("3–4 short paragraphs"))
+        #expect(PrepGenerator.outputSpec.contains("total years of experience"))
+        #expect(PrepGenerator.outputSpec.contains("general and high-level"))
     }
 
     @Test func readyAnswersRequestAppliesSettingsAndLanguage() {

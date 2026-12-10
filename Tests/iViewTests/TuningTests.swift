@@ -22,6 +22,13 @@ struct PromptRegistryTests {
         #expect(prep.system(for: Profile()).contains(PromptLibrary.spokenVoiceRules))
         // Every answer takes several-part questions part by part, and "what else?" with new points only.
         #expect(p.system().contains(AnswerPrompt.questionRules) && PromptRegistry.text("copilot.questionRules") == AnswerPrompt.questionRules)
+        #expect(AnswerPrompt.preamble.contains("\"the profile\""))
+        #expect(PromptLibrary.factRules.contains("Never mention \"the profile\""))
+        #expect(QuestionDetector.systemPrompt.contains("agenda or permission checks"))
+        #expect(QuestionDetector.systemPrompt.contains("company background"))
+        #expect(QuestionDetector.systemPrompt.contains("PREVIOUS QUESTION ALREADY ANSWERED"))
+        let salaryPlaybook = InterviewMode.salary.playbook(AnswerSettings(), codingLanguage: "auto")
+        #expect(salaryPlaybook.contains("without asking for them again"))
         let user = p.user(question: "Why us?", mode: .motivation, isFollowUp: true)
         #expect(user.contains("Led 5 people") && user.contains("INTERVIEWER: Why us?") && user.contains("follows up"))
     }
@@ -232,6 +239,22 @@ struct ReplayerTests {
         #expect(results[1].new == .skipped(.lowScore))
         let md = Replayer.Report(sessions: [r], detection: results).markdown
         #expect(md.contains("Fixed: 1") && md.contains("### fixed:"))
+    }
+
+    @Test func earlyAnswerSkipsEarlierNoQuestionChecks() {
+        var b = TraceBuilder()
+        let prev = b.answer(at: 1, question: "Tell me about autonomy?")
+        let u = UUID()
+        b.add(TraceType.detectResult, at: 5, ["utterance": .id(u), "early": true, "action": "noQuestion", "needsAnswer": false])
+        let early = b.answer(at: 8, question: "Salary is $120k. How does that compare?", trigger: "early")
+        b.add(TraceType.detectResult, at: 8, ["utterance": .id(u), "early": true, "action": "answered", "answer": .id(early)])
+        b.utterance(.interviewer, "Salary is $120k. How does that compare?", from: 2, to: 10, id: u)
+        let tl = b.timeline
+        #expect(tl.earlyAnswer(forTurn: u) == early)
+        let recorded = RecordedSession(record: nil, timeline: tl)
+        let turnEnd = Replayer.detectionCases(recorded).first { !$0.earlyCheck && $0.utterance.id == u }
+        #expect(turnEnd?.input.lastQuestion == "Tell me about autonomy?")
+        _ = prev
     }
 
     @Test func answerReplayRebuildsPromptsAndJudges() async {

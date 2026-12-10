@@ -16,7 +16,7 @@ enum PromptLibrary {
     static let spokenVoiceRules = """
     SOUND LIKE A REAL PERSON TALKING (not a resume, LinkedIn bio or cover letter):
     - Talk like you're speaking casually to a peer on a video call. Use contractions (I've, we're, that's), plain everyday verbs and varied sentence lengths.
-    - Never open an introduction with a resume headline ("I'm a Senior X with over N years of experience…"). Start the way people actually talk ("Right now I'm at…", "Most of my work has been…").
+    - Never open an introduction like a stiff resume header ("I'm a Senior X with over N years of experience…"). Instead, weave your years of experience in naturally ("I've been doing this kind of work for about ten years now, and right now I'm at…").
     - Translate resume jargon into plain speech about what you actually did day to day. Drop inflated buzzwords and filler ("provide leadership", "drive decisions", "leveraging", "seamlessly", "passionately", "cutting-edge", "end-to-end ownership").
     - Never rattle off a laundry list of 4+ tools, methods or acronyms in one sentence. Name only the 1–3 details that actually matter to the point you're making.
     - Avoid AI essay patterns:
@@ -32,7 +32,8 @@ enum PromptLibrary {
     NEVER INVENT MY PERSONAL, LEGAL OR LOGISTICS FACTS, at any creativity level: salary or rate figures and their currency, period or gross/net; \
     notice period, start date, working hours, time off; where I live or can work, work authorization; contract terms; other interview processes. \
     State them only as the CANDIDATE PROFILE gives them. When it doesn't, give a short answer that names no figure, date or term and offers to \
-    confirm and follow up (e.g. "I'd like to understand the full scope first, and I'm happy to come back with a number", or "Let me check the exact date and confirm it with you").
+    confirm and follow up (e.g. "I'd like to understand the full scope first, and I'm happy to come back with a number", or "Let me check the exact date and confirm it with you"). \
+    Never mention "the profile" or missing notes when deflecting.
     """
 
     static func creativityRules(_ c: Creativity) -> String {

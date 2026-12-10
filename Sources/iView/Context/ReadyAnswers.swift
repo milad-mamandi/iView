@@ -102,8 +102,8 @@ enum ReadyAnswers {
     Cover, at least:
     - opening: how are you / how's your day or week going; what do you like about where you live; something you did recently (light, personal, safe).
     - introduction:
-      * "Tell me about yourself": a 60–90 second (~140–190 words) spoken script in 3–4 short paragraphs separated by blank lines (\\n\\n): what you're working on day to day right now, 1–2 earlier roles or concrete problems you solved that relate to this job, and what caught your eye about this role. Never compress this into one short paragraph.
-      * "Walk me through your resume": a 90–120 second (~170–220 words) spoken story of your career in 3–4 short paragraphs separated by blank lines (\\n\\n): how you got started, the main shifts between roles and what you actually worked on, and why this role makes sense next.
+      * "Tell me about yourself": a 60–90 second (~140–190 words) spoken script in 3–4 short paragraphs separated by blank lines (\\n\\n). Naturally mention total years of experience from the resume, and keep it general and high-level (domains, products, the kinds of problems you solve, team/leadership scope — lighter on technical implementation details, saving deep tech for follow-ups). Cover what you're doing now, 1–2 earlier roles at a high level, and what caught your eye about this role. Never compress this into one short paragraph.
+      * "Walk me through your resume": a 90–120 second (~170–220 words) spoken story of your career in 3–4 short paragraphs separated by blank lines (\\n\\n). Mention total years of experience naturally, focus each role on the domain, scope, and main shift between roles rather than deep technical implementation lists, and end with why this role makes sense next.
       * "Describe your current role in one sentence": one plain, conversational sentence you'd say to a peer.
     - background: one highlight per recent role; biggest achievement; a project you're proud of; why you're leaving; why this company and role.
     - logistics: notice period and start date; remote, hybrid or relocation; work authorization or visa; salary expectations (deflect, then anchor on the \

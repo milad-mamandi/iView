@@ -22,7 +22,7 @@ Everything else is one call, `QuestionDetector.decide(input, answerNow:)`, which
 
    The total is capped at 1. Skips are traced as `detect.skip` with the reason and score.
    `Copilot` runs this pre-check itself before cancelling a classification in flight, so an "okay" can't cancel a real question.
-2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the input's transcript and last question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It merges fragments split across turns, fixes obvious transcription errors, and picks one of the 16 modes. A turn that asks several things becomes one question that keeps every part, in the order asked, and a request for more ("What else?") becomes a question asking for more beyond what you already said, marked as a follow-up. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
+2. **Classifier** (fast model, `QuestionDetector.classify`, minimal latency). It gets the input's transcript and last question, and returns JSON: `{needsAnswer, question, mode, isFollowUp}`. It judges the interviewer's latest turn, merges fragments split across turns, fixes obvious transcription errors, and picks one of the 16 modes—while returning `needsAnswer: false` for acknowledgements/reassurances, declarative company/role/culture/benefits pitches, agenda/permission checks, and commentary that merely repeats the previous question. A turn that asks several things becomes one question that keeps every part, in the order asked, and a request for more ("What else?") becomes a question asking for more beyond what you already said, marked as a follow-up. The prompt is `QuestionDetector.systemPrompt`, registered as `detector.system`.
 3. **Repeat check.** For automatic triggers, a question too close to the most recent answer's question is not answered again: overlap of 0.7 or more on content tokens (`QuestionDetector.isRepeat`). A recap or other response in between doesn't reset this. A turn that asks for more (`asksForMore`) is never a repeat: it asks the last question again on purpose. Only the turn's own words count: a "what else" said in an earlier turn that the classifier merges in doesn't.
 4. **Fallback.** If the classifier fails and the turn itself looks like a question (heuristic score of 0.6 or more, `QuestionDetector.fallbackScore`), or the candidate pressed Answer now, iView answers that same turn as said, in General mode.
 
@@ -51,7 +51,7 @@ The third column shows which interview type in the original request each mode se
 | Mode | Playbook in brief | Interview type in the request or plan |
 |---|---|---|
 | `smallTalk` | One or two warm sentences; fast model; no instant line | Small talk (a short reply only) |
-| `screening` | A 60–90 s conversational pitch (now → earlier roles → why this role); logistics straight from the profile, with its exact figures and terms; positive about leaving | Recruiter screening |
+| `screening` | A 60–90 s conversational pitch mentioning years of experience at a high level (domains/scope → earlier roles → why this role); logistics straight from the profile, with its exact figures and terms; positive about leaving | Recruiter screening |
 | `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it | Hiring manager ("why this company", goals, strengths and weaknesses) |
 | `behavioral` | STAR, CARL (Context, Action, Result, Learning), or freeform: pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
 | `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
@@ -61,7 +61,7 @@ The third column shows which interview type in the original request each mode se
 | `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance | SQL and data |
 | `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math | Product and case |
 | `assessment` | The answer alone in bold on line 1, then at most two short sentences of why; overrides the STYLE format and length (the style rules say "unless the MODE says otherwise"), not your standing instructions; no instant line and no ready answer before it | Online assessments, quizzes and rapid-fire questions with one right answer |
-| `salary` | Warm, matter-of-fact tone → defer → anchor at the top of your stated range (its currency, gross or net and period) as total compensation; with no range, no number: ask the role's range | Salary negotiation |
+| `salary` | Warm, matter-of-fact tone → defer → anchor at the top of your stated range (its currency, gross or net and period) as total compensation; with no range, no number: ask the role's range (or acknowledge stated figures without re-asking) | Salary negotiation |
 | `culture` | Company values plus one specific example | Culture fit |
 | `aiTools` | Which tools I use for which tasks of my role, how I check their output, keeping confidential data out of unapproved tools, where they don't help, one example; tools from the resume, JD or ledger first, others marked invented; productive, not dependent | "How do you use AI tools?" |
 | `reverseQuestions` | Three or four sharp questions tailored to the interviewer and the conversation | Reverse questions |
@@ -75,7 +75,7 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 **System prompt** (`AnswerPrompt.system()`). It is stable across a session, so Anthropic caches it. It contains:
 
-1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI.
+1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI or internal context ("the profile", "the prompt", "the story ledger").
 2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers (the salary expectation with its currency, gross or net and period, or "no figure set" when only the terms are; then each screening fact that's set, and other logistics) and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
 3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), spoken-voice rules (`copilot.voice`, `PromptLibrary.spokenVoiceRules`), question rules (`copilot.questionRules`: answer every part of a question that asks several things, in order; give only new points when asked for more), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
 

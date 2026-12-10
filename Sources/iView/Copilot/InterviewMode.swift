@@ -76,7 +76,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             return "Small talk. Reply warmly and naturally in one or two short sentences. No bullets, no markers."
         case .screening:
             return """
-            Recruiter screen: crisp, positive, concise. For "tell me about yourself", speak for 60–90s about what you're doing now, 1–2 relevant earlier roles, and why this role caught your eye. \
+            Recruiter screen: crisp, positive, concise. For "tell me about yourself", speak for 60–90s, naturally mentioning total years of experience and keeping it general and high-level (domains, scope, what you're doing now, 1–2 earlier roles, and why this role caught your eye — save deep technical details for follow-ups). \
             Answer logistics (notice period, location, visa, start date, contract, working hours) directly from the profile, with its exact figures and terms. For "why are you looking", stay positive and forward-looking; never criticize an employer.
             """
         case .motivation:
@@ -149,7 +149,9 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             return """
             Compensation. Stay warm and matter-of-fact (no fake hype), deflect until the full scope is known, then anchor at the top of the candidate's stated range, \
             in its currency, period and gross or net as the profile gives them, framed as total compensation and flexible on structure. \
-            With no stated range, name no number: ask what range the role has. Never reveal current salary unless the profile says it's fine. Keep it short.
+            With no stated range, name no number: if the interviewer hasn't shared a range yet, ask what they have budgeted; if they already stated a salary, max or bonus, \
+            acknowledge those figures without asking for them again, and say you'd like to review the full scope and benefits before confirming. \
+            Never reveal current salary unless the profile says it's fine, and never mention "the profile". Keep it short.
             """
         case .aiTools:
             return """
