@@ -219,5 +219,35 @@ extension DataFolderTests {
             $0.type == TraceType.uiAction && $0["action"]?.string == "modelPreset" && $0["preset"]?.string == "default"
         })
     }
+
+    @Test func applyingCustomModelsRestoresSavedProfilePersistsAndTraces() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.transcriber.audioEnabled = false
+
+        app.settings.models[.main] = ModelRef(provider: .openai, model: "gpt-5")
+        let custom = app.settings.models
+        app.applyModelPreset(.standard)
+        #expect(app.settings.models == ModelPreset.standard.models)
+        #expect(app.settings.customModels == custom)
+        #expect(AppSettings.load().customModels == custom)
+
+        app.startSession()
+        try await waitUntil { app.transcriber.running }
+        let id = try #require(app.currentSessionID)
+
+        app.applyCustomModels()
+        #expect(app.settings.models == custom)
+        #expect(AppSettings.load().models == custom)
+
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil }
+
+        let tl = TraceTimeline.load(id)
+        #expect(tl.events.contains {
+            $0.type == TraceType.uiAction && $0["action"]?.string == "modelPreset" && $0["preset"]?.string == "custom"
+        })
+    }
 }
 }

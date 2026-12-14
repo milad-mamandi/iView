@@ -197,6 +197,44 @@ struct ModelPresetTests {
         #expect(ModelPreset.matching(settings.models) == nil)
     }
 
+    @Test func switchingToPresetPreservesCustomModels() {
+        var settings = AppSettings()
+        #expect(settings.customModels == nil && !settings.hasSavedCustomModels)
+
+        // Switching between built-in presets does not fabricate a custom profile.
+        ModelPreset.introBudget.apply(to: &settings)
+        #expect(settings.customModels == nil && !settings.hasSavedCustomModels)
+
+        // Customizing a role then switching to Default saves the custom models.
+        let customMain = ModelRef(provider: .openai, model: "gpt-5")
+        settings.models[.main] = customMain
+        let firstCustom = settings.models
+        ModelPreset.standard.apply(to: &settings)
+        #expect(ModelPreset.matching(settings.models) == .standard)
+        #expect(settings.hasSavedCustomModels && settings.customModels == firstCustom)
+
+        // Switching to another built-in preset keeps the saved custom models intact.
+        ModelPreset.introBudget.apply(to: &settings)
+        #expect(settings.customModels == firstCustom)
+
+        // Restoring Custom brings back the saved models.
+        let restored = settings.applyCustomModels()
+        #expect(restored)
+        #expect(settings.models == firstCustom)
+        #expect(ModelPreset.matching(settings.models) == nil)
+
+        // Editing while on Custom is not overwritten by applyCustomModels(), and becomes the saved
+        // custom set next time a built-in preset is chosen.
+        settings.models[.fast] = ModelRef(provider: .gemini, model: "gemini-3-flash")
+        let editedCustom = settings.models
+        let unchanged = settings.applyCustomModels()
+        #expect(!unchanged)
+        #expect(settings.models == editedCustom)
+
+        ModelPreset.standard.apply(to: &settings)
+        #expect(settings.customModels == editedCustom)
+    }
+
     @Test func modelNameShortStripsVendorAndClaudePrefix() {
         #expect(ModelName.short("claude-sonnet-5-5") == "sonnet-5-5")
         #expect(ModelName.short("anthropic/claude-haiku-5.5") == "haiku-5.5")
