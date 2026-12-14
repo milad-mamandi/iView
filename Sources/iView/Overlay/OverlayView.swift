@@ -169,6 +169,11 @@ private struct SessionContextMenu: View {
                             if activePreset == preset { Label(preset.label, systemImage: "checkmark") } else { Text(preset.label) }
                         }
                     }
+                    if activePreset == nil || state.settings.hasSavedCustomModels {
+                        Button { state.applyCustomModels() } label: {
+                            if activePreset == nil { Label("Custom", systemImage: "checkmark") } else { Text("Custom") }
+                        }
+                    }
                 }
                 Divider()
                 Toggle("Pick the model by question type", isOn: $state.settings.routing.auto)

@@ -130,6 +130,9 @@ enum ModelPreset: String, CaseIterable, Identifiable, Equatable {
     }
 
     func apply(to settings: inout AppSettings) {
+        if ModelPreset.matching(settings.models) == nil {
+            settings.customModels = settings.models
+        }
         settings.models = models
     }
 }
@@ -312,6 +315,25 @@ struct AppSettings: Codable, Equatable {
     /// BCP-47 language of the interview, e.g. "en-US".
     var language: String = "en-US"
     var models: [ModelRole: ModelRef] = AppSettings.defaultModels
+    /// Last custom model set across roles, preserved when switching to a built-in `ModelPreset`.
+    var customModels: [ModelRole: ModelRef]?
+
+    /// True when a custom model configuration is saved and distinct from every built-in preset.
+    var hasSavedCustomModels: Bool {
+        guard let customModels else { return false }
+        return ModelPreset.matching(customModels) == nil
+    }
+
+    /// Restores `customModels` into `models` when a built-in preset is currently active.
+    /// Returns true when `models` changed.
+    @discardableResult
+    mutating func applyCustomModels() -> Bool {
+        guard ModelPreset.matching(models) != nil,
+              let customModels,
+              ModelPreset.matching(customModels) == nil else { return false }
+        models = customModels
+        return true
+    }
     var ollamaBaseURL: String = "http://localhost:11434"
     var answer = AnswerSettings()
     var autoAnswer: Bool = true
@@ -379,6 +401,18 @@ struct AppSettings: Codable, Equatable {
             }
         }
         for role in ModelRole.allCases where models[role] == nil { models[role] = d.models[role] }
+        if let storedCustom = try? c.decode([String: Lossy<ModelRef>].self, forKey: .customModels) {
+            var decoded: [ModelRole: ModelRef] = [:]
+            for (key, entry) in storedCustom {
+                if let role = ModelRole(rawValue: key), let ref = entry.value, !ref.model.isEmpty {
+                    decoded[role] = ref
+                }
+            }
+            if !decoded.isEmpty {
+                for role in ModelRole.allCases where decoded[role] == nil { decoded[role] = d.models[role] }
+                customModels = ModelPreset.matching(decoded) == nil ? decoded : nil
+            }
+        }
         ollamaBaseURL = (try? c.decode(String.self, forKey: .ollamaBaseURL)) ?? d.ollamaBaseURL
         answer = (try? c.decode(AnswerSettings.self, forKey: .answer)) ?? d.answer
         autoAnswer = (try? c.decode(Bool.self, forKey: .autoAnswer)) ?? d.autoAnswer

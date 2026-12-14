@@ -296,25 +296,29 @@ struct ModelsSettings: View {
 
     @ViewBuilder private var presetSection: some View {
         let active = ModelPreset.matching(state.settings.models)
+        let hasCustom = active == nil || state.settings.hasSavedCustomModels
         Section {
             Picker("Preset", selection: Binding<ModelPreset?>(
                 get: { active },
                 set: { preset in
-                    guard let preset else { return }
-                    state.applyModelPreset(preset)
-                    for provider in Set(preset.models.values.map(\.provider)) where available[provider] == nil {
+                    if let preset {
+                        state.applyModelPreset(preset)
+                    } else {
+                        state.applyCustomModels()
+                    }
+                    for provider in Set(state.settings.models.values.map(\.provider)) where available[provider] == nil {
                         refresh(provider)
                     }
                 })) {
                 ForEach(ModelPreset.allCases) { preset in
                     Text(preset.label).tag(Optional(preset))
                 }
-                if active == nil {
+                if hasCustom {
                     Text("Custom").tag(ModelPreset?.none)
                 }
             }
             .pickerStyle(.segmented)
-            Text(active?.summary ?? "Custom model choices across roles. Pick a preset to apply its models.")
+            Text(active?.summary ?? "Custom model choices across roles. Saved under Custom when you switch to another preset.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         } header: {
