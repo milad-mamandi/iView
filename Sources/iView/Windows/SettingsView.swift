@@ -84,7 +84,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: "profile language auto answer instant line early verify coding"
         case .answers: "format length tone star carl behavioral creativity invented custom instructions"
-        case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter preset presets budget intro cheap deepseek"
+        case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter preset presets custom budget intro cheap deepseek"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
         case .overlay: "opacity stealth screen share hidden capture display screenshot"
