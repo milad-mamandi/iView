@@ -143,4 +143,32 @@ struct CompatibilityTests {
         let routing = try decode(ModelRouting.self, #"{"auto":true,"tiers":{"coding":"balanced"}}"#)
         #expect(routing.tier(for: .coding) == .balanced && routing.tier(for: .debugging) == .deep)
     }
+
+    @Test func customModelsDecodeTolerantlyAndRoundTrip() throws {
+        #expect(try decode(AppSettings.self, "{}").customModels == nil)
+
+        var s = AppSettings()
+        s.models[.main] = ModelRef(provider: .openai, model: "gpt-5")
+        let custom = s.models
+        ModelPreset.standard.apply(to: &s)
+        let roundTripped = try Store.decoder.decode(AppSettings.self, from: Store.encoder.encode(s))
+        #expect(roundTripped.customModels == custom && roundTripped.hasSavedCustomModels)
+
+        let partial = try decode(AppSettings.self,
+            #"{"customModels":{"fast":{"provider":"openai","model":"gpt-5-mini"},"main":{"provider":"unknown"},"vision":{"model":""}}}"#)
+        #expect(partial.customModels?[.fast] == ModelRef(provider: .openai, model: "gpt-5-mini"))
+        #expect(partial.customModels?[.main] == AppSettings.defaultModels[.main])
+        #expect(partial.customModels?[.vision] == AppSettings.defaultModels[.vision])
+
+        let allBad = try decode(AppSettings.self, #"{"customModels":{"fast":{"model":""},"main":{"provider":"unknown"}}}"#)
+        #expect(allBad.customModels == nil)
+
+        let matchesDefault = try decode(AppSettings.self,
+            #"{"customModels":{"fast":{"provider":"anthropic","model":"claude-haiku-5-5"},"main":{"provider":"anthropic","model":"claude-sonnet-5-5"},"vision":{"provider":"anthropic","model":"claude-sonnet-5-5"}}}"#)
+        #expect(matchesDefault.customModels == nil)
+
+        let matchesIntro = try decode(AppSettings.self,
+            #"{"customModels":{"fast":{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash"},"main":{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash"},"vision":{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash"}}}"#)
+        #expect(matchesIntro.customModels == nil)
+    }
 }

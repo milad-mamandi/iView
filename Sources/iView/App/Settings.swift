@@ -130,6 +130,9 @@ enum ModelPreset: String, CaseIterable, Identifiable, Equatable {
     }
 
     func apply(to settings: inout AppSettings) {
+        if ModelPreset.matching(settings.models) == nil {
+            settings.customModels = settings.models
+        }
         settings.models = models
     }
 }
@@ -312,6 +315,23 @@ struct AppSettings: Codable, Equatable {
     /// BCP-47 language of the interview, e.g. "en-US".
     var language: String = "en-US"
     var models: [ModelRole: ModelRef] = AppSettings.defaultModels
+    /// Last custom model set across roles, preserved when switching to a built-in `ModelPreset`.
+    var customModels: [ModelRole: ModelRef]?
+
+    /// True when a custom model configuration is saved and distinct from every built-in preset.
+    var hasSavedCustomModels: Bool {
+        guard let customModels else { return false }
+        return ModelPreset.matching(customModels) == nil
+    }
+
+    /// Restores `customModels` into `models` when a built-in preset is currently active.
+    /// Returns true when `models` changed.
+    @discardableResult
+    mutating func applyCustomModels() -> Bool {
+        guard ModelPreset.matching(models) != nil, hasSavedCustomModels, let customModels else { return false }
+        models = customModels
+        return true
+    }
     var ollamaBaseURL: String = "http://localhost:11434"
     var answer = AnswerSettings()
     var autoAnswer: Bool = true
@@ -371,14 +391,11 @@ struct AppSettings: Codable, Equatable {
         let d = AppSettings()
         stt = (try? c.decode(STTChoice.self, forKey: .stt)) ?? d.stt
         language = (try? c.decode(String.self, forKey: .language)) ?? d.language
-        let storedModels = (try? c.decode([String: Lossy<ModelRef>].self, forKey: .models)) ?? [:]
-        models = [:]
-        for (key, entry) in storedModels {
-            if let role = ModelRole(rawValue: key), let ref = entry.value, !ref.model.isEmpty {
-                models[role] = ref
-            }
+        models = Self.decodeModels(from: c, forKey: .models, defaults: d.models) ?? d.models
+        if let decodedCustom = Self.decodeModels(from: c, forKey: .customModels, defaults: d.models),
+           ModelPreset.matching(decodedCustom) == nil {
+            customModels = decodedCustom
         }
-        for role in ModelRole.allCases where models[role] == nil { models[role] = d.models[role] }
         ollamaBaseURL = (try? c.decode(String.self, forKey: .ollamaBaseURL)) ?? d.ollamaBaseURL
         answer = (try? c.decode(AnswerSettings.self, forKey: .answer)) ?? d.answer
         autoAnswer = (try? c.decode(Bool.self, forKey: .autoAnswer)) ?? d.autoAnswer
@@ -406,6 +423,23 @@ struct AppSettings: Codable, Equatable {
         let prices = (try? c.decode([String: Lossy<ModelPrice>].self, forKey: .priceOverrides)) ?? [:]
         priceOverrides = prices.compactMapValues(\.value)
         speechPricePerMinute = try? c.decode(Double.self, forKey: .speechPricePerMinute)
+    }
+
+    private static func decodeModels<K: CodingKey>(
+        from c: KeyedDecodingContainer<K>,
+        forKey key: K,
+        defaults: [ModelRole: ModelRef]
+    ) -> [ModelRole: ModelRef]? {
+        guard let stored = try? c.decode([String: Lossy<ModelRef>].self, forKey: key) else { return nil }
+        var decoded: [ModelRole: ModelRef] = [:]
+        for (rawRole, entry) in stored {
+            if let role = ModelRole(rawValue: rawRole), let ref = entry.value, !ref.model.isEmpty {
+                decoded[role] = ref
+            }
+        }
+        guard !decoded.isEmpty else { return nil }
+        for role in ModelRole.allCases where decoded[role] == nil { decoded[role] = defaults[role] }
+        return decoded
     }
 
     static var fileURL: URL { Store.root.appendingPathComponent("settings.json") }

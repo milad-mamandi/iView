@@ -23,7 +23,7 @@ Settings → Models and the overlay's **Model** menu offer two built-in `ModelPr
 | **Default** | `anthropic/claude-haiku-5-5` (fast), `anthropic/claude-sonnet-5-5` (main & vision) | Full technical, behavioral, coding, and system design interviews |
 | **Intro / Budget** | `openrouter/deepseek/deepseek-v4.1-flash` for all three roles | Introductions, recruiter screens, and budget runs |
 
-Selecting a preset writes `settings.models` without changing `ModelRouting` or other settings, and any single role can still be customized afterwards (which displays as **Custom**).
+Selecting a preset writes `settings.models` without changing `ModelRouting` or other settings, and any single role can still be customized afterwards (which displays as **Custom**). Switching from a customized role set to a built-in preset preserves those choices in `AppSettings.customModels` and keeps **Custom** selectable in Settings → Models and the overlay's **Model** menu so you can switch back.
 
 ## Requests
 

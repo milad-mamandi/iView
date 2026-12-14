@@ -261,7 +261,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Answer Style | Behavioral answer method | STAR | CARL emphasizes what you learned. Freeform omits the labeled structure. |
 | Answer Style | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
 | Answer Style | Custom instructions | — | Applied to every answer |
-| Models | Preset: Default, Intro / Budget, or Custom | Default | Applies a model set to Fast, Main and Vision at once; Intro / Budget uses `deepseek/deepseek-v4.1-flash` via OpenRouter |
+| Models | Preset: Default, Intro / Budget, or Custom | Default | Applies a model set to Fast, Main and Vision at once; Intro / Budget uses `deepseek/deepseek-v4.1-flash` via OpenRouter. Custom choices stay saved under Custom when switching presets. |
 | Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; the list button shows the provider's models and can refresh them |
 | Models | Use another provider when a key is missing | On | The same model through OpenRouter, else another provider you saved a key for; your resume and the conversation then go to that provider. Off: calls to a provider without a key fail. |
 | Models | By question type: on/off and a tier per type | On, speed-first (see above) | |

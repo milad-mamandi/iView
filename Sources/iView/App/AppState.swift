@@ -328,6 +328,13 @@ final class AppState {
         }
     }
 
+    func applyCustomModels() {
+        guard settings.applyCustomModels() else { return }
+        if isRunning {
+            Trace.log(TraceType.uiAction, ["action": "modelPreset", "preset": "custom"])
+        }
+    }
+
     func registerHotkeys() {
         HotkeyManager.shared.register(settings.hotkeys) { [weak self] action in
             self?.handle(action)
