@@ -94,7 +94,7 @@ enum Snapshot {
             (Client) -> <API Gateway> -> [Rate Limiter | Token Bucket] -> ((Redis))
             [Rate Limiter] --> {{Audit Queue}} --> [(Postgres)]
             """) {
-                await render("diagram-card", NSSize(width: 620, height: 300),
+                await render("diagram-card", NSSize(width: 780, height: 280),
                              DiagramBlock(diagram: sampleDiagram, raw: "")
                                 .padding(14)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)

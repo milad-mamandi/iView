@@ -269,40 +269,30 @@ struct ArchDiagram: Equatable, Sendable {
             }
         }
 
-        let shape: Shape
+        let explicitShapeKind: Shape?
         let inner: String
-        let explicitShape: Bool
 
         if t.hasPrefix("[(") && t.hasSuffix(")]") && t.count >= 4 {
-            shape = .database
+            explicitShapeKind = .database
             inner = String(t.dropFirst(2).dropLast(2))
-            explicitShape = true
         } else if t.hasPrefix("((") && t.hasSuffix("))") && t.count >= 4 {
-            shape = .cache
+            explicitShapeKind = .cache
             inner = String(t.dropFirst(2).dropLast(2))
-            explicitShape = true
         } else if t.hasPrefix("{{") && t.hasSuffix("}}") && t.count >= 4 {
-            shape = .queue
+            explicitShapeKind = .queue
             inner = String(t.dropFirst(2).dropLast(2))
-            explicitShape = true
         } else if (t.hasPrefix("<") && t.hasSuffix(">")) || (t.hasPrefix("{") && t.hasSuffix("}")) {
-            shape = .gateway
+            explicitShapeKind = .gateway
             inner = String(t.dropFirst().dropLast())
-            explicitShape = true
         } else if t.hasPrefix("(") && t.hasSuffix(")") && t.count >= 2 {
-            shape = .client
+            explicitShapeKind = .client
             inner = String(t.dropFirst().dropLast())
-            explicitShape = true
         } else if t.hasPrefix("[") && t.hasSuffix("]") && t.count >= 2 {
+            explicitShapeKind = nil
             inner = String(t.dropFirst().dropLast())
-            let inferred = inferShape(from: inner)
-            shape = inferred ?? .service
-            explicitShape = inferred != nil
         } else {
+            explicitShapeKind = nil
             inner = t
-            let inferred = inferShape(from: inner)
-            shape = inferred ?? .service
-            explicitShape = inferred != nil
         }
 
         var working = inner.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -324,6 +314,9 @@ struct ArchDiagram: Equatable, Sendable {
             }
         }
 
+        let inferred = explicitShapeKind == nil ? inferShape(from: label) : nil
+        let shape = explicitShapeKind ?? inferred ?? .service
+        let explicitShape = explicitShapeKind != nil || inferred != nil
         let id = explicitPrefixID ?? inlineID ?? slugify(label)
         return (Node(id: id.isEmpty ? label : id, label: label, shape: shape, sublabel: sublabel), explicitShape)
     }
@@ -427,15 +420,15 @@ struct ArchDiagram: Equatable, Sendable {
 
         let maxRows = max(1, byLayer.map(\.count).max() ?? 1)
         let maxChars = nodes.map { max($0.label.count, $0.sublabel?.count ?? 0) }.max() ?? 10
-        let padding: CGFloat = 18
+        let padding: CGFloat = 14
         let hasSublabels = nodes.contains { $0.sublabel?.isEmpty == false }
         let boxWidth: CGFloat = orientation == .horizontal
-            ? min(184, max(124, CGFloat(maxChars) * 7.0 + 28))
-            : min(200, max(146, CGFloat(maxChars) * 7.0 + 28))
-        let boxHeight: CGFloat = orientation == .horizontal ? (hasSublabels ? 58 : 54) : (hasSublabels ? 54 : 50)
+            ? min(164, max(110, CGFloat(maxChars) * 6.5 + 24))
+            : min(190, max(136, CGFloat(maxChars) * 6.5 + 24))
+        let boxHeight: CGFloat = orientation == .horizontal ? (hasSublabels ? 56 : 50) : (hasSublabels ? 52 : 48)
         let boxSize = CGSize(width: boxWidth, height: boxHeight)
-        let layerGap: CGFloat = orientation == .horizontal ? 58 : 48
-        let rowGap: CGFloat = orientation == .horizontal ? 22 : 24
+        let layerGap: CGFloat = orientation == .horizontal ? 42 : 44
+        let rowGap: CGFloat = orientation == .horizontal ? 18 : 22
 
         let totalCrossSpan = CGFloat(maxRows) * (orientation == .horizontal ? boxSize.height : boxSize.width)
             + CGFloat(max(0, maxRows - 1)) * rowGap

@@ -73,7 +73,12 @@ import CoreGraphics
         }
 
         let wide = try #require(ArchDiagram.parse("(Client) -> [Notification Service | Async Fanout]")).layout()
-        #expect(wide.nodes.allSatisfy { $0.frame.width > 124 && $0.frame.width <= 184 })
+        #expect(wide.nodes.allSatisfy { $0.frame.width > 110 && $0.frame.width <= 164 })
+
+        let sublabelNotDB = try #require(ArchDiagram.parse("(Client) -> [Rate Limiter | Token Bucket] -> [(Postgres)]"))
+        let subMap = Dictionary(uniqueKeysWithValues: sublabelNotDB.nodes.map { ($0.id, $0) })
+        #expect(subMap["rate_limiter"]?.shape == .service)
+        #expect(subMap["postgres"]?.shape == .database)
     }
 
     @Test func layoutSwitchesToVerticalForDeepPipelinesAndProducesReadableASCII() throws {
