@@ -166,7 +166,7 @@ struct ArchDiagram: Equatable, Sendable {
 
         var isTopLevel: Bool { paren == 0 && bracket == 0 && brace == 0 && angle == 0 }
 
-        mutating func update(for ch: Character) -> Bool {
+        mutating func update(for ch: Character, remaining: Substring) -> Bool {
             switch ch {
             case "(": paren += 1; sawDelimiter = true
             case ")": paren = max(0, paren - 1); return paren == 0
@@ -174,9 +174,28 @@ struct ArchDiagram: Equatable, Sendable {
             case "]": bracket = max(0, bracket - 1); return bracket == 0
             case "{": brace += 1; sawDelimiter = true
             case "}": brace = max(0, brace - 1); return brace == 0
-            case "<": angle += 1; sawDelimiter = true
-            case ">": angle = max(0, angle - 1); return angle == 0
+            case "<":
+                // Ignore `<` inside `(...)`, `[...]`, `{...}` (e.g. `[API | < 50ms]`), and at top level
+                // only open an `<LB>` gateway token when a matching `>` precedes the next arrow.
+                if paren == 0 && bracket == 0 && brace == 0, hasClosingAngleBeforeArrow(remaining) {
+                    angle += 1; sawDelimiter = true
+                }
+            case ">":
+                if paren == 0 && bracket == 0 && brace == 0 && angle > 0 {
+                    angle -= 1; return angle == 0
+                }
             default: break
+            }
+            return false
+        }
+
+        private func hasClosingAngleBeforeArrow(_ remaining: Substring) -> Bool {
+            for idx in remaining.indices {
+                let rest = remaining[idx...]
+                if rest.hasPrefix("<->") || rest.hasPrefix("-->") || rest.hasPrefix("->") || rest.hasPrefix("→") {
+                    return false
+                }
+                if remaining[idx] == ">" { return true }
             }
             return false
         }
@@ -215,8 +234,9 @@ struct ArchDiagram: Equatable, Sendable {
                     continue
                 }
             }
-            _ = depth.update(for: ch)
-            i = line.index(after: i)
+            let nextIdx = line.index(after: i)
+            _ = depth.update(for: ch, remaining: line[nextIdx...])
+            i = nextIdx
         }
         return result
     }
@@ -227,7 +247,8 @@ struct ArchDiagram: Equatable, Sendable {
         var lastClose: String.Index?
 
         for idx in s.indices {
-            if depth.update(for: s[idx]) { lastClose = idx }
+            let nextIdx = s.index(after: idx)
+            if depth.update(for: s[idx], remaining: s[nextIdx...]) { lastClose = idx }
         }
 
         let searchStart = (depth.sawDelimiter ? lastClose.map { s.index(after: $0) } : nil) ?? s.startIndex
@@ -412,10 +433,13 @@ struct ArchDiagram: Equatable, Sendable {
         let maxChars = nodes.map { max($0.label.count, $0.sublabel?.count ?? 0) }.max() ?? 10
         let padding: CGFloat = 14
         let hasSublabels = nodes.contains { $0.sublabel?.isEmpty == false }
+        let mightWrap = nodes.contains { $0.label.count > 16 }
         let boxWidth: CGFloat = orientation == .horizontal
             ? min(164, max(110, CGFloat(maxChars) * 6.5 + 24))
             : min(190, max(136, CGFloat(maxChars) * 6.5 + 24))
-        let boxHeight: CGFloat = orientation == .horizontal ? (hasSublabels ? 56 : 50) : (hasSublabels ? 52 : 48)
+        let boxHeight: CGFloat = orientation == .horizontal
+            ? (hasSublabels ? (mightWrap ? 64 : 56) : 50)
+            : (hasSublabels ? (mightWrap ? 60 : 52) : 48)
         let boxSize = CGSize(width: boxWidth, height: boxHeight)
         let layerGap: CGFloat = orientation == .horizontal ? 42 : 44
         let rowGap: CGFloat = orientation == .horizontal ? 18 : 22
