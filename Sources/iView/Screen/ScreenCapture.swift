@@ -1,5 +1,7 @@
 import AppKit
+import ImageIO
 import ScreenCaptureKit
+import UniformTypeIdentifiers
 
 enum ScreenCaptureError: LocalizedError {
     case permission(Error)
@@ -13,6 +15,12 @@ enum ScreenCaptureError: LocalizedError {
         case .encodeFailed: "Couldn't encode the captured screen image."
         }
     }
+}
+
+struct ScreenRegion: Equatable, Sendable {
+    var displayID: CGDirectDisplayID
+    /// Display-local, top-left-origin points (as `SCStreamConfiguration.sourceRect` expects).
+    var rect: CGRect
 }
 
 /// Screenshots for vision answers. iView's own windows are excluded from every capture,
@@ -32,24 +40,61 @@ enum ScreenCapture {
         }
     }
 
-    /// Captures one display. `preferred` nil means the display the overlay is on.
+    /// Converts an AppKit global screen-coordinate rect into display-local top-left-origin points,
+    /// clamped to `screenFrame` and returning `nil` if smaller than `minSize`.
+    static func displayLocalRect(for globalRect: CGRect, on screenFrame: CGRect, minSize: CGFloat = 16) -> CGRect? {
+        let local = CGRect(
+            x: globalRect.minX - screenFrame.minX,
+            y: screenFrame.maxY - globalRect.maxY,
+            width: globalRect.width,
+            height: globalRect.height
+        )
+        let bounds = CGRect(origin: .zero, size: screenFrame.size)
+        let clamped = local.intersection(bounds)
+        guard !clamped.isNull, clamped.width >= minSize, clamped.height >= minSize else { return nil }
+        return clamped
+    }
+
+    /// Captures one display or a selected `ScreenRegion`. `preferred` nil means the display the overlay is on.
     @MainActor
-    static func capture(preferred: CGDirectDisplayID?, overlayFrame: NSRect?) async throws -> LLMImage {
+    static func capture(
+        preferred: CGDirectDisplayID?,
+        overlayFrame: NSRect?,
+        region: ScreenRegion? = nil,
+        quality: ScreenshotQuality = .balanced
+    ) async throws -> LLMImage {
         let content: SCShareableContent
         do { content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) } catch {
             throw ScreenCaptureError.permission(error)
         }
-        let target = preferred ?? overlayDisplay(overlayFrame) ?? CGMainDisplayID()
-        guard let display = content.displays.first(where: { $0.displayID == target }) ?? content.displays.first else {
-            throw ScreenCaptureError.noDisplay
+        let display: SCDisplay
+        if let region {
+            guard let matched = content.displays.first(where: { $0.displayID == region.displayID }) else {
+                throw ScreenCaptureError.noDisplay
+            }
+            display = matched
+        } else {
+            let target = preferred ?? overlayDisplay(overlayFrame) ?? CGMainDisplayID()
+            guard let matched = content.displays.first(where: { $0.displayID == target }) ?? content.displays.first else {
+                throw ScreenCaptureError.noDisplay
+            }
+            display = matched
         }
         let ownApps = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
         let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
         let config = SCStreamConfiguration()
         let scale = CGFloat(filter.pointPixelScale)
-        let rawW = CGFloat(display.width) * scale
-        let rawH = CGFloat(display.height) * scale
-        let factor = min(1, 2000 / max(1, max(rawW, rawH)))
+        let rawW: CGFloat
+        let rawH: CGFloat
+        if let region {
+            config.sourceRect = region.rect
+            rawW = region.rect.width * scale
+            rawH = region.rect.height * scale
+        } else {
+            rawW = CGFloat(display.width) * scale
+            rawH = CGFloat(display.height) * scale
+        }
+        let factor = min(1, quality.maxEdge / max(1, max(rawW, rawH)))
         config.width = max(1, Int((rawW * factor).rounded()))
         config.height = max(1, Int((rawH * factor).rounded()))
         config.showsCursor = false
@@ -65,7 +110,7 @@ enum ScreenCapture {
             throw error
         }
         return try await Task.detached(priority: .userInitiated) {
-            try ScreenCapture.encode(image)
+            try ScreenCapture.encode(image, quality: quality)
         }.value
     }
 
@@ -76,28 +121,51 @@ enum ScreenCapture {
         return (screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
-    /// Downscales to at most 2000 px on the long edge (plenty for code) and encodes as JPEG.
-    static func encode(_ image: CGImage, maxEdge: CGFloat = 2000) throws -> LLMImage {
-        guard image.width > 0, image.height > 0, maxEdge > 0 else { throw ScreenCaptureError.encodeFailed }
-        let w = CGFloat(image.width), h = CGFloat(image.height)
-        let factor = min(1, maxEdge / max(w, h))
-        var cg = image
-        if factor < 1 {
-            let tw = max(1, Int((w * factor).rounded()))
-            let th = max(1, Int((h * factor).rounded()))
-            if let ctx = CGContext(data: nil, width: tw, height: th, bitsPerComponent: 8,
-                                   bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
-                ctx.interpolationQuality = .high
-                ctx.draw(image, in: CGRect(x: 0, y: 0, width: tw, height: th))
-                cg = ctx.makeImage() ?? image
-            }
+    /// Downscales to `quality.maxEdge` (or explicit `maxEdge`), converts to sRGB (stripping wide-gamut ICC bloat),
+    /// and encodes as adaptive JPEG targeting `quality.targetMaxBytes`.
+    static func encode(_ image: CGImage, quality: ScreenshotQuality = .balanced, maxEdge: CGFloat? = nil) throws -> LLMImage {
+        let effectiveMaxEdge = maxEdge ?? quality.maxEdge
+        guard image.width > 0, image.height > 0, effectiveMaxEdge > 0 else { throw ScreenCaptureError.encodeFailed }
+        var cg = resizeToSRGB(image, maxEdge: effectiveMaxEdge)
+        var q = quality.initialQuality
+        guard var data = jpegData(cg, quality: q) else { throw ScreenCaptureError.encodeFailed }
+        while data.count > quality.targetMaxBytes, q > 0.55 {
+            q = max(0.55, q - 0.10)
+            if let next = jpegData(cg, quality: q) { data = next } else { break }
         }
-        let rep = NSBitmapImageRep(cgImage: cg)
-        guard let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.82]), !data.isEmpty else {
-            throw ScreenCaptureError.encodeFailed
+        if maxEdge == nil, data.count > quality.targetMaxBytes * 3 / 2, max(cg.width, cg.height) > 1280 {
+            cg = resizeToSRGB(cg, maxEdge: 1280)
+            if let smaller = jpegData(cg, quality: 0.65) { data = smaller }
         }
         return LLMImage(data: data, mediaType: "image/jpeg")
+    }
+
+    private static func resizeToSRGB(_ image: CGImage, maxEdge: CGFloat) -> CGImage {
+        let w = CGFloat(image.width), h = CGFloat(image.height)
+        let factor = min(1, maxEdge / max(w, h))
+        let tw = max(1, Int((w * factor).rounded()))
+        let th = max(1, Int((h * factor).rounded()))
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: tw, height: th, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: srgb,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+            return image
+        }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: tw, height: th))
+        return ctx.makeImage() ?? image
+    }
+
+    private static func jpegData(_ image: CGImage, quality: Double) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: quality,
+            kCGImageDestinationOptimizeColorForSharing: true,
+        ]
+        CGImageDestinationAddImage(dest, image, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest), data.length > 0 else { return nil }
+        return data as Data
     }
 }
 

@@ -98,6 +98,12 @@ struct CompatibilityTests {
         #expect(unsafeMouse.hotkeys[.answer] == AppSettings.defaultHotkeys[.answer])
     }
 
+    @Test func screenshotQualityDecodesTolerantly() throws {
+        #expect(try decode(AppSettings.self, "{}").screenshotQuality == .balanced)
+        #expect(try decode(AppSettings.self, #"{"screenshotQuality":"fast"}"#).screenshotQuality == .fast)
+        #expect(try decode(AppSettings.self, #"{"screenshotQuality":"ultra"}"#).screenshotQuality == .balanced)
+    }
+
     @Test func modelRefAndContextDoc() throws {
         #expect(try decode(ModelRef.self, #"{"model":"m"}"#) == ModelRef(provider: .anthropic, model: "m"))
         let d = try decode(ContextDoc.self, #"{"text":"notes"}"#)

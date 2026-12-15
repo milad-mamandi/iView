@@ -109,6 +109,7 @@ final class AppState {
     /// Screenshots queued with the add-screenshot hotkey (memory only, never saved).
     var queuedShots: [LLMImage] = []
     var capturing = false
+    var lastCaptureRegion: ScreenRegion? = nil
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
     /// Place, time zone and today's weather for small talk; refreshed when a session starts.
@@ -388,6 +389,7 @@ final class AppState {
         openRouterKeyTask = nil
         openRouterKeyInfo = nil
         queuedShots = []
+        lastCaptureRegion = nil
         priorRounds = []
         localFacts = nil
         profiles.reload()

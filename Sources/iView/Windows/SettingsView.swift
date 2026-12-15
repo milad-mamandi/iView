@@ -87,7 +87,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter preset presets custom budget intro cheap deepseek"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
-        case .overlay: "opacity stealth screen share hidden capture display screenshot"
+        case .overlay: "opacity stealth screen share hidden capture display screenshot quality compression partial area crop"
         case .shortcuts: "hotkeys keyboard keys mouse button click side back forward"
         case .privacy: "data audio record weather delete folder"
         case .flags: "slow silent channel debrief threshold"
@@ -752,10 +752,13 @@ private struct OverlaySettings: View {
                     Text("Disconnected display (\(saved))").tag(saved)
                 }
             }
+            Picker("Screenshot quality", selection: $state.settings.screenshotQuality) {
+                ForEach(ScreenshotQuality.allCases) { Text($0.label).tag($0) }
+            }
         } header: {
             Text("Screen analysis")
         } footer: {
-            Text("iView's own windows are left out of every screenshot. Screenshots stay in memory and are never saved.")
+            Text("iView's own windows are left out of every screenshot (including partial area selection). Balanced compresses screenshots in sRGB JPEG for fast uploads without losing text legibility.")
         }
         .task { displays = await ScreenCapture.displays() }
     }

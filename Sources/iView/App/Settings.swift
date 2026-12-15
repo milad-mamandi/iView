@@ -149,6 +149,40 @@ enum STTChoice: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Controls screenshot resize limit and JPEG byte budget for vision requests.
+enum ScreenshotQuality: String, Codable, CaseIterable, Identifiable {
+    case fast, balanced, high
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .fast: "Fast (smaller upload)"
+        case .balanced: "Balanced (recommended)"
+        case .high: "High detail"
+        }
+    }
+    var maxEdge: CGFloat {
+        switch self {
+        case .fast: 1280
+        case .balanced: 1568
+        case .high: 2000
+        }
+    }
+    var initialQuality: Double {
+        switch self {
+        case .fast: 0.68
+        case .balanced: 0.78
+        case .high: 0.86
+        }
+    }
+    var targetMaxBytes: Int {
+        switch self {
+        case .fast: 220_000
+        case .balanced: 360_000
+        case .high: 750_000
+        }
+    }
+}
+
 enum AnswerFormat: String, Codable, CaseIterable, Identifiable {
     case keyPoints, bullets, fullScript
     var id: String { rawValue }
@@ -490,6 +524,8 @@ struct AppSettings: Codable, Equatable {
     var activeProfileID: UUID?
     /// Display to capture for screen analysis; nil = the display the overlay is on.
     var captureDisplayID: UInt32?
+    /// Controls downscale resolution and JPEG byte budget for screenshots.
+    var screenshotQuality: ScreenshotQuality = .balanced
     /// When problems are flagged automatically after a session (Settings → Automatic Flags).
     var autoFlags = AutoFlagSettings()
     /// Which model writes each kind of answer (Settings → Models → By question type).
@@ -599,6 +635,7 @@ struct AppSettings: Codable, Equatable {
         hotkeyDefaultsVersion = 1
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
         captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)
+        screenshotQuality = (try? c.decode(ScreenshotQuality.self, forKey: .screenshotQuality)) ?? d.screenshotQuality
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
         routing = (try? c.decode(ModelRouting.self, forKey: .routing)) ?? d.routing
         fetchWeather = (try? c.decode(Bool.self, forKey: .fetchWeather)) ?? d.fetchWeather
