@@ -102,7 +102,7 @@ The plan has two streams for `kind == .answer` when "Instant line first" is on, 
 | Stream | Model | Request |
 |---|---|---|
 | Instant line | Fast | System prompt plus `AnswerPrompt.instantUser` (omits the mode playbook) and `copilot.instant`: one short spoken sentence under 25 words without markers or multi-step commitments. 120 tokens, minimal latency. |
-| Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, debugging, system design, SQL, product and screenshots |
+| Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, debugging, system design, SQL, product and screenshots unless overridden by `RequestBudget` (`ScreenTask.design`: `.low`, `4,000`; `ScreenTask.hint`: `.low`, `1,500`) |
 
 Starting a new answer cancels any answer still streaming. A cut-off answer keeps its text but stays `cancelled`: it isn't added to the Story Ledger, replay skips it, and session Markdown marks it "cut off by the next question". Answers are kept in a history you step through with ⌃⌥← / ⌃⌥→. Screen answers (`kind == .screen`) also support refinements (`canRefine`), copying (`canCopy`), and `## ` stage navigation (`supportsStages`).
 
@@ -170,7 +170,7 @@ When you move off an answer, its coverage is traced (`teleprompter`). The trace 
 
 1. It captures the chosen display or selected `ScreenRegion` with ScreenCaptureKit, excluding iView's own windows, and compresses it to sRGB JPEG using `ScreenshotQuality` (`fast`, `balanced`, `high`) with adaptive byte-budget steps.
 2. It adds any screenshots queued with ⌃⌥D / ⌃⌥⇧D. At most 10 images go in one analysis: with a full queue of 10, no new capture is added.
-3. It starts a `.screen` answer on the vision model with `mode: copilot.modeLock ?? task.defaultMode`, `task.instruction` (`ScreenTask`: `analyze`, `solve`, `explain`, `debug`, `optimize`, `design`, `hint`), and `task.effortOverride` (`.hint` uses `.low` effort and `1,500` max tokens for fast responses).
+3. It starts a `.screen` answer on the vision model with `mode: copilot.modeLock ?? task.defaultMode`, `task.instruction` (`ScreenTask`: `analyze`, `solve`, `explain`, `debug`, `optimize`, `design`, `hint`), `includeModePlaybook: task.usesModePlaybook` (only `.solve` includes the mode playbook; all tasks still receive `settings.codingLanguage` in `## SCREENSHOTS`), and `task.budgetOverride` (`RequestBudget` — `.design` uses `.low` effort and `4,000` max tokens, and `.hint` uses `.low` effort and `1,500` max tokens for fast responses).
 
 When any answer contains a fenced ```` ```diagram ```` (or `arch` / `architecture`) block, `ArchDiagram.parse` parses nodes (`(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache))`, `{{Queue}}`, `[(DB)]`, plus keyword inference), cycles-safe topological layers, and edges (`->`, `-->`, `<->`), and `DiagramBlock` renders color-coded native SwiftUI shapes with a **Visual | ASCII** toggle and one-click ASCII copy.
 
