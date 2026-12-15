@@ -71,7 +71,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `answer.cancelled` | `supersededBy` or `reason` (`user`), `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming`, `Copilot.stopStreaming` |
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
-| `answer.update` | `question` (as finished), `previous` (blob: the early draft), `partial` (the draft was still streaming) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft and rewrite |
+| `answer.update` | `question` (as finished), `previous` (blob: the early draft or instant opening), `partial` (the draft was still streaming), optional `fromInstant` (`true` when `full` hadn't started and the rewrite continued from `instant`) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft/opening and rewrite |
 | `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, `profileChanged` + `profile`, `modelPreset` + `preset` including `"custom"`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, `applyCustomModels`, profile change) |
 | `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
 | `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |
