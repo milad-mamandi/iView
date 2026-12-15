@@ -26,6 +26,7 @@ struct AnswerPrompt {
     /// How to take the question itself, whatever the mode.
     static let questionRules = """
     ANSWERING THE QUESTION:
+    - Answer the exact thing asked first (if they want a specific service name, owner, or mechanism, say it in the very first sentence) and stay on the layer they asked for — don't ramble into adjacent layers they didn't ask about.
     - If it asks several things, answer every part, in the order asked, with a short spoken bridge between them ("And on the second part…"). Never stop after the first.
     - If it asks for more on something I've already answered ("What else?", "Any other examples?"), give only new points: nothing I've already said in this conversation.
     - If the interviewer pushes back, gives a hint, or changes a constraint, never defend a flawed earlier choice: acknowledge it directly, name what breaks or shifts, and pivot cleanly.

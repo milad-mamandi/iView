@@ -98,9 +98,20 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             If they do not support the detail, acknowledge the uncertainty or correct the earlier claim. Never invent a reconciliation.
             """
         case .technical:
+            if isFollowUp {
+                return """
+                Technical follow-up (narrow probe, specific name or mechanism, redirect, or pushback). Answer the exact thing \
+                asked in the first sentence without restarting a full overview or repeating layers already covered. \
+                If they hinted or pushed back, acknowledge it conversationally ("fair point — …", "ah right, …"), give the \
+                sharpest direct answer plus ownership or failure action, and stop concisely so the conversation stays two-way.
+                """
+            }
             return """
-            Technical concept question. Start with a crisp one-sentence answer, then how it works under the hood, then a concrete example from my own work, \
-            then trade-offs and when not to use it. Use the precise terminology an expert interviewer listens for. Include a tiny code snippet only if it clearly helps.
+            Technical concept question. Lead with the decision rule, core principle, or exact term asked for — varying how you \
+            open naturally (no repeated "Short answer:" / "Under the hood:" template). Name the failure mode or invariant the \
+            design protects, give one concrete example from my own work plus the key trade-off and who owns what on failure, \
+            then stop and let the interviewer pull for depth (a brief check-in like "want me to go deeper on X?" is fine). \
+            Use the precise terminology an expert interviewer listens for. Include a tiny code snippet only if it clearly helps.
             """
         case .coding:
             if isFollowUp {

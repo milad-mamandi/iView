@@ -97,6 +97,21 @@ struct PromptRegistryTests {
         #expect(InterviewMode.aiTools.playbook(AnswerSettings(), codingLanguage: "auto").contains("AI diffs"))
     }
 
+    @Test func naturalVoiceAndTechnicalFollowUps() {
+        #expect(PromptRegistry.text("mode.technical.followUp") != nil)
+        let p = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", retriever: Retriever(profile: nil))
+        let techInitial = p.user(question: "How does Snowpipe work?", mode: .technical, isFollowUp: false)
+        let techFollowUp = p.user(question: "What if it fails?", mode: .technical, isFollowUp: true)
+        #expect(techInitial.contains("decision rule") && !techFollowUp.contains("decision rule"))
+        #expect(techFollowUp.contains("without restarting a full overview") && techFollowUp.contains(AnswerPrompt.followUpHint))
+
+        #expect(PromptLibrary.spokenVoiceRules.contains("light workplace idioms"))
+        #expect(PromptLibrary.spokenVoiceRules.contains("two-way conversation"))
+        #expect(PromptLibrary.spokenVoiceRules.contains("Never repeat the same canned lead-ins"))
+        #expect(PromptLibrary.spokenVoiceRules.contains("never bluff"))
+        #expect(AnswerPrompt.questionRules.contains("Answer the exact thing asked first"))
+    }
+
     @Test func noCreativityLevelMayInventPersonalFacts() {
         for c in Creativity.allCases {
             #expect(PromptRegistry.text("creativity.\(c.rawValue)")?.contains(PromptLibrary.factRules) == true, "\(c)")
