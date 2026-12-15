@@ -168,15 +168,29 @@ enum DocumentImporter {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Shows an open panel and returns the chosen file's text and name.
+    /// Reads a document off the main thread, balancing security-scoped access for dropped/picked URLs.
+    static func textAsync(from url: URL) async throws -> String {
+        let task = Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try text(from: url)
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    /// Shows an open panel and returns the chosen URL, or nil if cancelled.
     @MainActor
-    static func pickFile() throws -> (name: String, text: String)? {
+    static func pickURL() -> URL? {
         let panel = NSOpenPanel()
         applyStealth(panel)
         panel.allowedContentTypes = allowedTypes
         panel.allowsMultipleSelection = false
         NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
-        return (url.lastPathComponent, try text(from: url))
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
     }
 }

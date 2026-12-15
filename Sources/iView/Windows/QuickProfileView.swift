@@ -15,8 +15,9 @@ struct QuickProfileSheet: View {
     @Local private var extras: [ImportedFile] = []
     @Local private var notes = ""
     @Local private var error: String?
+    @Local private var importingCount = 0
 
-    struct ImportedFile: Identifiable, Equatable {
+    struct ImportedFile: Identifiable, Equatable, Sendable {
         var id = UUID()
         var name: String
         var text: String
@@ -31,14 +32,14 @@ struct QuickProfileSheet: View {
             section("Resume", required: true) {
                 DropZone(prompt: "Drop your resume here (PDF, Word, text…)", files: resume.map { [$0] } ?? [],
                          onFiles: { resume = $0.first; if $0.count > 1 { extras += $0.dropFirst() } },
-                         onRemove: { _ in resume = nil }, allowsMultiple: true, report: report)
+                         onRemove: { _ in resume = nil }, allowsMultiple: true, importingCount: $importingCount, report: report)
             }
 
             section("Job description", required: false) {
                 VStack(alignment: .leading, spacing: 6) {
                     TextArea(text: $job, placeholder: "Paste the job description or a link to the posting", minHeight: 80, maxHeight: 80)
                     DropZone(prompt: "…or drop a file", files: jobFile.map { [$0] } ?? [], onFiles: { jobFile = $0.first },
-                             onRemove: { _ in jobFile = nil }, allowsMultiple: false, compact: true, report: report)
+                             onRemove: { _ in jobFile = nil }, allowsMultiple: false, compact: true, importingCount: $importingCount, report: report)
                 }
             }
 
@@ -46,7 +47,7 @@ struct QuickProfileSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     DropZone(prompt: "Drop notes, project write-ups, the recruiter's email…", files: extras,
                              onFiles: { extras += $0 }, onRemove: { f in extras.removeAll { $0.id == f.id } },
-                             allowsMultiple: true, compact: true, report: report)
+                             allowsMultiple: true, compact: true, importingCount: $importingCount, report: report)
                     TextArea(text: $notes, placeholder: "Or type a note, e.g. \"second round, system design, with the team lead\"",
                              minHeight: 44, maxHeight: 80)
                 }
@@ -60,7 +61,7 @@ struct QuickProfileSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Create profile") { create() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(resume == nil)
+                    .disabled(resume == nil || importingCount > 0)
             }
         }
         .padding(20)
@@ -99,8 +100,11 @@ private struct DropZone: View {
     let onRemove: (QuickProfileSheet.ImportedFile) -> Void
     var allowsMultiple: Bool
     var compact = false
+    @Binding var importingCount: Int
     let report: (String?) -> Void
     @Local private var targeted = false
+    @Local private var loadingCount = 0
+    @Local private var activeTasks: [UUID: Task<Void, Never>] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -109,7 +113,12 @@ private struct DropZone: View {
                     Image(systemName: "doc.badge.plus")
                     Text(prompt)
                     Spacer()
-                    Text("Choose…").foregroundStyle(.secondary)
+                    if loadingCount > 0 {
+                        ProgressView().controlSize(.small)
+                        Text("Reading…").foregroundStyle(.secondary)
+                    } else {
+                        Text("Choose…").foregroundStyle(.secondary)
+                    }
                 }
                 .padding(compact ? 8 : 16)
                 .frame(maxWidth: .infinity)
@@ -120,9 +129,14 @@ private struct DropZone: View {
             }
             .buttonStyle(.plain)
             .dropDestination(for: URL.self) { urls, _ in
-                load(allowsMultiple ? urls : Array(urls.prefix(1)))
+                let targets = allowsMultiple ? urls : Array(urls.prefix(1))
+                guard !targets.isEmpty else { return false }
+                load(targets)
                 return true
             } isTargeted: { targeted = $0 }
+            .onDisappear {
+                for task in activeTasks.values { task.cancel() }
+            }
             ForEach(files) { f in
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
@@ -147,14 +161,32 @@ private struct DropZone: View {
     }
 
     private func load(_ urls: [URL]) {
-        var loaded: [QuickProfileSheet.ImportedFile] = []
-        var failed: [String] = []
-        for url in urls {
-            do { loaded.append(.init(name: url.lastPathComponent, text: try DocumentImporter.text(from: url))) } catch {
-                failed.append(error.localizedDescription)
+        guard !urls.isEmpty else { return }
+        loadingCount += 1
+        importingCount += 1
+        let taskID = UUID()
+        activeTasks[taskID] = Task {
+            defer {
+                activeTasks[taskID] = nil
+                loadingCount -= 1
+                importingCount -= 1
             }
+            var loaded: [QuickProfileSheet.ImportedFile] = []
+            var failed: [String] = []
+            for url in urls {
+                if Task.isCancelled { break }
+                do {
+                    let text = try await DocumentImporter.textAsync(from: url)
+                    loaded.append(.init(name: url.lastPathComponent, text: text))
+                } catch is CancellationError {
+                    break
+                } catch {
+                    failed.append(error.localizedDescription)
+                }
+            }
+            guard !Task.isCancelled else { return }
+            if !loaded.isEmpty { onFiles(loaded) }
+            report(failed.isEmpty ? nil : failed.joined(separator: " "))
         }
-        if !loaded.isEmpty { onFiles(loaded) }
-        report(failed.isEmpty ? nil : failed.joined(separator: " "))
     }
 }
