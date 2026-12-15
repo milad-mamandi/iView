@@ -90,6 +90,18 @@ enum Snapshot {
                 TextArea(text: .constant("Paste the job description"), minHeight: 50)
                 TextArea(text: .constant(""), placeholder: "Paste the job description", minHeight: 50)
             }.padding())
+            if let sampleDiagram = ArchDiagram.parse("""
+            (Client) -> <API Gateway> -> [Rate Limiter | Token Bucket] -> ((Redis))
+            [Rate Limiter] --> {{Audit Queue}} --> [(Postgres)]
+            """) {
+                await render("diagram-card", NSSize(width: 620, height: 300),
+                             DiagramBlock(diagram: sampleDiagram, raw: "")
+                                .padding(14)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .background(Color(white: 0.13))
+                                .environment(\.colorScheme, .dark)
+                                .foregroundStyle(OV.text))
+            }
             windows.showHistory()
             await settle()
             if let w = windows.historyWindow { capture(w, "history") }

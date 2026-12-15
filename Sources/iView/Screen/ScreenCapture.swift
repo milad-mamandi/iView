@@ -171,7 +171,7 @@ enum ScreenCapture {
 
 /// What to do with the captured screen.
 enum ScreenTask: String, CaseIterable, Identifiable {
-    case analyze, solve, explain, debug, optimize, hint
+    case analyze, solve, explain, debug, optimize, design, hint
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -180,8 +180,22 @@ enum ScreenTask: String, CaseIterable, Identifiable {
         case .explain: "Explain"
         case .debug: "Debug my code"
         case .optimize: "Optimize"
+        case .design: "Architecture / Draw"
         case .hint: "Next hint"
         }
+    }
+
+    var defaultMode: InterviewMode {
+        switch self {
+        case .solve, .optimize: .coding
+        case .debug: .debugging
+        case .design: .systemDesign
+        case .analyze, .explain, .hint: .general
+        }
+    }
+
+    var effortOverride: LLMEffort? {
+        self == .hint ? .low : nil
     }
 
     var instruction: String {
@@ -189,21 +203,30 @@ enum ScreenTask: String, CaseIterable, Identifiable {
         case .analyze:
             return """
             Work out what is on the screen and respond accordingly:
-            - a coding problem: follow the Coding playbook (Clarify, Approach, Code, Complexity, Edge cases & tests, Talk track);
+            - a coding problem: follow the Coding playbook (Clarify, Approach, Code, Complexity, Edge cases & tests, Talk track) and preserve any starter signature visible on screen;
             - a multiple-choice or short-answer quiz: correct answer(s) first in bold, then a one-line reason each;
             - code with an error, failing test, or under PR/AI-code review: root cause or issues (correctness/security first), minimal fix as a code block, and what to say;
-            - a system design diagram or whiteboard: what's there, gaps, and the next things to add or say;
+            - a system design diagram, architecture prompt, or whiteboard: name what is already drawn, list gaps or missing bottlenecks, emit a compact ```diagram block (`(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache))`, `{{Queue}}`, `[(DB)]`, `->` sync, `-->` async, `: label`), and give **Draw next** (3–5 short shapes/arrows to sketch next on the whiteboard) plus what to say;
             - anything else: explain it and tell me what to say.
-            Start with one line naming what you see, e.g. "**LeetCode 146 · LRU Cache**".
+            Start with one line naming what you see, e.g. "**LeetCode 146 · LRU Cache**" or "**Excalidraw · Rate Limiter Diagram**".
             """
         case .solve:
             return "Solve the problem on screen completely using the Coding playbook. If code is already written in the editor, build on it and keep its function signature."
         case .explain:
-            return "Explain the problem or code on screen as I'd explain it aloud to the interviewer: what it asks, the key insight, and how the solution works, step by step. Keep code to the minimum."
+            return "Explain the problem, code, or diagram on screen as I'd explain it aloud to the interviewer: what it asks, the key insight, and how the solution works, step by step. Keep code to the minimum."
         case .debug:
             return "Find the bugs in the code on screen (including any error output or failing tests visible). Give **Bug** (likely root cause and where), **Fix** (minimal corrected code block, keeping existing structure), **Prevent** (one regression test or check), and **What to say** (two lines narrating the hypothesis and fix)."
         case .optimize:
             return "Improve the solution on screen: current complexity, the better approach, optimized code in a code block, new complexity, and two lines to say when proposing the optimization."
+        case .design:
+            return """
+            Look at the whiteboard or system-design prompt on screen and help me draw and narrate the architecture fast:
+            **Already drawn**: one line on what's currently on the canvas (or "Blank canvas" if empty).
+            **Missing / gaps**: top 2–3 missing components, bottlenecks, or failure modes.
+            **Diagram**: one compact ```diagram block (6–12 edges) using exact shape tokens (`(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache/CDN))`, `{{Queue}}`, `[(DB)]`, `->` sync, `-->` async, `<->` bidirectional, `: label`).
+            **Draw next**: 3–5 numbered cues telling me the exact shapes and arrows to draw next on the whiteboard.
+            **Talk track**: 3–4 short first-person lines to say while drawing.
+            """
         case .hint:
             return "Give only the next small hint toward solving what's on screen, as a question I can think through aloud. No full solution, under 40 words."
         }

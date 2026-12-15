@@ -1,0 +1,93 @@
+import Testing
+import CoreGraphics
+@testable import iView
+
+@Suite struct DiagramTests {
+    @Test func parsesAllSixShapesChainedArrowsAndLabels() throws {
+        let raw = """
+        # Comment ignored
+        (Mobile Client) -> <API Gateway | TLS> -> [Auth Service] -> ((Redis Cache))
+        [Auth Service] --> {{Kafka Events}} --> [(Postgres DB | Primary)] : async write
+        [Auth Service] <->|verify| [Token Store]
+        """
+        let diagram = try #require(ArchDiagram.parse(raw))
+        let byID = Dictionary(uniqueKeysWithValues: diagram.nodes.map { ($0.id, $0) })
+
+        #expect(byID["mobile_client"]?.shape == .client)
+        #expect(byID["api_gateway"]?.shape == .gateway)
+        #expect(byID["api_gateway"]?.sublabel == "TLS")
+        #expect(byID["auth_service"]?.shape == .service)
+        #expect(byID["redis_cache"]?.shape == .cache)
+        #expect(byID["kafka_events"]?.shape == .queue)
+        #expect(byID["postgres_db"]?.shape == .database)
+        #expect(byID["postgres_db"]?.sublabel == "Primary")
+
+        #expect(diagram.edges.count == 6)
+        #expect(diagram.edges[3].style == .dashed)
+        #expect(diagram.edges[4].label == "async write")
+        #expect(diagram.edges[5].style == .bidirectional)
+        #expect(diagram.edges[5].label == "verify")
+    }
+
+    @Test func infersShapesFromKeywordsAndReusesDeclaredIDs() throws {
+        let raw = """
+        api:[Order API | Go] -> [PostgreSQL]
+        api -> [Redis]
+        api --> [SQS Queue]
+        [Browser] -> [ALB] -> api
+        """
+        let diagram = try #require(ArchDiagram.parse(raw))
+        let byID = Dictionary(uniqueKeysWithValues: diagram.nodes.map { ($0.id, $0) })
+        #expect(byID["api"]?.label == "Order API")
+        #expect(byID["api"]?.sublabel == "Go")
+        #expect(byID["api"]?.shape == .service)
+        #expect(byID["postgresql"]?.shape == .database)
+        #expect(byID["redis"]?.shape == .cache)
+        #expect(byID["sqs_queue"]?.shape == .queue)
+        #expect(byID["browser"]?.shape == .client)
+        #expect(byID["alb"]?.shape == .gateway)
+    }
+
+    @Test func returnsNilForPartialOrSingleNodeInput() {
+        #expect(ArchDiagram.parse("") == nil)
+        #expect(ArchDiagram.parse("[Only One]") == nil)
+        #expect(ArchDiagram.parse("Client -> ") == nil)
+    }
+
+    @Test func layoutHandlesCyclesWithoutOverlappingBoxes() throws {
+        let raw = """
+        (Client) -> <LB> -> [Worker A] -> [(DB)]
+        [Worker A] -> [Worker B] --> [Worker A]
+        [Worker B] -> ((Cache))
+        """
+        let diagram = try #require(ArchDiagram.parse(raw))
+        let layout = diagram.layout()
+        #expect(layout.nodes.count == 6)
+        #expect(layout.edges.count == 6)
+        #expect(layout.size.width > 0 && layout.size.height > 0)
+
+        for i in layout.nodes.indices {
+            for j in (i + 1)..<layout.nodes.count {
+                #expect(!layout.nodes[i].frame.intersects(layout.nodes[j].frame))
+            }
+        }
+
+        let wide = try #require(ArchDiagram.parse("(Client) -> [Notification Service | Async Fanout]")).layout()
+        #expect(wide.nodes.allSatisfy { $0.frame.width > 124 && $0.frame.width <= 184 })
+    }
+
+    @Test func layoutSwitchesToVerticalForDeepPipelinesAndProducesReadableASCII() throws {
+        let raw = """
+        (Client) -> <Edge> -> [Gateway] -> [Auth] -> [Router] -> [Worker] -> [(Store)]
+        """
+        let diagram = try #require(ArchDiagram.parse(raw))
+        let layout = diagram.layout()
+        #expect(layout.orientation == .vertical)
+
+        let ascii = diagram.ascii()
+        #expect(ascii.contains("◯ Client"))
+        #expect(ascii.contains("◇ Edge"))
+        #expect(ascii.contains("⛁ Store"))
+        #expect(ascii.contains("──▶"))
+    }
+}

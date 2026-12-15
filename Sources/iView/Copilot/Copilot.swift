@@ -22,8 +22,9 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var model: String?
 
     var isActive: Bool { status == .thinking || status == .streaming }
-    var canRefine: Bool { kind == .answer && status == .done }
-    var canCopy: Bool { kind == .answer && (status == .done || (status == .cancelled && !full.isEmpty)) }
+    var canRefine: Bool { (kind == .answer || kind == .screen) && status == .done }
+    var canCopy: Bool { (kind == .answer || kind == .screen) && (status == .done || (status == .cancelled && !full.isEmpty)) }
+    var supportsStages: Bool { mode == .systemDesign || kind == .screen }
 
     /// The verification note when the verifier found nothing to flag.
     static let consistent = "✓ Consistent with your resume and earlier claims"
@@ -342,7 +343,8 @@ final class Copilot {
     @discardableResult
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
-                     trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil) -> UUID {
+                     trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil,
+                     effortOverride: LLMEffort? = nil) -> UUID {
         if trigger == .manual || trigger == .screen {
             classifyTask?.cancel()
             earlyRecheck?.cancel()
@@ -359,7 +361,7 @@ final class Copilot {
         let ready = kind == .answer && mode.getsInstantLine ? ReadyAnswers.match(question, in: readyAnswers) : nil
         let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
-                                                   images: images, hasReadyAnswer: ready != nil)
+                                                   images: images, hasReadyAnswer: ready != nil, effortOverride: effortOverride)
         answer.tier = plan.tier
         answer.model = host.llm.model(plan.role).model
         Trace.log(TraceType.answerStart, answerID: answer.id, [
@@ -620,7 +622,7 @@ final class Copilot {
     func navigate(_ delta: Int) {
         guard let i = currentIndex else { return }
         Trace.log(TraceType.uiAction, ["action": .string(delta < 0 ? "previous" : "next")])
-        if let a = current, a.mode == .systemDesign {
+        if let a = current, a.supportsStages {
             let count = ScriptParser.stages(a.full).count
             let next = stageIndex + delta
             if count > 1, next >= 0, next < count { setStage(next); return }
@@ -629,7 +631,7 @@ final class Copilot {
         guard j != i else { return }
         logTeleprompter()
         currentIndex = j
-        stageIndex = delta < 0 && answers[j].mode == .systemDesign ? max(0, ScriptParser.stages(answers[j].full).count - 1) : 0
+        stageIndex = delta < 0 && answers[j].supportsStages ? max(0, ScriptParser.stages(answers[j].full).count - 1) : 0
         resetTracking()
         retrack()
     }
@@ -728,9 +730,9 @@ final class Copilot {
         publishTracking()
     }
 
-    /// The text being followed: the visible stage for staged system-design answers, else the whole script.
+    /// The text being followed: the visible stage for staged system-design or screen answers, else the whole script.
     private func trackedText(_ a: CopilotAnswer) -> String {
-        guard a.mode == .systemDesign else { return a.full }
+        guard a.supportsStages else { return a.full }
         let stages = ScriptParser.stages(a.full)
         return stages.count > 1 ? stages[min(stageIndex, stages.count - 1)].body : a.full
     }

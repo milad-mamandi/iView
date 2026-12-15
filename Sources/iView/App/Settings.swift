@@ -477,6 +477,10 @@ struct KeyCombo: Codable, Hashable {
 }
 
 struct AppSettings: Codable, Equatable {
+    static let codingLanguages = [
+        "auto", "Python", "Java", "JavaScript", "TypeScript", "C++", "C#", "Go", "Kotlin", "Swift", "Rust", "Ruby", "SQL",
+    ]
+
     static let defaultModels: [ModelRole: ModelRef] = [
         .fast: ModelRef(provider: .anthropic, model: "claude-haiku-5-5"),
         .main: ModelRef(provider: .anthropic, model: "claude-sonnet-5-5"),

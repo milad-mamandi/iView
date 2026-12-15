@@ -97,7 +97,8 @@ struct AnswerPrompt {
     /// Everything about how one answer is produced: its tier, model role, prompts, whether it gets an
     /// instant first line, and the requests. Live answers, replay and evals all start here.
     func plan(question: String, mode: InterviewMode, kind: CopilotAnswer.Kind = .answer, isFollowUp: Bool,
-              previousTier: AnswerTier?, extra: String? = nil, images: [LLMImage] = [], hasReadyAnswer: Bool = false) -> AnswerPlan {
+              previousTier: AnswerTier?, extra: String? = nil, images: [LLMImage] = [], hasReadyAnswer: Bool = false,
+              effortOverride: LLMEffort? = nil) -> AnswerPlan {
         let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: previousTier, routing: settings.routing, question: question)
         let sys = system()
         let usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra, hasImages: !images.isEmpty)
@@ -106,7 +107,7 @@ struct AnswerPrompt {
         let wantsInstant = settings.twoStageAnswers && !isFollowUp && kind == .answer && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
         return AnswerPlan(tier: tier, role: Self.role(for: tier, hasImages: !images.isEmpty), system: sys, user: usr, images: images,
                           instant: wantsInstant ? Self.instantRequest(system: sys, user: instantUser(question: question)) : nil,
-                          full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images))
+                          full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images, effortOverride: effortOverride))
     }
 
     /// The tier for an answer: by question type, with automatic résumé follow-ups on the fast model
@@ -134,11 +135,13 @@ struct AnswerPrompt {
         return max(base, previous ?? base)
     }
 
-    /// Request parameters for the full answer at a tier (screenshots get the deep budget).
-    static func fullRequest(system: String, user: String, tier: AnswerTier, images: [LLMImage] = []) -> LLMRequest {
-        let deep = tier == .deep || !images.isEmpty
+    /// Request parameters for the full answer at a tier (screenshots get the deep budget unless overridden, e.g. quick hints).
+    static func fullRequest(system: String, user: String, tier: AnswerTier, images: [LLMImage] = [], effortOverride: LLMEffort? = nil) -> LLMRequest {
+        let deep = (tier == .deep || !images.isEmpty) && effortOverride != .low
+        let effort = effortOverride ?? (deep ? .medium : .low)
         return LLMRequest(system: system, messages: [.user(user, images: images)],
-                          maxTokens: deep ? 12_000 : 4_000, effort: deep ? .medium : .low,
+                          maxTokens: effortOverride == .low && !images.isEmpty ? 1_500 : (deep ? 12_000 : 4_000),
+                          effort: effort,
                           minimalLatency: tier == .fast && images.isEmpty)
     }
 

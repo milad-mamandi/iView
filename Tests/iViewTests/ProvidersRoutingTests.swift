@@ -162,6 +162,14 @@ struct ModelRoutingTests {
         let screen = p.plan(question: "Solve", mode: .coding, kind: .screen, isFollowUp: false, previousTier: nil,
                             images: [LLMImage(data: Data([1]))])
         #expect(screen.role == .vision && screen.refineRequest(previous: "x", instruction: "y").messages[0].images.count == 1)
+        #expect(screen.full.effort == .medium && screen.full.maxTokens == 12_000)
+
+        let hint = p.plan(question: "Screen · Next hint", mode: ScreenTask.hint.defaultMode, kind: .screen, isFollowUp: false,
+                          previousTier: nil, extra: ScreenTask.hint.instruction,
+                          images: [LLMImage(data: Data([1]))], effortOverride: ScreenTask.hint.effortOverride)
+        #expect(hint.role == .vision && hint.full.effort == .low && hint.full.maxTokens == 1_500)
+        #expect(ScreenTask.design.defaultMode == .systemDesign)
+        #expect(PromptRegistry.text("screen.design") == ScreenTask.design.instruction)
     }
 
     @Test func instantRequestOmitsPlaybookAndContinuesCleanly() throws {

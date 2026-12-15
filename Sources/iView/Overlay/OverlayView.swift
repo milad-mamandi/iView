@@ -162,6 +162,14 @@ private struct SessionContextMenu: View {
                     }
                 }
             }
+            Menu("Coding language: \(state.settings.codingLanguage == "auto" ? "Auto" : state.settings.codingLanguage)") {
+                ForEach(AppSettings.codingLanguages, id: \.self) { lang in
+                    Button { state.settings.codingLanguage = lang } label: {
+                        let title = lang == "auto" ? "Auto-detect" : lang
+                        if state.settings.codingLanguage == lang { Label(title, systemImage: "checkmark") } else { Text(title) }
+                    }
+                }
+            }
             Menu("Model: \(activePreset?.label ?? ModelName.short(main.model))") {
                 Section("Preset") {
                     ForEach(ModelPreset.allCases) { preset in

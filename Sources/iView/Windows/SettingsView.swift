@@ -205,7 +205,7 @@ private struct GeneralSettings: View {
                 ForEach(InterviewLanguage.all, id: \.code) { Text($0.name).tag($0.code) }
             }
             Picker("Coding language", selection: $state.settings.codingLanguage) {
-                ForEach(["auto", "Python", "Java", "JavaScript", "TypeScript", "C++", "C#", "Go", "Kotlin", "Swift", "Rust", "Ruby", "SQL"], id: \.self) {
+                ForEach(AppSettings.codingLanguages, id: \.self) {
                     Text($0 == "auto" ? "Auto-detect" : $0).tag($0)
                 }
             }

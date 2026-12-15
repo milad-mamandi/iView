@@ -114,8 +114,9 @@ extension AppState {
                     "bytes": .n(totalBytes),
                 ])
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
-                                    mode: copilot.modeLock ?? .coding, isFollowUp: false, kind: .screen,
-                                    images: images, extra: task.instruction, trigger: .screen)
+                                    mode: copilot.modeLock ?? task.defaultMode, isFollowUp: false, kind: .screen,
+                                    images: images, extra: task.instruction, trigger: .screen,
+                                    effortOverride: task.effortOverride)
             } catch { show(.error, error.localizedDescription) }
         }
     }
