@@ -175,6 +175,20 @@ struct AnswerPrompt {
     /// The message that asks for an early answer's rewrite (registered with `{question}` in place).
     static func questionUpdateMessage(_ question: String) -> String { "THE FULL QUESTION: \(question)\n\n\(questionUpdateInstruction)" }
 
+    static let instantContinuationInstruction = """
+    The interviewer has now finished asking, and the candidate is already starting to speak this opening line:
+    "{instant}"
+
+    Write the complete answer to the full question below so it continues naturally from that opening and stays \
+    strictly consistent with it (same framing, story, and counts; never contradict it). Return the complete answer \
+    only, in the required format and markers.
+    """
+
+    static func instantContinuationMessage(instant: String, question: String) -> String {
+        "THE FULL QUESTION: \(question)\n\n"
+            + instantContinuationInstruction.replacingOccurrences(of: "{instant}", with: instant)
+    }
+
     static let recapTask = """
     Instead of answering a question, give the candidate a quick recap of the interview so far:
     **Covered**: topics and questions so far (one line each).
@@ -228,6 +242,15 @@ struct AnswerPlan {
     /// they finished it.
     func updateRequest(draft: String, question: String) -> LLMRequest {
         continuing(draft, with: AnswerPrompt.questionUpdateMessage(question))
+    }
+
+    /// Writes the full answer for a finished question when an early instant line is already on screen
+    /// and the full draft has not started streaming yet.
+    func continueFromInstantRequest(instant: String, question: String) -> LLMRequest {
+        var r = full
+        r.usage = nil
+        r.messages.append(.user(AnswerPrompt.instantContinuationMessage(instant: instant, question: question)))
+        return r
     }
 
     /// The full request, followed by the answer written so far and a new instruction about it.
@@ -287,6 +310,7 @@ enum PromptRegistry {
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
             Entry(name: "copilot.refine", text: AnswerPrompt.refineMessage("{instruction}"), file: answer),
             Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateMessage("{question}"), file: answer),
+            Entry(name: "copilot.instantContinuation", text: AnswerPrompt.instantContinuationInstruction, file: answer),
             Entry(name: "copilot.recap", text: AnswerPrompt.recapTask, file: answer),
             Entry(name: "copilot.followUps", text: AnswerPrompt.followUpsTask, file: answer),
             Entry(name: "copilot.verify", text: AnswerPrompt.verifyInstruction, file: answer),
