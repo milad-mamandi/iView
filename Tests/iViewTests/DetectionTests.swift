@@ -56,6 +56,24 @@ import Foundation
         #expect(QuestionDetector.prefilter("Anything else") == nil && QuestionDetector.prefilter("I don't have anything else") != nil)
     }
 
+    @Test func incompleteStubFragmentsAreRejectedUnlessForced() async {
+        for stub in [
+            "Can you tell me which...",
+            "How would you manage …",
+            "If AI can write code for you, ...?",
+            "How would you work with it? (Please restate the full question you're asking.)",
+        ] {
+            #expect(QuestionDetector.isIncompleteStub(stub), "\(stub)")
+            let json = #"{"needsAnswer": true, "question": "\#(stub)", "mode": "technical", "isFollowUp": false}"#
+            #expect(await decide("Can you tell me which", reply: json) == .noQuestion)
+            #expect(await decide("Can you tell me which", answerNow: true, reply: json)
+                == .answered(question: stub, mode: .technical, isFollowUp: false))
+        }
+        for complete in ["How would you deploy a real-time endpoint?", "Why?", "What else?"] {
+            #expect(!QuestionDetector.isIncompleteStub(complete), "\(complete)")
+        }
+    }
+
     @Test func aQuestionWithMorePartsIsNotTheSameQuestion() {
         let first = "Walk me through how you designed the ledger service at Acme for idempotency"
         #expect(QuestionDetector.parts(first) == 1)
