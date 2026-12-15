@@ -26,7 +26,9 @@ Everything else is one call, `QuestionDetector.decide(input, answerNow:)`, which
 3. **Repeat check.** For automatic triggers, a question too close to the most recent answer's question is not answered again: overlap of 0.7 or more on content tokens (`QuestionDetector.isRepeat`). A recap or other response in between doesn't reset this. A turn that asks for more (`asksForMore`) is never a repeat: it asks the last question again on purpose. Only the turn's own words count: a "what else" said in an earlier turn that the classifier merges in doesn't.
 4. **Fallback.** If the classifier fails and the turn itself looks like a question (heuristic score of 0.6 or more, `QuestionDetector.fallbackScore`), or the candidate pressed Answer now, iView answers that same turn as said, in General mode.
 
-When the classifier decides an automatic turn needs no answer (or repeats the last question), the action bar shows "No question detected" for a few seconds. A new interviewer turn cancels a detection still in progress. **Answer now** (⇧⌘A) forces detection: the classifier is told the candidate pressed answer-now and must extract the most recent question. A typed question skips the gate but is still classified for its mode, unless the mode is locked.
+When the classifier decides an automatic turn needs no answer (or repeats the last question), the action bar shows "No question detected" for a few seconds. A new interviewer turn cancels a detection still in progress. **Answer now** (⌃⌥A) forces detection: the classifier is told the candidate pressed answer-now and must extract the most recent question. A typed question skips the gate but is still classified for its mode, unless the mode is locked.
+
+In addition to conversational questions, `QuestionDetector.heuristicScore` and `starters` recognize live-coding and whiteboard-design prompts (`draw`, `sketch`, `diagram`, `architect`, `trace`, `fix`, `estimate`, `calculate`, `run through`, `walk through`, and phrases like `what if`, `big o`, `time complexity`, `edge case`).
 
 ## Early answers to long questions
 
@@ -56,9 +58,9 @@ The third column shows which interview type in the original request each mode se
 | `behavioral` | STAR, CARL (Context, Action, Result, Learning), or freeform: pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
 | `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
 | `technical` | Lead with the decision rule / core term (varying openers naturally) → failure mode / invariant → my example, trade-off and ownership → stop for depth; follow-ups answer the exact probe first without restarting | Technical interview |
-| `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track**; follow-ups jump straight to the changed code/diff and complexity | Coding challenges (greenfield) |
+| `coding` | **Clarify**, **Approach**, **Code** (one block matching any visible starter signature), **Complexity**, **Edge cases & tests** (with a compact dry run), **Talk track**; follow-ups jump straight to the changed code/diff or variable trace and complexity | Coding challenges (greenfield) |
 | `debugging` | **Triage / Clarify**, **Hypotheses**, **Isolate & verify**, **Fix / Review**, **Prevent**, **Talk track**; follow-ups address the probe directly with only the changed diff | Debugging, incident triage, PR and AI-code review |
-| `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives (incl. AI/LLM systems when relevant), Bottlenecks & trade-offs (blast radius, cost, security/IAM), Wrap-up; follow-ups give a focused architectural pivot without the 7-stage outline | System design |
+| `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (compact ```` ```diagram ```` block + **Draw order** checklist), Deep dives (incl. AI/LLM systems and optional sub-flow diagram), Bottlenecks & trade-offs (blast radius, cost, security/IAM), Wrap-up; follow-ups give a focused architectural pivot with an updated mini diagram when components/flows change | System design |
 | `sqlData` | Query in a sql block, spoken logic, edge cases (NULLs, ties, time zones), performance | SQL and data |
 | `productCase` | Goal → users → pains → solutions → prioritization → metrics → risks; show the math | Product and case |
 | `assessment` | The answer alone in bold on line 1, then at most two short sentences of why; overrides the STYLE format and length (the style rules say "unless the MODE says otherwise"), not your standing instructions; no instant line and no ready answer before it | Online assessments, quizzes and rapid-fire questions with one right answer |
@@ -102,7 +104,7 @@ The plan has two streams for `kind == .answer` when "Instant line first" is on, 
 | Instant line | Fast | System prompt plus `AnswerPrompt.instantUser` (omits the mode playbook) and `copilot.instant`: one short spoken sentence under 25 words without markers or multi-step commitments. 120 tokens, minimal latency. |
 | Full script | Main (vision with screenshots; fast for small talk) | `AnswerPrompt.fullRequest`: 4,000 tokens at low effort, or 12,000 at medium effort for coding, debugging, system design, SQL, product and screenshots |
 
-Starting a new answer cancels any answer still streaming. A cut-off answer keeps its text but stays `cancelled`: it isn't added to the Story Ledger, replay skips it, and session Markdown marks it "cut off by the next question". Answers are kept in a history you step through with ⇧⌘← / ⇧⌘→.
+Starting a new answer cancels any answer still streaming. A cut-off answer keeps its text but stays `cancelled`: it isn't added to the Story Ledger, replay skips it, and session Markdown marks it "cut off by the next question". Answers are kept in a history you step through with ⌃⌥← / ⌃⌥→. Screen answers (`kind == .screen`) also support refinements (`canRefine`), copying (`canCopy`), and `## ` stage navigation (`supportsStages`).
 
 **Other kinds** use the same machinery with a task instead of a question:
 
@@ -162,13 +164,15 @@ When you move off an answer, its coverage is traced (`teleprompter`). The trace 
 
 `ScriptParser.stages` splits system-design answers at `## ` headers into stages.
 
-## Screen analysis
+## Screen analysis and diagram shapes
 
-`AppState.analyzeScreen(task)` works like this:
+`AppState.analyzeScreen(_:captureMode:)` supports four capture modes: `.full`, `.region` (stealth drag selection via `RegionSelector`), `.lastRegion` (re-captures the previous `ScreenRegion`), and `.queueOnly`:
 
-1. It captures the chosen display with ScreenCaptureKit, excluding iView's own windows.
-2. It adds any screenshots queued with ⇧⌘D. At most 10 images go in one analysis: with a full queue of 10, no new capture is added.
-3. It starts a `.screen` answer on the vision model, with the task's instruction (`ScreenTask`: analyze, solve, explain, debug, optimize, hint) as the task.
+1. It captures the chosen display or selected `ScreenRegion` with ScreenCaptureKit, excluding iView's own windows, and compresses it to sRGB JPEG using `ScreenshotQuality` (`fast`, `balanced`, `high`) with adaptive byte-budget steps.
+2. It adds any screenshots queued with ⌃⌥D / ⌃⌥⇧D. At most 10 images go in one analysis: with a full queue of 10, no new capture is added.
+3. It starts a `.screen` answer on the vision model with `mode: copilot.modeLock ?? task.defaultMode`, `task.instruction` (`ScreenTask`: `analyze`, `solve`, `explain`, `debug`, `optimize`, `design`, `hint`), and `task.effortOverride` (`.hint` uses `.low` effort and `1,500` max tokens for fast responses).
+
+When any answer contains a fenced ```` ```diagram ```` (or `arch` / `architecture`) block, `ArchDiagram.parse` parses nodes (`(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache))`, `{{Queue}}`, `[(DB)]`, plus keyword inference), cycles-safe topological layers, and edges (`->`, `-->`, `<->`), and `DiagramBlock` renders color-coded native SwiftUI shapes with a **Visual | ASCII** toggle and one-click ASCII copy.
 
 ## Post-interview report
 

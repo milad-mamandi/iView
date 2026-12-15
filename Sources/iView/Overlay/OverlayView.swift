@@ -84,7 +84,7 @@ struct OverlayToolbar: View {
         }
     }
 
-    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeys[a]?.display ?? "" }
+    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeyDisplay(a) }
 }
 
 /// Start, or the running session's timer with a stop button.
@@ -107,7 +107,7 @@ private struct SessionButton: View {
         }
         .chip(state.isRunning ? OV.danger : OV.you, prominent: !state.isRunning)
         .fixedSize()
-        .tip("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeys[.startStop]?.display ?? ""))")
+        .tip("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeyDisplay(.startStop)))")
     }
 }
 
@@ -159,6 +159,14 @@ private struct SessionContextMenu: View {
                 ForEach(InterviewMode.allCases) { m in
                     Button { state.copilot.modeLock = m } label: {
                         if state.copilot.modeLock == m { Label(m.label, systemImage: "checkmark") } else { Text(m.label) }
+                    }
+                }
+            }
+            Menu("Coding language: \(state.settings.codingLanguage == "auto" ? "Auto" : state.settings.codingLanguage)") {
+                ForEach(AppSettings.codingLanguages, id: \.self) { lang in
+                    Button { state.settings.codingLanguage = lang } label: {
+                        let title = lang == "auto" ? "Auto-detect" : lang
+                        if state.settings.codingLanguage == lang { Label(title, systemImage: "checkmark") } else { Text(title) }
                     }
                 }
             }

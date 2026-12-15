@@ -65,6 +65,55 @@ struct CompatibilityTests {
         #expect(s.hotkeys.count == HotkeyAction.allCases.count)
     }
 
+    @Test func legacyDefaultsMigrateToClashFreeAndMouseHotkeysRoundTrip() throws {
+        // Legacy v0 file using old ⇧⌘ defaults for answer/recap plus a custom binding for flag.
+        let legacyAnswer = AppSettings.legacyDefaultHotkeys[.answer]!
+        let legacyRecap = AppSettings.legacyDefaultHotkeys[.recap]!
+        let legacyJSON = """
+        {
+            "hotkeys": {
+                "answer": {"keyCode": \(legacyAnswer.keyCode), "modifiers": \(legacyAnswer.modifiers)},
+                "recap": {"keyCode": \(legacyRecap.keyCode), "modifiers": \(legacyRecap.modifiers)},
+                "flag": {"keyCode": 11, "modifiers": 2304}
+            }
+        }
+        """
+        let migrated = try decode(AppSettings.self, legacyJSON)
+        #expect(migrated.hotkeyDefaultsVersion == 1)
+        #expect(migrated.hotkeys[.answer] == AppSettings.defaultHotkeys[.answer])
+        #expect(migrated.hotkeys[.recap] == AppSettings.defaultHotkeys[.recap])
+        #expect(migrated.hotkeys[.flag] == KeyCombo(keyCode: 11, modifiers: 2304))
+
+        // Mouse bindings round-trip; bare left click (button 0, modifiers 0) is rejected as damaged.
+        var s = AppSettings()
+        s.hotkeys[.analyzeRegion] = .mouse(3)
+        s.hotkeys[.addRegionScreenshot] = .mouse(0, modifiers: 2048)
+        s.disabledHotkeys = [.toggleClickThrough]
+        let rt = try Store.decoder.decode(AppSettings.self, from: Store.encoder.encode(s))
+        #expect(rt.hotkeys[.analyzeRegion] == .mouse(3))
+        #expect(rt.hotkeys[.addRegionScreenshot] == .mouse(0, modifiers: 2048))
+        #expect(rt.disabledHotkeys == [.toggleClickThrough])
+
+        let unsafeMouse = try decode(AppSettings.self, #"{"hotkeys":{"answer":{"keyCode":0,"modifiers":0,"mouseButton":0}}}"#)
+        #expect(unsafeMouse.hotkeys[.answer] == AppSettings.defaultHotkeys[.answer])
+
+        let partialDisabled = try decode(AppSettings.self, #"{"disabledHotkeys":[123,"recap","unknownAction"]}"#)
+        #expect(partialDisabled.disabledHotkeys == [.recap])
+
+        let legacyScreen = try decode(CopilotAnswer.self, #"{"kind":"screen","question":"Screen · Analyze","full":"ok"}"#)
+        #expect(!legacyScreen.screenWasRegion)
+        var regionScreen = CopilotAnswer(kind: .screen, question: "Screen · Analyze", mode: .systemDesign)
+        regionScreen.screenWasRegion = true
+        let rtScreen = try Store.decoder.decode(CopilotAnswer.self, from: Store.encoder.encode(regionScreen))
+        #expect(rtScreen.screenWasRegion)
+    }
+
+    @Test func screenshotQualityDecodesTolerantly() throws {
+        #expect(try decode(AppSettings.self, "{}").screenshotQuality == .balanced)
+        #expect(try decode(AppSettings.self, #"{"screenshotQuality":"fast"}"#).screenshotQuality == .fast)
+        #expect(try decode(AppSettings.self, #"{"screenshotQuality":"ultra"}"#).screenshotQuality == .balanced)
+    }
+
     @Test func modelRefAndContextDoc() throws {
         #expect(try decode(ModelRef.self, #"{"model":"m"}"#) == ModelRef(provider: .anthropic, model: "m"))
         let d = try decode(ContextDoc.self, #"{"text":"notes"}"#)

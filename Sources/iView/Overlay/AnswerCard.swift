@@ -123,17 +123,17 @@ private struct ActionBar: View {
         }
     }
 
-    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeys[a]?.display ?? "" }
+    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeyDisplay(a) }
 }
 
-/// Screen analysis: capture now, queue extra screenshots, or run a coding action.
+/// Screen analysis: capture full screen, select a partial area, queue extra screenshots, or run a coding/design action.
 struct ScreenButtons: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
         HStack(spacing: 2) {
             Button {
-                state.analyzeScreen(.analyze)
+                state.analyzeScreen(.analyze, captureMode: .full)
             } label: {
                 HStack(spacing: 4) {
                     if state.capturing { ProgressView().controlSize(.mini) } else { Image(systemName: "camera.viewfinder") }
@@ -142,23 +142,60 @@ struct ScreenButtons: View {
             }
             .chip()
             .fixedSize()
-            .tip("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? ""))")
+            .tip("Analyze full screen (\(state.settings.hotkeyDisplay(.analyzeScreen)))")
+
+            Button {
+                state.analyzeScreen(.analyze, captureMode: .region)
+            } label: {
+                Image(systemName: "rectangle.dashed")
+            }
+            .iconButton()
+            .disabled(state.capturing)
+            .tip("Select area to analyze (\(state.settings.hotkeyDisplay(.analyzeRegion)))")
 
             Menu {
-                ForEach(ScreenTask.allCases) { t in Button(t.label) { state.analyzeScreen(t) } }
-                Divider()
-                Button("Add Screenshot to Queue (\(state.settings.hotkeys[.addScreenshot]?.display ?? ""))") {
-                    Task { await state.queueScreenshot() }
+                Button("Analyze Full Screen (\(state.settings.hotkeyDisplay(.analyzeScreen)))") {
+                    state.analyzeScreen(.analyze, captureMode: .full)
+                }
+                Button("Analyze Selected Area (\(state.settings.hotkeyDisplay(.analyzeRegion)))") {
+                    state.analyzeScreen(.analyze, captureMode: .region)
+                }
+                if state.lastCaptureRegion != nil {
+                    Button("Re-capture Last Area") {
+                        state.analyzeScreen(.analyze, captureMode: .lastRegion)
+                    }
                 }
                 if !state.queuedShots.isEmpty {
-                    Button("Clear \(state.queuedShots.count) Queued Screenshots") { state.queuedShots = [] }
+                    Button("Analyze Queue Only (\(state.queuedShots.count))") {
+                        state.analyzeScreen(.analyze, captureMode: .queueOnly)
+                    }
+                    Button("Clear \(state.queuedShots.count) Queued Screenshots") {
+                        state.queuedShots = []
+                        state.queuedHasRegion = false
+                    }
+                }
+                Divider()
+                ForEach(ScreenTask.allCases) { t in
+                    Button(t.label) { state.analyzeScreen(t, captureMode: .full) }
+                }
+                Menu("Select Area For…") {
+                    ForEach(ScreenTask.allCases) { t in
+                        Button(t.label) { state.analyzeScreen(t, captureMode: .region) }
+                    }
+                }
+                Divider()
+                Button("Queue Full Screen (\(state.settings.hotkeyDisplay(.addScreenshot)))") {
+                    Task { await state.queueScreenshot(region: false) }
+                }
+                Button("Queue Selected Area (\(state.settings.hotkeyDisplay(.addRegionScreenshot)))") {
+                    Task { await state.queueScreenshot(region: true) }
                 }
             } label: {
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
             }
             .chipMenu()
             .accessibilityLabel("Screen actions")
-            .tip("More screen actions and screenshot queue")
+            .tip("Partial area capture, coding/design tasks, and screenshot queue")
         }
     }
 }
@@ -206,7 +243,7 @@ private struct EmptyCopilot: View {
     }
 
     @ViewBuilder private func hint(_ a: HotkeyAction, _ text: String) -> some View {
-        KeyCaps(display: state.settings.hotkeys[a]?.display ?? "", size: 10)
+        KeyCaps(display: state.settings.hotkeyDisplay(a), size: 10)
             .gridColumnAlignment(.trailing)
         Text(text).font(.system(size: 11.5)).foregroundStyle(OV.dim)
     }
@@ -228,7 +265,7 @@ struct AnswerCard: View {
                     if !answer.instant.isEmpty {
                         InstantBlock(text: answer.instant)
                     }
-                    let stages = answer.mode == .systemDesign ? ScriptParser.stages(answer.full) : []
+                    let stages = answer.supportsStages ? ScriptParser.stages(answer.full) : []
                     if stages.count > 1 {
                         StagedScript(stages: stages, stageIndex: copilot.stageIndex)
                     } else {
@@ -285,7 +322,7 @@ struct AnswerCard: View {
             if compact && answer.canCopy {
                 Menu {
                     if answer.canRefine {
-                        ForEach(RefineChips.quick + RefineChips.more, id: \.self) { instruction in
+                        ForEach(RefineChips.quick(for: answer.mode) + RefineChips.more(for: answer.mode), id: \.self) { instruction in
                             Button(instruction) { copilot.refine(instruction.lowercased()) }
                         }
                         Divider()
@@ -302,13 +339,13 @@ struct AnswerCard: View {
                 HStack(spacing: 0) {
                     Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) == 0)
-                        .tip("Previous answer (\(state.settings.hotkeys[.previous]?.display ?? ""))")
+                        .tip("Previous answer (\(state.settings.hotkeyDisplay(.previous)))")
                     Text("\((copilot.currentIndex ?? 0) + 1) of \(copilot.answers.count)")
                         .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(OV.dim)
                         .fixedSize()
                     Button { copilot.navigate(1) } label: { Image(systemName: "chevron.right") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) >= copilot.answers.count - 1)
-                        .tip("Next answer (\(state.settings.hotkeys[.next]?.display ?? ""))")
+                        .tip("Next answer (\(state.settings.hotkeyDisplay(.next)))")
                 }
             }
         }
@@ -475,21 +512,36 @@ struct CodeBlock: View {
 
     var body: some View {
         let lines = code.components(separatedBy: "\n")
+        let lang = lines.first.map {
+            $0.trimmingCharacters(in: .whitespaces).dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased()
+        } ?? ""
         let body = lines.dropFirst().filter { !$0.hasPrefix("```") }.joined(separator: "\n")
-        ZStack(alignment: .topTrailing) {
-            ScrollView(.horizontal) {
-                Text(body)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Color(red: 0.86, green: 0.9, blue: 0.98))
-                    .textSelection(.enabled)
+        if ["diagram", "arch", "architecture"].contains(lang), let diagram = ArchDiagram.parse(body) {
+            DiagramBlock(diagram: diagram)
+        } else {
+            ZStack(alignment: .topTrailing) {
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !lang.isEmpty {
+                            Text(lang.uppercased())
+                                .font(.system(size: 9, weight: .bold))
+                                .kerning(0.6)
+                                .foregroundStyle(OV.dim)
+                        }
+                        Text(body)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(Color(red: 0.86, green: 0.9, blue: 0.98))
+                            .textSelection(.enabled)
+                    }
                     .padding(10)
                     .padding(.trailing, 24)
+                }
+                CopyIconButton(text: body, tip: "Copy code")
+                    .padding(4)
             }
-            CopyIconButton(text: body, tip: "Copy code")
-                .padding(4)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
         }
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
     }
 }
 
@@ -512,10 +564,14 @@ private struct StagedScript: View {
                         .fill(idx == i ? OV.accent : Color.white.opacity(0.08)))
                     .tip(s.title)
                 }
-                Text(stages[i].title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OV.accent).padding(.leading, 4)
+                Text(stages[i].title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(OV.accent)
+                    .lineLimit(1)
+                    .padding(.leading, 4)
             }
             ScriptView(text: stages[i].body, tracking: state.copilot.teleprompterState, next: state.copilot.nextPoint)
-            Text("\(state.settings.hotkeys[.previous]?.display ?? "") / \(state.settings.hotkeys[.next]?.display ?? "") to move between stages")
+            Text("\(state.settings.hotkeyDisplay(.previous)) / \(state.settings.hotkeyDisplay(.next)) to move between stages")
                 .font(.system(size: 10)).foregroundStyle(OV.dim)
         }
     }
@@ -528,23 +584,46 @@ private struct RefineChips: View {
     static let quick = ["Shorter", "More detail", "Add an example"]
     static let more = ["Simpler", "More technical", "Add metrics"]
 
+    static func quick(for mode: InterviewMode) -> [String] {
+        switch mode {
+        case .systemDesign: ["Update diagram", "Deeper dive", "Failure modes", "Shorter"]
+        case .coding, .debugging: ["Optimize", "Dry run", "Edge cases", "Simpler"]
+        default: quick
+        }
+    }
+
+    static func more(for mode: InterviewMode) -> [String] {
+        switch mode {
+        case .systemDesign: ["Add estimates", "Trade-offs", "Multi-region", "Simpler"]
+        case .coding, .debugging: ["Shorter", "More detail", "Line by line"]
+        default: more
+        }
+    }
+
+    private var screenTasks: [ScreenTask] {
+        answer.mode == .systemDesign ? [.design, .explain, .hint] : [.explain, .debug, .optimize, .design, .hint]
+    }
+
     var body: some View {
         if answer.status == .done && answer.kind == .screen {
-            HStack(spacing: 6) {
-                ForEach([ScreenTask.explain, .debug, .optimize, .hint]) { t in
-                    Button(t.label) { state.analyzeScreen(t) }.chip(OV.accent)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(screenTasks) { t in
+                        Button(t.label) {
+                            state.analyzeScreen(t, captureMode: answer.screenWasRegion ? .lastRegion : .full)
+                        }.chip(OV.accent)
+                    }
                 }
-                Spacer()
             }
         }
         if answer.canCopy {
             HStack(spacing: 6) {
                 if answer.canRefine {
-                    ForEach(Self.quick, id: \.self) { r in
+                    ForEach(Self.quick(for: answer.mode), id: \.self) { r in
                         Button(r) { state.copilot.refine(r.lowercased()) }.chip()
                     }
                     Menu {
-                        ForEach(Self.more, id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
+                        ForEach(Self.more(for: answer.mode), id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
                     } label: {
                         Image(systemName: "ellipsis")
                     }

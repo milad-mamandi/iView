@@ -21,6 +21,7 @@ struct QuestionDetector {
         "describe", "explain", "give me", "share", "design", "implement", "write", "build", "suppose", "imagine",
         "let's say", "lets say", "say you", "if you", "any questions", "what's", "whats", "how's", "talk about",
         "go ahead", "solve", "compare", "difference between", "debug", "review", "refactor", "optimize", "think about", "consider",
+        "draw", "sketch", "diagram", "architect", "trace", "fix", "estimate", "calculate", "run through", "walk through",
     ]
 
     private static func hasQuestionMark(_ text: String) -> Bool {
@@ -62,7 +63,8 @@ struct QuestionDetector {
                 .replacingOccurrences(of: "^(?:(?:so|okay|ok|alright|great|cool|and|now|well|right),?\\s+)+", with: "", options: .regularExpression)
         }
         if sentences.contains(where: { s in starters.contains { s == $0 || s.hasPrefix($0 + " ") } }) { score += 0.5 }
-        if ["tell me about", "walk me through", "how would you", "what would you", "can you explain", "a time when", "a time you"]
+        if ["tell me about", "walk me through", "how would you", "what would you", "can you explain", "a time when", "a time you",
+            "what if", "what about", "how about", "big o", "time complexity", "space complexity", "edge case"]
             .contains(where: text.contains) { score += 0.3 }
         if words.count >= 12 { score += 0.15 }
         return min(score, 1)

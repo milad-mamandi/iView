@@ -1,5 +1,9 @@
 import AppKit
 
+enum ScreenCaptureMode: String {
+    case full, region, lastRegion, queueOnly
+}
+
 /// Stealth self-test and screen analysis.
 extension AppState {
     // MARK: Stealth
@@ -20,11 +24,22 @@ extension AppState {
     // MARK: Screen analysis
 
 
-    func captureScreen() async throws -> LLMImage {
-        try await ScreenCapture.capture(preferred: settings.captureDisplayID, overlayFrame: windows?.overlay?.frame)
+    func captureScreen(region: ScreenRegion? = nil) async throws -> LLMImage {
+        try await ScreenCapture.capture(
+            preferred: settings.captureDisplayID,
+            overlayFrame: windows?.overlay?.frame,
+            region: region,
+            quality: settings.screenshotQuality
+        )
     }
 
-    func queueScreenshot() async {
+    private func pickAndRememberRegion() async -> ScreenRegion? {
+        guard let picked = await RegionSelector.select() else { return nil }
+        lastCaptureRegion = picked
+        return picked
+    }
+
+    func queueScreenshot(region: Bool = false) async {
         guard !capturing else { return }
         guard queuedShots.count < Self.maxScreenshots else {
             show(.warning, "Up to \(Self.maxScreenshots) screenshots per analysis. Analyze or clear the queue.")
@@ -33,30 +48,85 @@ extension AppState {
         capturing = true
         defer { capturing = false }
         do {
-            let shot = try await captureScreen()
+            let selectedRegion: ScreenRegion?
+            if region {
+                guard let picked = await pickAndRememberRegion() else { return }
+                selectedRegion = picked
+            } else {
+                selectedRegion = nil
+            }
+            let shot = try await captureScreen(region: selectedRegion)
             guard queuedShots.count < Self.maxScreenshots else {
                 show(.warning, "Up to \(Self.maxScreenshots) screenshots per analysis. Analyze or clear the queue.")
                 return
             }
             queuedShots.append(shot)
-            show(.info, "Screenshot \(queuedShots.count) added. Press \(settings.hotkeys[.analyzeScreen]?.display ?? "Analyze") when ready.")
+            if region { queuedHasRegion = true }
+            Trace.log(TraceType.uiAction, [
+                "action": "queueScreenshot",
+                "region": .bool(region),
+                "bytes": .n(shot.data.count),
+            ])
+            let shortcut = settings.hotkeyDisplay(.analyzeScreen)
+            let kb = max(1, (shot.data.count + 512) / 1024)
+            let kindLabel = region ? "Area screenshot" : "Screenshot"
+            show(.info, "\(kindLabel) \(queuedShots.count) added (\(kb) KB). Press \(shortcut.isEmpty ? "Analyze" : shortcut) when ready.")
         } catch { show(.error, error.localizedDescription) }
     }
 
-    /// Captures the screen now, adds any queued shots, and asks the vision model.
-    func analyzeScreen(_ task: ScreenTask) {
+    /// Captures the screen now (full, partial region, last region, or queue-only), adds any queued shots, and asks the vision model.
+    func analyzeScreen(_ task: ScreenTask, captureMode: ScreenCaptureMode = .full) {
         guard !capturing else { return }
+        if captureMode == .queueOnly && queuedShots.isEmpty {
+            show(.info, "No queued screenshots to analyze.")
+            return
+        }
         capturing = true
         Task {
             defer { capturing = false }
             do {
-                // At most `maxScreenshots` per analysis: a full queue is sent as is, without a new capture.
-                let extra: LLMImage? = queuedShots.count >= Self.maxScreenshots ? nil : try await captureScreen()
+                let extra: LLMImage?
+                if captureMode == .queueOnly || queuedShots.count >= Self.maxScreenshots {
+                    extra = nil
+                } else {
+                    let selectedRegion: ScreenRegion?
+                    switch captureMode {
+                    case .full, .queueOnly:
+                        selectedRegion = nil
+                    case .region:
+                        guard let picked = await pickAndRememberRegion() else { return }
+                        selectedRegion = picked
+                    case .lastRegion:
+                        if let last = lastCaptureRegion {
+                            selectedRegion = last
+                        } else {
+                            guard let picked = await pickAndRememberRegion() else { return }
+                            selectedRegion = picked
+                        }
+                    }
+                    extra = try await captureScreen(region: selectedRegion)
+                }
                 let images = queuedShots + (extra.map { [$0] } ?? [])
+                guard !images.isEmpty else { return }
+                let hadQueuedRegion = queuedHasRegion
                 queuedShots = []
+                queuedHasRegion = false
+                let totalBytes = images.reduce(0) { $0 + $1.data.count }
+                Trace.log(TraceType.uiAction, [
+                    "action": "analyzeScreen",
+                    "task": .string(task.rawValue),
+                    "captureMode": .string(captureMode.rawValue),
+                    "images": .n(images.count),
+                    "bytes": .n(totalBytes),
+                ])
+                let usedRegion = captureMode == .region
+                    || captureMode == .lastRegion
+                    || (captureMode == .queueOnly && hadQueuedRegion)
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
-                                    mode: copilot.modeLock ?? .coding, isFollowUp: false, kind: .screen,
-                                    images: images, extra: task.instruction, trigger: .screen)
+                                    mode: copilot.modeLock ?? task.defaultMode, isFollowUp: false, kind: .screen,
+                                    images: images, extra: task.instruction, trigger: .screen,
+                                    effortOverride: task.effortOverride, maxTokensOverride: task.maxTokensOverride,
+                                    screenWasRegion: usedRegion)
             } catch { show(.error, error.localizedDescription) }
         }
     }

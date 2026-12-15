@@ -116,18 +116,18 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .coding:
             if isFollowUp {
                 return """
-                Coding follow-up (hint, optimization, constraint change, or edge-case probe). Do not restart the full template. \
-                Acknowledge the hint or new constraint directly, address the exact change or bottleneck, show only the updated \(lang) code or diff in one fenced block if code changes, \
-                give updated complexity, and end with 2–3 short spoken lines.
+                Coding follow-up (hint, optimization, constraint change, dry-run, or edge-case probe). Do not restart the full template. \
+                Acknowledge the hint or new constraint directly, address the exact change or bottleneck, show a compact step-by-step variable trace if asked to dry-run, \
+                show only the updated \(lang) code or diff in one fenced block if code changes, give updated complexity, and end with 2–3 short spoken lines.
                 """
             }
             return """
             Live coding problem. Use these bold sections in order:
             **Clarify**: two or three questions to ask before coding (input size, constraints, edge cases).
             **Approach**: brute force in one line, then the optimal idea in plain words I can say aloud.
-            **Code**: clean, idiomatic \(lang) in one fenced code block with brief comments.
+            **Code**: clean, runnable, idiomatic \(lang) in one fenced code block matching any visible starter signature, with brief comments and no unused boilerplate.
             **Complexity**: time and space with a one-line justification.
-            **Edge cases & tests**: a few bullet cases, including a quick dry run on one example.
+            **Edge cases & tests**: a few bullet cases, plus a compact step-by-step dry run on one small input.
             **Talk track**: three to six short lines to say while typing.
             """
         case .debugging:
@@ -152,7 +152,8 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
                 return """
                 System design follow-up (deep dive, pushback, or constraint change). Do not repeat the 7-stage outline. \
                 Give a focused first-person architectural pivot addressing the exact bottleneck, component, or constraint probed: \
-                what changes in the current design, the concrete trade-offs and rejected options, and the operational impact (latency, consistency, failure modes, blast radius, cost, security/IAM).
+                what changes in the current design, the concrete trade-offs and rejected options, and the operational impact (latency, consistency, failure modes, blast radius, cost, security/IAM). \
+                If the pivot adds or modifies components or flows, include a compact 3–7 line ```diagram block showing the updated shapes to draw (`[Service]`, `[(DB)]`, `((Cache))`, `{{Queue}}`, `<LB/Gateway>`, `(Client)`, `->` sync, `-->` async).
                 """
             }
             return """
@@ -164,9 +165,9 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             ## 3 · API & data model
             (key endpoints and core entities or schema, with a datastore choice and why)
             ## 4 · High-level design
-            (components and data flow, plus an ASCII box diagram in a code block)
+            (components and data flow, plus a compact ```diagram fenced block of 6–12 edges using exact whiteboard shape tokens: `(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache/CDN))`, `{{Queue}}`, `[(DB)]`, `->` sync, `-->` async, `<->` bidirectional, `: label`, followed by **Draw order**: 3–5 numbered cues telling me the exact left-to-right order to sketch shapes on the whiteboard while talking)
             ## 5 · Deep dives
-            (the two or three hardest parts: partitioning, caching, consistency, queues, hot keys, and for AI/LLM systems: retrieval, serving, evals/guardrails)
+            (the two or three hardest parts: partitioning, caching, consistency, queues, hot keys, and for AI/LLM systems: retrieval, serving, evals/guardrails; include a mini 3–5 line ```diagram block if zooming into a tricky sub-flow helps)
             ## 6 · Bottlenecks & trade-offs
             (scaling limits, failure modes, blast radius, cost, security/IAM/privacy, monitoring, alternatives rejected)
             ## 7 · Wrap-up

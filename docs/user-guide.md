@@ -67,11 +67,12 @@ From top to bottom:
     - the **profile** (pick it before you start; locked while a session runs);
     - the **language**. Changing it mid-call restarts transcription in the new language;
     - the **interview type** (Auto-detect, or force one type: the mode lock);
+    - the **coding language** (Auto-detect, or pick Python, Go, TypeScript, etc. without leaving the overlay);
     - the **model**: pick by question type on or off (see below), a quick switch for the main model, and Model Settings…;
-  - on the right: the stealth shield (click it to re-test), 📖 **Ready answers** (⇧⌘G), ⚑ flag (while a session is running), Settings, and Hide (—).
-- **Notices:** short messages, plus the flag toast after ⇧⌘B.
+  - on the right: the stealth shield (click it to re-test), 📖 **Ready answers** (⌃⌥G), ⚑ flag (while a session is running), Settings, and Hide (—).
+- **Notices:** short messages, plus the flag toast after ⌃⌥B.
 - **Transcript:** the last two lines of the conversation (YOU in green, THEM in yellow), one line each with the newest words visible, under live level bars for both channels. If no microphone words arrive during a call, an inline **No mic speech · Retry** button appears beside **You** to restart mic capture without echo cancellation.
-- **Section tabs.** **Local facts**, **Introduction**, and **Answer** stay visible in a segmented section bar below the action bar before, during, and after a session. **Local facts** shows your profile's city, local time (with weather fetched at session start), and ready answers by phase. **Introduction** shows your full 60–90 second multi-paragraph self-introduction and walkthrough (with Copy and Edit shortcuts, or a **Generate introduction** button plus an offline fallback greeting when none are prepared yet). Greetings leave the selected **Local facts** or **Introduction** tab visible; a detected interview question selects **Answer** (and shows a live dot while streaming or the answer count when browsing other tabs). Use ⇧⌘G to toggle between ready answers and the script.
+- **Section tabs.** **Local facts**, **Introduction**, and **Answer** stay visible in a segmented section bar below the action bar before, during, and after a session. **Local facts** shows your profile's city, local time (with weather fetched at session start), and ready answers by phase. **Introduction** shows your full 60–90 second multi-paragraph self-introduction and walkthrough (with Copy and Edit shortcuts, or a **Generate introduction** button plus an offline fallback greeting when none are prepared yet). Greetings leave the selected **Local facts** or **Introduction** tab visible; a detected interview question selects **Answer** (and shows a live dot while streaming or the answer count when browsing other tabs). Use ⌃⌥G to toggle between ready answers and the script.
 - **Answer card:**
   - the question, its type, the model that answered, a **Stop** button while streaming, and ‹ 1 of 3 › to step through earlier answers;
   - the **instant line** (what to say right now) and three key points;
@@ -83,11 +84,11 @@ From top to bottom:
   - as you speak, points you've covered dim and the next one is highlighted (the teleprompter) — across the Answer script (including the optional opener), Introduction paragraphs, and Ready answers;
   - if you pause mid-answer without covering anything new, a **SAY NEXT** line appears below the script with the next point.
 
-  System design answers come in stages you step through with ⇧⌘← / ⇧⌘→. The teleprompter follows the visible stage.
-- **Refine chips:** Shorter, More detail, Add an example, and ⋯ for Simpler, More technical, Add metrics; Copy on the right. Coding answers also get Explain, Debug, Optimize and Hint.
+  System design and staged screen answers come in stages you step through with ⌃⌥← / ⌃⌥→. The teleprompter follows the visible stage. Architecture diagrams render as color-coded whiteboard shapes (`Client`, `LB/Gateway`, `Service`, `Queue`, `Cache`, `Database`) with a **Visual | ASCII** toggle and one-click ASCII copy.
+- **Refine chips:** mode-aware quick rewrites (for example **Optimize / Dry run / Edge cases / Simpler** for coding, **Update diagram / Deeper dive / Failure modes / Shorter** for system design, or **Shorter / More detail / Add an example** for general questions) plus ⋯ and Copy on the right. Screen answers can also be refined and copied, and show quick screen actions (**Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**).
 - **Action bar:**
   - **Answer now** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
-  - **Screen**: click to analyze the screen, or click the adjacent arrow for Solve, Explain, Debug, Optimize, Hint and the screenshot queue;
+  - **Screen**: click **Screen** to analyze the full display (⌃⌥S), click the crop icon next to it to drag-select a partial area (⌃⌥⇧S), or open the arrow menu for Re-capture Last Area, Analyze Queue Only, task-specific captures (**Solve**, **Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**), **Select Area For…**, and queueing full or partial screenshots;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.
 - **Input bar:** type a question and press Return. Click **Ask** to switch it to **Refine**, and the text becomes an instruction for the current answer.
@@ -96,22 +97,26 @@ Before the first answer, the card shows what to do next (including a shortcut to
 
 ## Hotkeys
 
-They work everywhere, even while your call app is focused. You can rebind them in Settings → Shortcuts.
+They work everywhere, even while your call app is focused. Defaults use `⌃⌥` (`Ctrl+Opt`) so they never clash with macOS or Chrome shortcuts (existing installs on the old `⇧⌘` defaults migrate automatically unless customized; if you use macOS VoiceOver, rebind `⌃⌥` actions in Settings → Shortcuts). You can rebind, disable, or reset any shortcut in **Settings → Shortcuts** — including keyboard combos, F-keys, or **mouse buttons** (Middle Click, Mouse 4/5 side buttons, or modifier + click).
+
+When you bind a mouse button, granting **Accessibility** lets iView swallow that click so Mouse 4/5 doesn't also trigger Chrome Back/Forward (without Accessibility, mouse shortcuts still fire iView via fallback monitors). Settings → Shortcuts also flags any binding that collides with another action or a common macOS/Chrome shortcut.
 
 | Keys | Action |
 |---|---|
-| ⇧⌘↩ | Start / stop session |
-| ⇧⌘A | Answer now (answer the last question even if auto-detect missed it) |
-| ⇧⌘S | Analyze screen (screenshot plus vision model) |
-| ⇧⌘D | Add a screenshot to the queue (analyzed together with the current screen, at most 10 in all) |
-| ⇧⌘H | Hide / show the overlay |
-| ⇧⌘X | Click-through (the overlay ignores the mouse) |
-| ⇧⌘↑ / ⇧⌘↓ | Scroll the answer |
-| ⇧⌘← / ⇧⌘→ | Previous / next answer, or system-design stage |
-| ⇧⌘R | Recap so far |
-| ⇧⌘F | Predict follow-ups |
-| ⇧⌘B | Flag this moment (something went wrong) |
-| ⇧⌘G | Show / hide ready answers |
+| ⌃⌥↩ | Start / stop session |
+| ⌃⌥A | Answer now (answer the last question even if auto-detect missed it) |
+| ⌃⌥S | Analyze screen (full display + vision model) |
+| ⌃⌥⇧S | Analyze selected area (stealth drag-to-select partial screenshot) |
+| ⌃⌥D | Add a full screenshot to the queue (analyzed together with the next analysis, at most 10 in all) |
+| ⌃⌥⇧D | Add a selected area to the queue |
+| ⌃⌥H | Hide / show the overlay |
+| ⌃⌥X | Click-through (the overlay ignores the mouse) |
+| ⌃⌥↑ / ⌃⌥↓ | Scroll the answer |
+| ⌃⌥← / ⌃⌥→ | Previous / next answer, or staged section |
+| ⌃⌥R | Recap so far |
+| ⌃⌥F | Predict follow-ups |
+| ⌃⌥B | Flag this moment (something went wrong) |
+| ⌃⌥G | Show / hide ready answers |
 
 ## Interview types
 
@@ -188,12 +193,13 @@ The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and Dee
 
 ## Screen analysis (coding, quizzes, diagrams)
 
-Press ⇧⌘S. iView hides itself from the capture, takes a screenshot of the chosen display (Settings → Overlay), and sends it to the vision model together with the transcript.
+Press **⌃⌥S** for the full display or **⌃⌥⇧S** (or the crop icon in the overlay) to drag-select a partial area of the screen. The area selector uses stealth non-activating panels (`sharingType = .none`), so it stays invisible to screen sharing and never steals focus from Chrome or your editor; press **Esc** or **Right-click** to cancel.
 
-- For a problem that doesn't fit one screen, press ⇧⌘D on each part first, then ⇧⌘S.
-- The arrow next to Analyze offers Solve, Explain, Debug my code, Optimize and Next hint (one nudge toward the solution without solving it).
-- Coding answers follow a fixed layout: Clarify, Approach, Code, Complexity, Edge cases & tests, and a Talk track to say while typing.
-- The language is set in Settings → General → Coding language (default: auto-detect).
+- **Partial & multi-part capture:** press **⌃⌥D** (full screen) or **⌃⌥⇧D** (selected area) to queue up to 10 screenshots, then **⌃⌥S** or **Screen → Analyze Queue Only** when ready. Use **Screen → Re-capture Last Area** to re-grab the same region in one click.
+- **Fast compression:** **Settings → Overlay → Screenshot quality** defaults to **Balanced** (max 1568 px edge, sRGB JPEG, adaptive byte budget around 360 KB) for fast vision uploads without losing code or diagram readability. Switch to **Fast** (1280 px, ~220 KB) on slow connections or **High detail** (2000 px) for dense multi-pane screens.
+- **Actions:** the Screen menu and post-answer chips offer **Solve**, **Explain**, **Debug my code**, **Optimize**, **Architecture / Draw** (reads the whiteboard/prompt, renders a visual shape diagram, and gives a **Draw next** checklist), and **Next hint** (low-effort fast nudge under 40 words).
+- Coding answers follow a fixed layout: Clarify, Approach, Code, Complexity, Edge cases & tests (with a step-by-step dry run), and a Talk track to say while typing.
+- The coding language is set in Settings → General → Coding language or directly from the overlay's context pill (default: auto-detect).
 
 Screenshots stay in memory and are never saved.
 
@@ -230,7 +236,7 @@ The toolbar has:
 
 ## Flagging problems
 
-Press **⇧⌘B** (or ⚑ in the overlay) the moment the copilot lets you down. A toast offers categories for 8 seconds; picking one is optional:
+Press **⌃⌥B** (or ⚑ in the overlay) the moment the copilot lets you down. A toast offers categories for 8 seconds; picking one is optional:
 
 - missed question;
 - wrong question;
@@ -270,10 +276,11 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Speech | Engine: Auto, Deepgram only, or On-device only | Auto | Auto uses Deepgram when a key is set and falls back to on-device |
 | Speech | Interview language | en-US | Same setting as in General |
 | Speech | Echo cancellation | On | Stops the interviewer's voice leaking into your mic when you aren't using headphones |
-| Overlay | Opacity | 92 % | 35–100 %. Click-through is ⇧⌘X. |
+| Overlay | Opacity | 92 % | 35–100 %. Click-through is ⌃⌥X. |
 | Overlay | Hidden from screen sharing: Verify Now | | Runs the stealth self-test and shows the result |
 | Overlay | Display to capture | The overlay's display | For screen analysis |
-| Shortcuts | Every action, grouped by Session, Answers, Navigation and Screen | See the table above | Click a shortcut, press the new keys; Restore Defaults |
+| Overlay | Screenshot quality | Balanced | Fast (smaller upload), Balanced (recommended), or High detail; converts to sRGB JPEG with adaptive byte-budget compression |
+| Shortcuts | Every action, grouped by Session, Answers, Navigation and Screen | `⌃⌥` clash-free defaults (see table above) | Click a shortcut, press keys or a mouse button (Middle, Mouse 4/5, modifier + click); disable or reset per row; flags clashes and duplicates |
 | Privacy & Data | Record interview audio | Off | Saves both sides as audio files next to each session |
 | Privacy & Data | Look up today's weather | On | Sends only the profile's city name to Open-Meteo at session start |
 | Privacy & Data | Data folder (Show in Finder), Delete All Data… | | Delete removes profiles, sessions, traces, settings and API keys |

@@ -9,9 +9,20 @@ import Foundation
         "Great. Walk me through your current architecture.",
         "What's the difference between a process and a thread?",
         "Do you have any questions for us?",
+        "Draw the architecture for a distributed job scheduler.",
+        "Trace this recursion on input [1, 2, 3].",
+        "What if writes are 100x reads here",
     ])
     func questionsScoreHigh(_ text: String) {
         #expect(QuestionDetector.heuristicScore(text) >= 0.5)
+    }
+
+    @Test func screenAnswersSupportRefineCopyAndStages() {
+        var a = CopilotAnswer(kind: .screen, question: "Screen · Architecture / Draw", mode: .systemDesign)
+        a.full = "## 1 · Clarify\n- Scale\n## 2 · High-level design\n```diagram\n(Client) -> [API]\n```"
+        a.status = .done
+        #expect(a.canRefine && a.canCopy && a.supportsStages)
+        #expect(ScriptParser.stages(a.full).count == 2)
     }
 
     @Test(arguments: ["Okay.", "Mm-hmm", "Great", "That makes sense", "Thanks"])

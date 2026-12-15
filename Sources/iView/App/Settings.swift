@@ -149,6 +149,40 @@ enum STTChoice: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Controls screenshot resize limit and JPEG byte budget for vision requests.
+enum ScreenshotQuality: String, Codable, CaseIterable, Identifiable {
+    case fast, balanced, high
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .fast: "Fast (smaller upload)"
+        case .balanced: "Balanced (recommended)"
+        case .high: "High detail"
+        }
+    }
+    var maxEdge: CGFloat {
+        switch self {
+        case .fast: 1280
+        case .balanced: 1568
+        case .high: 2000
+        }
+    }
+    var initialQuality: Double {
+        switch self {
+        case .fast: 0.68
+        case .balanced: 0.78
+        case .high: 0.86
+        }
+    }
+    var targetMaxBytes: Int {
+        switch self {
+        case .fast: 220_000
+        case .balanced: 360_000
+        case .high: 750_000
+        }
+    }
+}
+
 enum AnswerFormat: String, Codable, CaseIterable, Identifiable {
     case keyPoints, bullets, fullScript
     var id: String { rawValue }
@@ -229,15 +263,17 @@ extension AnswerSettings {
 }
 
 enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
-    case startStop, answer, analyzeScreen, addScreenshot, toggleHidden, toggleClickThrough
-    case scrollUp, scrollDown, previous, next, recap, followUps, flag, readyAnswers
+    case startStop, answer, analyzeScreen, analyzeRegion, addScreenshot, addRegionScreenshot
+    case toggleHidden, toggleClickThrough, scrollUp, scrollDown, previous, next, recap, followUps, flag, readyAnswers
     var id: String { rawValue }
     var label: String {
         switch self {
         case .startStop: "Start / stop session"
         case .answer: "Answer now"
         case .analyzeScreen: "Analyze screen"
+        case .analyzeRegion: "Analyze selected area"
         case .addScreenshot: "Add screenshot to queue"
+        case .addRegionScreenshot: "Add selected area to queue"
         case .toggleHidden: "Hide / show overlay"
         case .toggleClickThrough: "Toggle click-through"
         case .scrollUp: "Scroll answer up"
@@ -256,23 +292,70 @@ struct KeyCombo: Codable, Hashable {
     var keyCode: UInt32
     /// Carbon modifier mask (cmdKey, shiftKey, optionKey, controlKey).
     var modifiers: UInt32
+    /// AppKit mouse button number (0 = Left, 1 = Right, 2 = Middle, 3 = Mouse 4 / Back, 4 = Mouse 5 / Forward…).
+    var mouseButton: Int? = nil
 
-    private enum CodingKeys: String, CodingKey { case keyCode, modifiers }
+    var isMouse: Bool { mouseButton != nil }
 
-    init(keyCode: UInt32, modifiers: UInt32) {
+    private enum CodingKeys: String, CodingKey { case keyCode, modifiers, mouseButton }
+
+    init(keyCode: UInt32, modifiers: UInt32, mouseButton: Int? = nil) {
         self.keyCode = keyCode
         self.modifiers = modifiers
+        self.mouseButton = mouseButton
     }
 
-    /// A combo missing its key code is unusable, so that one throws (the action then gets its default).
+    /// A keyboard combo missing its key code, or an unsafe bare Left/Right click, is unusable and throws
+    /// so the action falls back to its default.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let button = try? c.decode(Int.self, forKey: .mouseButton) {
+            let mods = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? 0
+            guard button >= 0, button >= 2 || (mods & Self.nonShiftModifierMask) != 0 else {
+                throw DecodingError.dataCorruptedError(forKey: .mouseButton, in: c, debugDescription: "Invalid mouse shortcut")
+            }
+            keyCode = 0
+            modifiers = mods
+            mouseButton = button
+            return
+        }
         keyCode = try c.decode(UInt32.self, forKey: .keyCode)
-        modifiers = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? UInt32(cmdKey | shiftKey)
+        modifiers = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? UInt32(controlKey | optionKey)
+        mouseButton = nil
     }
 
     static func cmdShift(_ keyCode: Int) -> KeyCombo {
         KeyCombo(keyCode: UInt32(keyCode), modifiers: UInt32(cmdKey | shiftKey))
+    }
+
+    static func ctrlOpt(_ keyCode: Int) -> KeyCombo {
+        KeyCombo(keyCode: UInt32(keyCode), modifiers: UInt32(controlKey | optionKey))
+    }
+
+    static func ctrlOptShift(_ keyCode: Int) -> KeyCombo {
+        KeyCombo(keyCode: UInt32(keyCode), modifiers: UInt32(controlKey | optionKey | shiftKey))
+    }
+
+    static func mouse(_ button: Int, modifiers: UInt32 = 0) -> KeyCombo {
+        KeyCombo(keyCode: 0, modifiers: modifiers, mouseButton: button)
+    }
+
+    static func isFunctionKey(_ keyCode: Int) -> Bool {
+        let fKeys: Set<Int> = [
+            kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+            kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20,
+        ]
+        return fKeys.contains(keyCode)
+    }
+
+    static let nonShiftModifierMask = UInt32(cmdKey | optionKey | controlKey)
+    static let escapeKeyCode = UInt32(kVK_Escape)
+
+    var isValid: Bool {
+        if let button = mouseButton {
+            return button >= 0 && (button >= 2 || (modifiers & Self.nonShiftModifierMask) != 0)
+        }
+        return (modifiers & Self.nonShiftModifierMask) != 0 || Self.isFunctionKey(Int(keyCode))
     }
 
     var display: String {
@@ -281,13 +364,106 @@ struct KeyCombo: Codable, Hashable {
         if modifiers & UInt32(optionKey) != 0 { s += "⌥" }
         if modifiers & UInt32(shiftKey) != 0 { s += "⇧" }
         if modifiers & UInt32(cmdKey) != 0 { s += "⌘" }
-        return s + KeyCombo.keyName(Int(keyCode))
+        return s + (mouseButton.map(Self.mouseName) ?? KeyCombo.keyName(Int(keyCode)))
+    }
+
+    static func mouseName(_ button: Int) -> String {
+        switch button {
+        case 0: "Left Click"
+        case 1: "Right Click"
+        case 2: "Middle Click"
+        default: "Mouse \(button + 1)"
+        }
+    }
+
+    /// Names common macOS / Chrome shortcuts this binding would collide with.
+    var knownClash: String? {
+        guard mouseButton == nil else { return nil }
+        let mask = UInt32(cmdKey | shiftKey | optionKey | controlKey)
+        let mods = modifiers & mask
+        let code = Int(keyCode)
+        let cmd = UInt32(cmdKey), shift = UInt32(shiftKey), opt = UInt32(optionKey), ctrl = UInt32(controlKey)
+
+        if mods == cmd {
+            let reserved: Set<Int> = [
+                kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_X, kVK_ANSI_A, kVK_ANSI_Z, kVK_ANSI_W, kVK_ANSI_Q,
+                kVK_ANSI_T, kVK_ANSI_N, kVK_ANSI_R, kVK_ANSI_F, kVK_ANSI_L, kVK_ANSI_H, kVK_ANSI_M,
+                kVK_ANSI_P, kVK_ANSI_S, kVK_ANSI_O, kVK_Space, kVK_Tab, kVK_ANSI_Comma, kVK_ANSI_Period,
+                kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
+            ]
+            if reserved.contains(code) { return "macOS / Chrome shortcut" }
+        } else if mods == (cmd | shift) {
+            let map: [Int: String] = [
+                kVK_ANSI_A: "Chrome Search Tabs",
+                kVK_ANSI_B: "Chrome Bookmarks Bar",
+                kVK_ANSI_D: "Chrome Bookmark All Tabs",
+                kVK_ANSI_F: "Chrome Fullscreen",
+                kVK_ANSI_G: "Find Previous",
+                kVK_ANSI_H: "Chrome Home",
+                kVK_ANSI_N: "Chrome Incognito",
+                kVK_ANSI_R: "Chrome Hard Reload",
+                kVK_ANSI_S: "Save As",
+                kVK_ANSI_T: "Chrome Reopen Closed Tab",
+                kVK_ANSI_W: "Close Window",
+                kVK_ANSI_X: "Strikethrough",
+                kVK_ANSI_Z: "Redo",
+                kVK_ANSI_3: "macOS Screenshot",
+                kVK_ANSI_4: "macOS Area Screenshot",
+                kVK_ANSI_5: "macOS Screen Recording",
+                kVK_UpArrow: "Select to Top",
+                kVK_DownArrow: "Select to Bottom",
+                kVK_LeftArrow: "Select to Line Start",
+                kVK_RightArrow: "Select to Line End",
+            ]
+            if let hit = map[code] { return hit }
+        } else if mods == (opt | cmd) {
+            let map: [Int: String] = [
+                kVK_ANSI_I: "Chrome DevTools",
+                kVK_ANSI_J: "Chrome JS Console",
+                kVK_ANSI_C: "Chrome Inspect Element",
+                kVK_ANSI_U: "Chrome View Source",
+                kVK_ANSI_L: "Chrome Downloads",
+                kVK_LeftArrow: "Chrome Previous Tab",
+                kVK_RightArrow: "Chrome Next Tab",
+                kVK_ANSI_D: "macOS Toggle Dock",
+                kVK_Escape: "macOS Force Quit",
+            ]
+            if let hit = map[code] { return hit }
+        } else if mods == ctrl {
+            let map: [Int: String] = [
+                kVK_LeftArrow: "macOS Previous Space",
+                kVK_RightArrow: "macOS Next Space",
+                kVK_UpArrow: "macOS Mission Control",
+                kVK_DownArrow: "macOS App Windows",
+                kVK_Tab: "Chrome Next Tab",
+                kVK_Space: "macOS Input Source",
+            ]
+            if let hit = map[code] { return hit }
+        } else if mods == (ctrl | shift) {
+            let map: [Int: String] = [
+                kVK_Tab: "Chrome Previous Tab",
+            ]
+            if let hit = map[code] { return hit }
+        } else if mods == (ctrl | cmd) {
+            let map: [Int: String] = [
+                kVK_ANSI_F: "macOS Fullscreen",
+                kVK_ANSI_Q: "macOS Lock Screen",
+                kVK_Space: "macOS Emoji Picker",
+            ]
+            if let hit = map[code] { return hit }
+        }
+        return nil
     }
 
     static func keyName(_ code: Int) -> String {
         let special: [Int: String] = [
             kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_LeftArrow: "←", kVK_RightArrow: "→",
             kVK_Return: "↩", kVK_Space: "Space", kVK_Escape: "⎋", kVK_Tab: "⇥", kVK_Delete: "⌫",
+            kVK_ForwardDelete: "⌦", kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
+            kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5",
+            kVK_F6: "F6", kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10",
+            kVK_F11: "F11", kVK_F12: "F12", kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15",
+            kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18", kVK_F19: "F19", kVK_F20: "F20",
         ]
         if let s = special[code] { return s }
         let letters: [Int: String] = [
@@ -299,12 +475,18 @@ struct KeyCombo: Codable, Hashable {
             kVK_ANSI_Z: "Z", kVK_ANSI_0: "0", kVK_ANSI_1: "1", kVK_ANSI_2: "2", kVK_ANSI_3: "3",
             kVK_ANSI_4: "4", kVK_ANSI_5: "5", kVK_ANSI_6: "6", kVK_ANSI_7: "7", kVK_ANSI_8: "8",
             kVK_ANSI_9: "9", kVK_ANSI_Slash: "/", kVK_ANSI_Period: ".", kVK_ANSI_Comma: ",",
+            kVK_ANSI_Minus: "-", kVK_ANSI_Equal: "=", kVK_ANSI_LeftBracket: "[", kVK_ANSI_RightBracket: "]",
+            kVK_ANSI_Backslash: "\\", kVK_ANSI_Semicolon: ";", kVK_ANSI_Quote: "'", kVK_ANSI_Grave: "`",
         ]
         return letters[code] ?? "Key\(code)"
     }
 }
 
 struct AppSettings: Codable, Equatable {
+    static let codingLanguages = [
+        "auto", "Python", "Java", "JavaScript", "TypeScript", "C++", "C#", "Go", "Kotlin", "Swift", "Rust", "Ruby", "SQL",
+    ]
+
     static let defaultModels: [ModelRole: ModelRef] = [
         .fast: ModelRef(provider: .anthropic, model: "claude-haiku-5-5"),
         .main: ModelRef(provider: .anthropic, model: "claude-sonnet-5-5"),
@@ -346,9 +528,14 @@ struct AppSettings: Codable, Equatable {
     var codingLanguage: String = "auto"
     var overlayOpacity: Double = 0.92
     var hotkeys: [HotkeyAction: KeyCombo] = AppSettings.defaultHotkeys
+    var disabledHotkeys: Set<HotkeyAction> = []
+    /// Tracks default-shortcut migrations (0 = legacy ⇧⌘ defaults, 1 = clash-free ⌃⌥ defaults).
+    var hotkeyDefaultsVersion: Int = 1
     var activeProfileID: UUID?
     /// Display to capture for screen analysis; nil = the display the overlay is on.
     var captureDisplayID: UInt32?
+    /// Controls downscale resolution and JPEG byte budget for screenshots.
+    var screenshotQuality: ScreenshotQuality = .balanced
     /// When problems are flagged automatically after a session (Settings → Automatic Flags).
     var autoFlags = AutoFlagSettings()
     /// Which model writes each kind of answer (Settings → Models → By question type).
@@ -366,7 +553,8 @@ struct AppSettings: Codable, Equatable {
     /// The prices session costs are estimated with.
     var priceBook: PriceBook { PriceBook(overrides: priceOverrides, speechPerMinute: speechPricePerMinute) }
 
-    static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
+    /// Legacy ⇧⌘ defaults replaced in v1 because they clashed with Chrome/macOS shortcuts.
+    static let legacyDefaultHotkeys: [HotkeyAction: KeyCombo] = [
         .startStop: .cmdShift(kVK_Return),
         .answer: .cmdShift(kVK_ANSI_A),
         .analyzeScreen: .cmdShift(kVK_ANSI_S),
@@ -382,6 +570,37 @@ struct AppSettings: Codable, Equatable {
         .flag: .cmdShift(kVK_ANSI_B),
         .readyAnswers: .cmdShift(kVK_ANSI_G),
     ]
+
+    static let defaultHotkeys: [HotkeyAction: KeyCombo] = [
+        .startStop: .ctrlOpt(kVK_Return),
+        .answer: .ctrlOpt(kVK_ANSI_A),
+        .analyzeScreen: .ctrlOpt(kVK_ANSI_S),
+        .analyzeRegion: .ctrlOptShift(kVK_ANSI_S),
+        .addScreenshot: .ctrlOpt(kVK_ANSI_D),
+        .addRegionScreenshot: .ctrlOptShift(kVK_ANSI_D),
+        .toggleHidden: .ctrlOpt(kVK_ANSI_H),
+        .toggleClickThrough: .ctrlOpt(kVK_ANSI_X),
+        .scrollUp: .ctrlOpt(kVK_UpArrow),
+        .scrollDown: .ctrlOpt(kVK_DownArrow),
+        .previous: .ctrlOpt(kVK_LeftArrow),
+        .next: .ctrlOpt(kVK_RightArrow),
+        .recap: .ctrlOpt(kVK_ANSI_R),
+        .followUps: .ctrlOpt(kVK_ANSI_F),
+        .flag: .ctrlOpt(kVK_ANSI_B),
+        .readyAnswers: .ctrlOpt(kVK_ANSI_G),
+    ]
+
+    func activeHotkey(for action: HotkeyAction) -> KeyCombo? {
+        disabledHotkeys.contains(action) ? nil : hotkeys[action]
+    }
+
+    var activeHotkeys: [HotkeyAction: KeyCombo] {
+        hotkeys.filter { !disabledHotkeys.contains($0.key) }
+    }
+
+    func hotkeyDisplay(_ action: HotkeyAction) -> String {
+        activeHotkey(for: action)?.display ?? ""
+    }
 
     init() {}
 
@@ -407,15 +626,26 @@ struct AppSettings: Codable, Equatable {
         codingLanguage = (try? c.decode(String.self, forKey: .codingLanguage)) ?? d.codingLanguage
         let decodedOpacity = (try? c.decode(Double.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
         overlayOpacity = decodedOpacity.isFinite ? min(1.0, max(0.35, decodedOpacity)) : d.overlayOpacity
+        let storedVersion = (try? c.decode(Int.self, forKey: .hotkeyDefaultsVersion)) ?? 0
         // Entry by entry, so one damaged or unknown entry doesn't reset every hotkey.
         let stored = (try? c.decode([String: Lossy<KeyCombo>].self, forKey: .hotkeys)) ?? [:]
         hotkeys = [:]
         for (key, combo) in stored {
-            if let action = HotkeyAction(rawValue: key), let value = combo.value { hotkeys[action] = value }
+            if let action = HotkeyAction(rawValue: key), let value = combo.value {
+                if storedVersion < 1 && Self.legacyDefaultHotkeys[action] == value {
+                    hotkeys[action] = d.hotkeys[action]
+                } else {
+                    hotkeys[action] = value
+                }
+            }
         }
         for action in HotkeyAction.allCases where hotkeys[action] == nil { hotkeys[action] = d.hotkeys[action] }
+        let disabledRaw = (try? c.decode([Lossy<String>].self, forKey: .disabledHotkeys)) ?? []
+        disabledHotkeys = Set(disabledRaw.compactMap { $0.value.flatMap(HotkeyAction.init(rawValue:)) })
+        hotkeyDefaultsVersion = 1
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
         captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)
+        screenshotQuality = (try? c.decode(ScreenshotQuality.self, forKey: .screenshotQuality)) ?? d.screenshotQuality
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
         routing = (try? c.decode(ModelRouting.self, forKey: .routing)) ?? d.routing
         fetchWeather = (try? c.decode(Bool.self, forKey: .fetchWeather)) ?? d.fetchWeather
