@@ -143,6 +143,7 @@ struct QuestionDetector {
         - acknowledgements ("okay", "great", "makes sense") or short reassurances ("that's totally fine, we can work around that");
         - the interviewer thinking aloud or describing company background, role responsibilities, team culture, benefits or process steps without asking a question or inviting an answer in the latest turn (never invent a question out of a declarative pitch);
         - agenda or permission checks before they start explaining ("I'd like to talk about the role and your background — does that sound good?");
+        - an incomplete or cut-off question fragment that has not finished stating what it is asking ("Can you tell me which…", "How would you manage…", "If AI can write code for you, …"): wait for the interviewer to finish; never emit a question ending in "..." or ask them to restate it;
         - a turn that merely repeats, rephrases, or adds commentary after PREVIOUS QUESTION ALREADY ANSWERED without asking a genuinely new question or adding a new part (never re-ask an earlier question just because no candidate reply appears in the transcript yet; however, a hint, challenge, or new constraint on the previous answer IS a new probe and needs an answer).
         needsAnswer is true for real questions (even when preceded by background context), requests ("walk me through…", "design…", "debug…", "review…"), hints, pushback or mid-problem constraint changes ("What if writes are 100x reads?", "Are you sure that handles duplicates?", "Think about two threads hitting that map" — focus the restated question on the new constraint, challenge or hint and set isFollowUp: true), and statements that invite a response ("so you worked on payments at Acme.").
 
@@ -205,6 +206,15 @@ struct QuestionDetector {
         Retriever.overlap(last, question) >= 0.7
     }
 
+    /// Whether a detected question is just an unfinished mid-turn fragment ("Can you tell me which...?").
+    static func isIncompleteStub(_ question: String) -> Bool {
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = String(trimmed.reversed().drop { "?？؟".contains($0) || $0.isWhitespace }.reversed())
+        if body.hasSuffix("...") || body.hasSuffix("…") { return true }
+        let lower = trimmed.lowercased()
+        return lower.contains("(please restate") || lower.contains("please restate the full question")
+    }
+
     /// Decides one turn. `answerNow` is the candidate asking for an answer: no pre-check, no repeat
     /// check, and a failed model still answers the turn.
     func decide(_ input: Input, answerNow: Bool) async -> Detection {
@@ -213,6 +223,7 @@ struct QuestionDetector {
         do {
             let r = try await classify(transcript: input.transcript, lastQuestion: input.lastQuestion, answerNow: answerNow)
             guard r.needsAnswer, !r.question.isEmpty else { return .noQuestion }
+            if !answerNow && Self.isIncompleteStub(r.question) { return .noQuestion }
             if !answerNow, let last = input.lastQuestion, !Self.asksForMore(input.turn), Self.isRepeat(r.question, of: last) {
                 return .repeatQuestion(question: r.question)
             }
