@@ -123,7 +123,7 @@ private struct ActionBar: View {
         }
     }
 
-    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeys[a]?.display ?? "" }
+    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeyDisplay(a) }
 }
 
 /// Screen analysis: capture now, queue extra screenshots, or run a coding action.
@@ -142,12 +142,12 @@ struct ScreenButtons: View {
             }
             .chip()
             .fixedSize()
-            .tip("Analyze the screen (\(state.settings.hotkeys[.analyzeScreen]?.display ?? ""))")
+            .tip("Analyze the screen (\(state.settings.hotkeyDisplay(.analyzeScreen)))")
 
             Menu {
                 ForEach(ScreenTask.allCases) { t in Button(t.label) { state.analyzeScreen(t) } }
                 Divider()
-                Button("Add Screenshot to Queue (\(state.settings.hotkeys[.addScreenshot]?.display ?? ""))") {
+                Button("Add Screenshot to Queue (\(state.settings.hotkeyDisplay(.addScreenshot)))") {
                     Task { await state.queueScreenshot() }
                 }
                 if !state.queuedShots.isEmpty {
@@ -206,7 +206,7 @@ private struct EmptyCopilot: View {
     }
 
     @ViewBuilder private func hint(_ a: HotkeyAction, _ text: String) -> some View {
-        KeyCaps(display: state.settings.hotkeys[a]?.display ?? "", size: 10)
+        KeyCaps(display: state.settings.hotkeyDisplay(a), size: 10)
             .gridColumnAlignment(.trailing)
         Text(text).font(.system(size: 11.5)).foregroundStyle(OV.dim)
     }
@@ -302,13 +302,13 @@ struct AnswerCard: View {
                 HStack(spacing: 0) {
                     Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) == 0)
-                        .tip("Previous answer (\(state.settings.hotkeys[.previous]?.display ?? ""))")
+                        .tip("Previous answer (\(state.settings.hotkeyDisplay(.previous)))")
                     Text("\((copilot.currentIndex ?? 0) + 1) of \(copilot.answers.count)")
                         .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(OV.dim)
                         .fixedSize()
                     Button { copilot.navigate(1) } label: { Image(systemName: "chevron.right") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) >= copilot.answers.count - 1)
-                        .tip("Next answer (\(state.settings.hotkeys[.next]?.display ?? ""))")
+                        .tip("Next answer (\(state.settings.hotkeyDisplay(.next)))")
                 }
             }
         }
@@ -515,7 +515,7 @@ private struct StagedScript: View {
                 Text(stages[i].title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(OV.accent).padding(.leading, 4)
             }
             ScriptView(text: stages[i].body, tracking: state.copilot.teleprompterState, next: state.copilot.nextPoint)
-            Text("\(state.settings.hotkeys[.previous]?.display ?? "") / \(state.settings.hotkeys[.next]?.display ?? "") to move between stages")
+            Text("\(state.settings.hotkeyDisplay(.previous)) / \(state.settings.hotkeyDisplay(.next)) to move between stages")
                 .font(.system(size: 10)).foregroundStyle(OV.dim)
         }
     }

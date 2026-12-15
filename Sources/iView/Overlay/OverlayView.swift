@@ -84,7 +84,7 @@ struct OverlayToolbar: View {
         }
     }
 
-    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeys[a]?.display ?? "" }
+    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeyDisplay(a) }
 }
 
 /// Start, or the running session's timer with a stop button.
@@ -107,7 +107,7 @@ private struct SessionButton: View {
         }
         .chip(state.isRunning ? OV.danger : OV.you, prominent: !state.isRunning)
         .fixedSize()
-        .tip("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeys[.startStop]?.display ?? ""))")
+        .tip("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeyDisplay(.startStop)))")
     }
 }
 

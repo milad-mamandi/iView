@@ -1,5 +1,9 @@
 import AppKit
 
+enum ScreenCaptureMode: String {
+    case full, region, lastRegion, queueOnly
+}
+
 /// Stealth self-test and screen analysis.
 extension AppState {
     // MARK: Stealth
@@ -24,7 +28,7 @@ extension AppState {
         try await ScreenCapture.capture(preferred: settings.captureDisplayID, overlayFrame: windows?.overlay?.frame)
     }
 
-    func queueScreenshot() async {
+    func queueScreenshot(region: Bool = false) async {
         guard !capturing else { return }
         guard queuedShots.count < Self.maxScreenshots else {
             show(.warning, "Up to \(Self.maxScreenshots) screenshots per analysis. Analyze or clear the queue.")
@@ -39,12 +43,13 @@ extension AppState {
                 return
             }
             queuedShots.append(shot)
-            show(.info, "Screenshot \(queuedShots.count) added. Press \(settings.hotkeys[.analyzeScreen]?.display ?? "Analyze") when ready.")
+            let shortcut = settings.hotkeyDisplay(.analyzeScreen)
+            show(.info, "Screenshot \(queuedShots.count) added. Press \(shortcut.isEmpty ? "Analyze" : shortcut) when ready.")
         } catch { show(.error, error.localizedDescription) }
     }
 
     /// Captures the screen now, adds any queued shots, and asks the vision model.
-    func analyzeScreen(_ task: ScreenTask) {
+    func analyzeScreen(_ task: ScreenTask, captureMode: ScreenCaptureMode = .full) {
         guard !capturing else { return }
         capturing = true
         Task {

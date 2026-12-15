@@ -19,7 +19,7 @@ final class AppState {
     var settings: AppSettings {
         didSet {
             if !suppressSettingsSave { settings.save() }
-            if settings.hotkeys != oldValue.hotkeys { registerHotkeys() }
+            if settings.hotkeys != oldValue.hotkeys || settings.disabledHotkeys != oldValue.disabledHotkeys { registerHotkeys() }
             if settings.priceBook != oldValue.priceBook { costs.updatePrices(settings.priceBook) }
             if settings.activeProfileID != oldValue.activeProfileID {
                 if isRunning {
@@ -336,7 +336,7 @@ final class AppState {
     }
 
     func registerHotkeys() {
-        HotkeyManager.shared.register(settings.hotkeys) { [weak self] action in
+        HotkeyManager.shared.register(settings.activeHotkeys) { [weak self] action in
             self?.handle(action)
         }
     }
@@ -373,8 +373,10 @@ final class AppState {
 
     func handleScreenAction(_ action: HotkeyAction) {
         switch action {
-        case .analyzeScreen: analyzeScreen(.analyze)
-        case .addScreenshot: Task { await queueScreenshot() }
+        case .analyzeScreen: analyzeScreen(.analyze, captureMode: .full)
+        case .analyzeRegion: analyzeScreen(.analyze, captureMode: .region)
+        case .addScreenshot: Task { await queueScreenshot(region: false) }
+        case .addRegionScreenshot: Task { await queueScreenshot(region: true) }
         default: break
         }
     }

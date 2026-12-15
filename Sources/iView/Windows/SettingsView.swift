@@ -72,7 +72,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .providers: "Your API keys, stored only on this Mac (secrets.json in the data folder). Add just the ones you use."
         case .speech: "How your microphone and the call's audio are transcribed."
         case .overlay: "How the floating copilot looks, and what it can see on your screen."
-        case .shortcuts: "System-wide hotkeys that work while the call or editor has focus."
+        case .shortcuts: "System-wide keyboard and mouse shortcuts that work while the call or editor has focus."
         case .privacy: "What iView keeps on this Mac, and what it sends."
         case .flags: "When iView marks a moment in a session as worth reviewing."
         case .connectors: "Let Claude and other MCP clients research, prep and review with iView."
@@ -88,7 +88,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
         case .overlay: "opacity stealth screen share hidden capture display screenshot"
-        case .shortcuts: "hotkeys keyboard keys"
+        case .shortcuts: "hotkeys keyboard keys mouse button click side back forward"
         case .privacy: "data audio record weather delete folder"
         case .flags: "slow silent channel debrief threshold"
         case .connectors: "mcp claude desktop code cursor json"
@@ -777,18 +777,24 @@ private struct ShortcutSettings: View {
     @Local private var recording: HotkeyAction?
     @Local private var monitor: Any?
     @Local private var resignObserver: Any?
+    @Local private var activeObserver: Any?
+    @Local private var hasAccessibility = HotkeyManager.hasAccessibilityPermission
 
     private static let groups: [(String, [HotkeyAction])] = [
         ("Session", [.startStop, .flag, .toggleHidden, .toggleClickThrough]),
         ("Answers", [.answer, .recap, .followUps, .readyAnswers]),
         ("Navigation", [.previous, .next, .scrollUp, .scrollDown]),
-        ("Screen", [.analyzeScreen, .addScreenshot]),
+        ("Screen", [.analyzeScreen, .analyzeRegion, .addScreenshot, .addRegionScreenshot]),
     ]
 
     private var duplicateActions: Set<HotkeyAction> {
         var counts: [KeyCombo: [HotkeyAction]] = [:]
-        for (action, combo) in state.settings.hotkeys { counts[combo, default: []].append(action) }
+        for (action, combo) in state.settings.activeHotkeys { counts[combo, default: []].append(action) }
         return Set(counts.values.filter { $0.count > 1 }.flatMap { $0 })
+    }
+
+    private var usesMouseShortcut: Bool {
+        state.settings.activeHotkeys.values.contains(where: \.isMouse)
     }
 
     var body: some View {
@@ -803,43 +809,112 @@ private struct ShortcutSettings: View {
                 StatusLine(kind: .warning, text: "Two actions share the same shortcut; only one will fire.")
             }
         }
+        if usesMouseShortcut {
+            Section {
+                LabeledContent {
+                    if !hasAccessibility {
+                        Button("Open Accessibility Settings") {
+                            NSWorkspace.shared.open(HotkeyManager.accessibilitySettingsURL)
+                        }
+                    }
+                } label: {
+                    Text("Mouse button interception")
+                    StatusLine(kind: hasAccessibility ? .ok : .warning,
+                               text: hasAccessibility
+                                   ? "Accessibility granted — bound mouse clicks are blocked from reaching Chrome or other apps."
+                                   : "Without Accessibility, Mouse 4/5 still trigger iView, but Chrome also receives the click (e.g. Back/Forward).")
+                }
+            } header: {
+                Text("Mouse shortcuts")
+            }
+        }
         Section {
             LabeledContent("") {
-                Button("Restore Defaults") { state.settings.hotkeys = AppSettings.defaultHotkeys }
+                Button("Restore Defaults") {
+                    state.settings.hotkeys = AppSettings.defaultHotkeys
+                    state.settings.disabledHotkeys = []
+                }
             }
         } footer: {
-            Text("Click a shortcut, then press the new keys. Include ⌘, ⌃ or ⌥. Esc cancels.")
+            Text("Click a shortcut, then press keys (include ⌘, ⌃, ⌥ or an F-key) or a mouse button (Middle, Mouse 4/5, or modifier + click). Esc cancels.")
         }
-        .onDisappear { stopRecording() }
+        .onAppear {
+            hasAccessibility = HotkeyManager.hasAccessibilityPermission
+            if activeObserver == nil {
+                activeObserver = NotificationCenter.default.addObserver(
+                    forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+                ) { _ in
+                    MainActor.assumeIsolated {
+                        hasAccessibility = HotkeyManager.hasAccessibilityPermission
+                        HotkeyManager.shared.refreshMouseTap()
+                    }
+                }
+            }
+        }
+        .onDisappear {
+            stopRecording()
+            if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+            activeObserver = nil
+        }
     }
 
     private func row(_ action: HotkeyAction, duplicate: Bool) -> some View {
-        LabeledContent(action.label) {
+        let combo = state.settings.activeHotkey(for: action)
+        let clash = combo?.knownClash
+        let isCustom = state.settings.disabledHotkeys.contains(action)
+            || state.settings.hotkeys[action] != AppSettings.defaultHotkeys[action]
+        let hasWarning = duplicate || clash != nil
+        return LabeledContent(action.label) {
             HStack(spacing: 6) {
-                if duplicate {
+                if hasWarning {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                        .help("This shortcut is already used by another action")
+                        .help(duplicate ? "This shortcut is already used by another action" : "May clash with \(clash ?? "")")
                 }
                 Button { recording == action ? stopRecording() : startRecording(action) } label: {
                     Group {
                         if recording == action {
-                            Text("Press keys…").foregroundStyle(Color.accentColor)
-                        } else if let combo = state.settings.hotkeys[action] {
-                            Text(combo.display).kerning(1.5)
+                            Text("Press keys or mouse…").foregroundStyle(Color.accentColor)
+                        } else if let combo {
+                            Text(combo.display).kerning(combo.isMouse ? 0 : 1.5)
                         } else {
-                            Text("None").foregroundStyle(.secondary)
+                            Text("Disabled").foregroundStyle(.secondary)
                         }
                     }
                     .font(.system(.body, design: .rounded).weight(.medium))
-                    .frame(minWidth: 84, minHeight: 22)
+                    .frame(minWidth: 112, minHeight: 22)
                     .padding(.horizontal, 8)
                     .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.quaternary.opacity(0.7)))
                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(recording == action ? Color.accentColor : (duplicate ? .orange : .clear), lineWidth: 1.5))
+                        .strokeBorder(recording == action ? Color.accentColor : (hasWarning ? .orange : .clear), lineWidth: 1.5))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+
+                if combo != nil {
+                    Button {
+                        if recording == action { stopRecording() }
+                        state.settings.disabledHotkeys.insert(action)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Disable this shortcut")
+                }
+
+                if isCustom {
+                    Button {
+                        if recording == action { stopRecording() }
+                        state.settings.disabledHotkeys.remove(action)
+                        state.settings.hotkeys[action] = AppSettings.defaultHotkeys[action]
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Reset to default (\(AppSettings.defaultHotkeys[action]?.display ?? ""))")
+                }
             }
         }
     }
@@ -851,13 +926,44 @@ private struct ShortcutSettings: View {
         resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { stopRecording() }
         }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 { stopRecording(); return nil } // Escape cancels
+        let nonShift = KeyCombo.nonShiftModifierMask
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .otherMouseDown, .rightMouseDown, .leftMouseDown]) { event in
             let mods = HotkeyManager.carbonModifiers(event.modifierFlags)
-            guard mods != 0 && mods != UInt32(1 << 9) else { NSSound.beep(); return nil } // need a non-shift modifier
-            state.settings.hotkeys[action] = KeyCombo(keyCode: UInt32(event.keyCode), modifiers: mods)
-            stopRecording()
-            return nil
+            switch event.type {
+            case .keyDown:
+                if event.keyCode == 53 { stopRecording(); return nil } // Escape cancels
+                let combo = KeyCombo(keyCode: UInt32(event.keyCode), modifiers: mods)
+                guard combo.isValid else { NSSound.beep(); return nil }
+                state.settings.hotkeys[action] = combo
+                state.settings.disabledHotkeys.remove(action)
+                stopRecording()
+                return nil
+            case .otherMouseDown:
+                state.settings.hotkeys[action] = KeyCombo.mouse(event.buttonNumber, modifiers: mods)
+                state.settings.disabledHotkeys.remove(action)
+                stopRecording()
+                return nil
+            case .rightMouseDown:
+                if (mods & nonShift) != 0 {
+                    state.settings.hotkeys[action] = KeyCombo.mouse(1, modifiers: mods)
+                    state.settings.disabledHotkeys.remove(action)
+                    stopRecording()
+                } else {
+                    stopRecording()
+                }
+                return nil
+            case .leftMouseDown:
+                if (mods & nonShift) != 0 {
+                    state.settings.hotkeys[action] = KeyCombo.mouse(0, modifiers: mods)
+                    state.settings.disabledHotkeys.remove(action)
+                    stopRecording()
+                    return nil
+                }
+                stopRecording()
+                return event
+            default:
+                return event
+            }
         }
     }
 
