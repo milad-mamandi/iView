@@ -73,11 +73,14 @@ struct AnswerPrompt {
         return out
     }
 
-    func user(question: String, mode: InterviewMode, isFollowUp: Bool, extra: String? = nil, hasImages: Bool = false) -> String {
+    func user(question: String, mode: InterviewMode, isFollowUp: Bool, extra: String? = nil, hasImages: Bool = false, includeModePlaybook: Bool = true) -> String {
         var out = sharedContext(for: question + " " + lastInterviewerLine)
-        out += "## MODE: \(mode.label)\n\(mode.playbook(settings.answer, codingLanguage: settings.codingLanguage, isFollowUp: isFollowUp))\n\n"
+        if includeModePlaybook {
+            out += "## MODE: \(mode.label)\n\(mode.playbook(settings.answer, codingLanguage: settings.codingLanguage, isFollowUp: isFollowUp))\n\n"
+        }
         if hasImages {
-            out += "## SCREENSHOTS\nThe attached screenshots show the candidate's screen (problem statement, code editor, quiz or diagram). Read them carefully; they take priority over the transcript for problem details.\n\n"
+            let lang = settings.codingLanguage == "auto" ? "the language shown on screen (default Python)" : settings.codingLanguage
+            out += "## SCREENSHOTS\nThe attached screenshots show the candidate's screen (problem statement, code editor, quiz or diagram). Read them carefully; they take priority over the transcript for problem details. Preferred coding language for any code block: \(lang).\n\n"
         }
         if let extra { out += "## TASK\n\(extra)\n" } else {
             out += "## QUESTION TO ANSWER NOW\n\(question)\n"
@@ -98,17 +101,17 @@ struct AnswerPrompt {
     /// instant first line, and the requests. Live answers, replay and evals all start here.
     func plan(question: String, mode: InterviewMode, kind: CopilotAnswer.Kind = .answer, isFollowUp: Bool,
               previousTier: AnswerTier?, extra: String? = nil, images: [LLMImage] = [], hasReadyAnswer: Bool = false,
-              effortOverride: LLMEffort? = nil, maxTokensOverride: Int? = nil) -> AnswerPlan {
+              budgetOverride: RequestBudget? = nil, includeModePlaybook: Bool = true) -> AnswerPlan {
         let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: previousTier, routing: settings.routing, question: question)
         let sys = system()
-        let usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra, hasImages: !images.isEmpty)
+        let usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra,
+                       hasImages: !images.isEmpty, includeModePlaybook: includeModePlaybook)
         // A fast-tier answer arrives about as quickly as the instant line would, so it gets none,
         // and a matching ready answer already is the first line.
         let wantsInstant = settings.twoStageAnswers && !isFollowUp && kind == .answer && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
         return AnswerPlan(tier: tier, role: Self.role(for: tier, hasImages: !images.isEmpty), system: sys, user: usr, images: images,
                           instant: wantsInstant ? Self.instantRequest(system: sys, user: instantUser(question: question)) : nil,
-                          full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images,
-                                                 effortOverride: effortOverride, maxTokensOverride: maxTokensOverride))
+                          full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images, budgetOverride: budgetOverride))
     }
 
     /// The tier for an answer: by question type, with automatic résumé follow-ups on the fast model
@@ -138,10 +141,10 @@ struct AnswerPrompt {
 
     /// Request parameters for the full answer at a tier (screenshots get the deep budget unless overridden for fast design/hint responses).
     static func fullRequest(system: String, user: String, tier: AnswerTier, images: [LLMImage] = [],
-                            effortOverride: LLMEffort? = nil, maxTokensOverride: Int? = nil) -> LLMRequest {
-        let deep = (tier == .deep || !images.isEmpty) && effortOverride != .low
-        let effort = effortOverride ?? (deep ? .medium : .low)
-        let maxTokens = maxTokensOverride ?? (deep ? 12_000 : 4_000)
+                            budgetOverride: RequestBudget? = nil) -> LLMRequest {
+        let deep = (tier == .deep || !images.isEmpty) && budgetOverride?.effort != .low
+        let effort = budgetOverride?.effort ?? (deep ? .medium : .low)
+        let maxTokens = budgetOverride?.maxTokens ?? (deep ? 12_000 : 4_000)
         return LLMRequest(system: system, messages: [.user(user, images: images)],
                           maxTokens: maxTokens,
                           effort: effort,
@@ -223,6 +226,12 @@ struct AnswerPrompt {
     Check the proposed answer against the resume, the job description and the STORY LEDGER. Flag contradictions (dates, employers, titles, numbers, team sizes), \
     timeline or seniority implausibility, and claims an interviewer could easily disprove. Reply with exactly "OK" if there are none, otherwise up to three terse bullet points.
     """
+}
+
+/// Explicit effort and token cap override for fast-response tasks such as `ScreenTask.design` and `.hint`.
+struct RequestBudget: Equatable, Sendable {
+    var effort: LLMEffort
+    var maxTokens: Int
 }
 
 /// How one answer is produced (see `AnswerPrompt.plan`).

@@ -91,8 +91,8 @@ enum Snapshot {
                 TextArea(text: .constant(""), placeholder: "Paste the job description", minHeight: 50)
             }.padding())
             if let sampleDiagram = ArchDiagram.parse("""
-            (Client) -> <API Gateway> -> [Rate Limiter | Token Bucket] -> ((Redis))
-            [Rate Limiter] --> {{Audit Queue}} --> [(Postgres)]
+            (Client) -> <API Gateway> -> [Rate Limiter Service | < 50ms] -> ((Redis))
+            [Rate Limiter Service] --> {{Audit Queue}} --> [(Postgres)]
             """) {
                 await render("diagram-card", NSSize(width: 780, height: 280),
                              DiagramBlock(diagram: sampleDiagram)

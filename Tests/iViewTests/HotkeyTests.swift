@@ -50,6 +50,8 @@ import AppKit
         s.disabledHotkeys = [.recap, .flag]
         #expect(s.activeHotkey(for: .recap) == nil)
         #expect(s.hotkeyDisplay(.recap).isEmpty)
+        #expect(s.hotkeyLabel("Recap so far", for: .recap) == "Recap so far")
+        #expect(s.hotkeyLabel("Answer now", for: .answer) == "Answer now (⌃⌥A)")
         #expect(s.activeHotkeys[.recap] == nil)
         #expect(s.activeHotkeys[.answer] == AppSettings.defaultHotkeys[.answer])
     }

@@ -122,21 +122,31 @@ struct DiagramBlock: View {
                 color: OV.text,
                 in: context
             )
-            let titleCenterY = (hasSub ? rect.midY - 7 : rect.midY) + dbNudge
-            let lineHeight: CGFloat = 13
-            let totalTitleH = CGFloat(titleLines.count) * lineHeight
-            for (idx, line) in titleLines.enumerated() {
-                let y = titleCenterY - totalTitleH / 2 + lineHeight * (CGFloat(idx) + 0.5)
-                context.draw(line, at: CGPoint(x: rect.midX, y: y), anchor: .center)
-            }
+            let lineHeight: CGFloat = 12.5
+            let titleH = CGFloat(titleLines.count) * lineHeight
+            let subH: CGFloat = hasSub ? 11 : 0
+            let gap: CGFloat = hasSub ? 3 : 0
+            let totalH = titleH + gap + subH
+            let startY = rect.midY + dbNudge - totalH / 2
 
-            if let sub = placed.node.sublabel, !sub.isEmpty {
-                let subText = context.resolve(
-                    Text(sub)
-                        .font(.system(size: 9))
-                        .foregroundStyle(OV.dim)
-                )
-                context.draw(subText, at: CGPoint(x: rect.midX, y: rect.midY + 10 + dbNudge), anchor: .center)
+            let clipRect = rect.insetBy(dx: max(6, hInset - 4), dy: 3)
+            context.drawLayer { layer in
+                layer.clip(to: Path(clipRect))
+                var y = startY
+                for line in titleLines {
+                    layer.draw(line, at: CGPoint(x: rect.midX, y: y + lineHeight / 2), anchor: .center)
+                    y += lineHeight
+                }
+                if let sub = placed.node.sublabel, !sub.isEmpty {
+                    let subText = truncatedToWidth(
+                        sub,
+                        maxWidth: innerWidth,
+                        font: .system(size: 9),
+                        color: OV.dim,
+                        in: layer
+                    )
+                    layer.draw(subText, at: CGPoint(x: rect.midX, y: y + gap + subH / 2), anchor: .center)
+                }
             }
         }
     }
@@ -149,28 +159,57 @@ struct DiagramBlock: View {
         color: Color,
         in context: GraphicsContext
     ) -> [GraphicsContext.ResolvedText] {
-        func resolve(_ s: String) -> GraphicsContext.ResolvedText {
+        func width(_ s: String) -> CGFloat {
             context.resolve(Text(s).font(font).foregroundStyle(color))
+                .measure(in: CGSize(width: 1000, height: 40)).width
         }
-        let full = resolve(text)
-        if full.measure(in: CGSize(width: 1000, height: 40)).width <= maxWidth || maxLines <= 1 {
-            return [full]
+        if width(text) <= maxWidth || maxLines <= 1 {
+            return [truncatedToWidth(text, maxWidth: maxWidth, font: font, color: color, in: context)]
         }
         let words = text.split(separator: " ").map(String.init)
-        guard words.count > 1 else { return [full] }
+        guard words.count > 1 else {
+            return [truncatedToWidth(text, maxWidth: maxWidth, font: font, color: color, in: context)]
+        }
         var lines: [String] = []
         var current = words[0]
         for word in words.dropFirst() {
             let candidate = "\(current) \(word)"
-            if resolve(candidate).measure(in: CGSize(width: 1000, height: 40)).width <= maxWidth || lines.count + 1 >= maxLines {
+            if width(candidate) <= maxWidth {
                 current = candidate
-            } else {
+            } else if lines.count + 1 < maxLines {
                 lines.append(current)
                 current = word
+            } else {
+                current = candidate
             }
         }
         lines.append(current)
-        return lines.map(resolve)
+        return lines.map { truncatedToWidth($0, maxWidth: maxWidth, font: font, color: color, in: context) }
+    }
+
+    private func truncatedToWidth(
+        _ text: String,
+        maxWidth: CGFloat,
+        font: Font,
+        color: Color,
+        in context: GraphicsContext
+    ) -> GraphicsContext.ResolvedText {
+        func resolve(_ s: String) -> GraphicsContext.ResolvedText {
+            context.resolve(Text(s).font(font).foregroundStyle(color))
+        }
+        let full = resolve(text)
+        if full.measure(in: CGSize(width: 1000, height: 40)).width <= maxWidth {
+            return full
+        }
+        var trimmed = text
+        while trimmed.count > 1 {
+            trimmed.removeLast()
+            let candidate = resolve(trimmed.trimmingCharacters(in: .whitespaces) + "…")
+            if candidate.measure(in: CGSize(width: 1000, height: 40)).width <= maxWidth {
+                return candidate
+            }
+        }
+        return resolve("…")
     }
 
     private func drawShape(_ shape: ArchDiagram.Shape, in rect: CGRect, tint: Color, context: inout GraphicsContext) {

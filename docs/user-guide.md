@@ -84,7 +84,7 @@ From top to bottom:
   - as you speak, points you've covered dim and the next one is highlighted (the teleprompter) — across the Answer script (including the optional opener), Introduction paragraphs, and Ready answers;
   - if you pause mid-answer without covering anything new, a **SAY NEXT** line appears below the script with the next point.
 
-  System design and staged screen answers come in stages you step through with ⌃⌥← / ⌃⌥→. The teleprompter follows the visible stage. Architecture diagrams render as color-coded whiteboard shapes (`Client`, `LB/Gateway`, `Service`, `Queue`, `Cache`, `Database`) with a **Visual | ASCII** toggle and one-click ASCII copy.
+  System design and staged screen answers come in stages you step through with ⌃⌥← / ⌃⌥→ (or click **Diagram** in the stage bar to jump straight to the shapes). The teleprompter follows the visible stage. Architecture diagrams render as color-coded whiteboard shapes (`Client`, `LB/Gateway`, `Service`, `Queue`, `Cache`, `Database`) with a **Visual | ASCII** toggle and one-click ASCII copy.
 - **Refine chips:** mode-aware quick rewrites (for example **Optimize / Dry run / Edge cases / Simpler** for coding, **Update diagram / Deeper dive / Failure modes / Shorter** for system design, or **Shorter / More detail / Add an example** for general questions) plus ⋯ and Copy on the right. Screen answers can also be refined and copied, and show quick screen actions (**Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**).
 - **Action bar:**
   - **Answer now** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
@@ -107,8 +107,11 @@ When you bind a mouse button, granting **Accessibility** lets iView swallow that
 | ⌃⌥A | Answer now (answer the last question even if auto-detect missed it) |
 | ⌃⌥S | Analyze screen (full display + vision model) |
 | ⌃⌥⇧S | Analyze selected area (stealth drag-to-select partial screenshot) |
+| ⌃⌥W | Architecture / Draw screen (fast whiteboard shape diagram + draw-next cues) |
+| ⌃⌥E | Re-capture last selected area |
 | ⌃⌥D | Add a full screenshot to the queue (analyzed together with the next analysis, at most 10 in all) |
 | ⌃⌥⇧D | Add a selected area to the queue |
+| ⌃⌥Q | Analyze queued screenshots (without adding a new capture) |
 | ⌃⌥H | Hide / show the overlay |
 | ⌃⌥X | Click-through (the overlay ignores the mouse) |
 | ⌃⌥↑ / ⌃⌥↓ | Scroll the answer |
@@ -195,7 +198,7 @@ The built-in prices cover the Claude, GPT-5, Gemini 2.5, Grok 4, Mistral and Dee
 
 Press **⌃⌥S** for the full display or **⌃⌥⇧S** (or the crop icon in the overlay) to drag-select a partial area of the screen. The area selector uses stealth non-activating panels (`sharingType = .none`), so it stays invisible to screen sharing and never steals focus from Chrome or your editor; press **Esc** or **Right-click** to cancel.
 
-- **Partial & multi-part capture:** press **⌃⌥D** (full screen) or **⌃⌥⇧D** (selected area) to queue up to 10 screenshots, then **⌃⌥S** or **Screen → Analyze Queue Only** when ready. Use **Screen → Re-capture Last Area** to re-grab the same region in one click.
+- **Partial & multi-part capture:** press **⌃⌥D** (full screen) or **⌃⌥⇧D** (selected area) to queue up to 10 screenshots, then **⌃⌥Q** (**Analyze Queue Only**) when ready, or **⌃⌥S** to include a fresh full capture. Press **⌃⌥E** (**Screen → Re-capture Last Area**) to re-grab the same region in one step.
 - **Fast compression:** **Settings → Overlay → Screenshot quality** defaults to **Balanced** (max 1568 px edge, sRGB JPEG, adaptive byte budget around 360 KB) for fast vision uploads without losing code or diagram readability. Switch to **Fast** (1280 px, ~220 KB) on slow connections or **High detail** (2000 px) for dense multi-pane screens.
 - **Actions:** the Screen menu and post-answer chips offer **Solve**, **Explain**, **Debug my code**, **Optimize**, **Architecture / Draw** (reads the whiteboard/prompt, renders a visual shape diagram, and gives a **Draw next** checklist), and **Next hint** (low-effort fast nudge under 40 words).
 - Coding answers follow a fixed layout: Clarify, Approach, Code, Complexity, Edge cases & tests (with a step-by-step dry run), and a Talk track to say while typing.

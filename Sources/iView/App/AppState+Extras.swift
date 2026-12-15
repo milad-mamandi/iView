@@ -67,10 +67,29 @@ extension AppState {
                 "region": .bool(region),
                 "bytes": .n(shot.data.count),
             ])
-            let shortcut = settings.hotkeyDisplay(.analyzeScreen)
             let kb = max(1, (shot.data.count + 512) / 1024)
             let kindLabel = region ? "Area screenshot" : "Screenshot"
-            show(.info, "\(kindLabel) \(queuedShots.count) added (\(kb) KB). Press \(shortcut.isEmpty ? "Analyze" : shortcut) when ready.")
+            let queueKey = settings.hotkeyDisplay(.analyzeQueue)
+            let secondaryKey = settings.hotkeyDisplay(region ? .addRegionScreenshot : .analyzeScreen)
+            let actionHint: String
+            if region {
+                if !queueKey.isEmpty && !secondaryKey.isEmpty {
+                    actionHint = "Press \(queueKey) to analyze queue only, or \(secondaryKey) to add another area."
+                } else if !queueKey.isEmpty {
+                    actionHint = "Press \(queueKey) to analyze queue only."
+                } else {
+                    actionHint = "Use Screen → Analyze Queue Only when ready."
+                }
+            } else {
+                if !queueKey.isEmpty && !secondaryKey.isEmpty {
+                    actionHint = "Press \(queueKey) to analyze queue only, or \(secondaryKey) to capture & analyze."
+                } else if !secondaryKey.isEmpty {
+                    actionHint = "Press \(secondaryKey) when ready."
+                } else {
+                    actionHint = "Use Screen → Analyze Queue Only when ready."
+                }
+            }
+            show(.info, "\(kindLabel) \(queuedShots.count) added (\(kb) KB). \(actionHint)")
         } catch { show(.error, error.localizedDescription) }
     }
 
@@ -109,8 +128,7 @@ extension AppState {
                 let images = queuedShots + (extra.map { [$0] } ?? [])
                 guard !images.isEmpty else { return }
                 let hadQueuedRegion = queuedHasRegion
-                queuedShots = []
-                queuedHasRegion = false
+                clearQueuedShots()
                 let totalBytes = images.reduce(0) { $0 + $1.data.count }
                 Trace.log(TraceType.uiAction, [
                     "action": "analyzeScreen",
@@ -125,7 +143,7 @@ extension AppState {
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
                                     mode: copilot.modeLock ?? task.defaultMode, isFollowUp: false, kind: .screen,
                                     images: images, extra: task.instruction, trigger: .screen,
-                                    effortOverride: task.effortOverride, maxTokensOverride: task.maxTokensOverride,
+                                    budgetOverride: task.budgetOverride, includeModePlaybook: task.usesModePlaybook,
                                     screenWasRegion: usedRegion)
             } catch { show(.error, error.localizedDescription) }
         }

@@ -780,6 +780,7 @@ private struct ShortcutSettings: View {
     @Local private var recording: HotkeyAction?
     @Local private var justCancelledAction: HotkeyAction?
     @Local private var monitor: Any?
+    @Local private var mouseUpCleanupMonitor: Any?
     @Local private var resignObserver: Any?
     @Local private var activeObserver: Any?
     @Local private var hasAccessibility = HotkeyManager.hasAccessibilityPermission
@@ -788,7 +789,7 @@ private struct ShortcutSettings: View {
         ("Session", [.startStop, .flag, .toggleHidden, .toggleClickThrough]),
         ("Answers", [.answer, .recap, .followUps, .readyAnswers]),
         ("Navigation", [.previous, .next, .scrollUp, .scrollDown]),
-        ("Screen", [.analyzeScreen, .analyzeRegion, .addScreenshot, .addRegionScreenshot]),
+        ("Screen", [.analyzeScreen, .analyzeRegion, .analyzeDesign, .recaptureRegion, .addScreenshot, .addRegionScreenshot, .analyzeQueue]),
     ]
 
     private var duplicateActions: Set<HotkeyAction> {
@@ -857,6 +858,7 @@ private struct ShortcutSettings: View {
         }
         .onDisappear {
             stopRecording()
+            clearMouseUpCleanup()
             if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
             activeObserver = nil
         }
@@ -937,6 +939,7 @@ private struct ShortcutSettings: View {
 
     private func startRecording(_ action: HotkeyAction) {
         stopRecording()
+        clearMouseUpCleanup()
         justCancelledAction = nil
         recording = action
         HotkeyManager.shared.suspend()
@@ -958,25 +961,37 @@ private struct ShortcutSettings: View {
                 return nil
             case .rightMouseDown:
                 if (mods & nonShift) != 0 {
-                    commitRecording(KeyCombo.mouse(1, modifiers: mods), for: action)
+                    commitRecording(KeyCombo.mouse(KeyCombo.rightMouseButton, modifiers: mods), for: action)
                 } else {
                     stopRecording()
                 }
                 return nil
             case .leftMouseDown:
                 if (mods & nonShift) != 0 {
-                    commitRecording(KeyCombo.mouse(0, modifiers: mods), for: action)
+                    commitRecording(KeyCombo.mouse(KeyCombo.leftMouseButton, modifiers: mods), for: action)
                     return nil
                 }
                 let cancelled = recording
                 stopRecording()
                 justCancelledAction = cancelled
-                DispatchQueue.main.async { justCancelledAction = nil }
+                clearMouseUpCleanup()
+                mouseUpCleanupMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { upEvent in
+                    MainActor.assumeIsolated {
+                        clearMouseUpCleanup()
+                        DispatchQueue.main.async { justCancelledAction = nil }
+                    }
+                    return upEvent
+                }
                 return event
             default:
                 return event
             }
         }
+    }
+
+    private func clearMouseUpCleanup() {
+        if let mouseUpCleanupMonitor { NSEvent.removeMonitor(mouseUpCleanupMonitor) }
+        mouseUpCleanupMonitor = nil
     }
 
     private func stopRecording() {

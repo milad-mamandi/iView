@@ -71,20 +71,18 @@ struct OverlayToolbar: View {
             StealthBadge()
             Button { state.toggleReady() } label: { Image(systemName: "text.book.closed") }
                 .iconButton(active: state.overlayPage != .answer)
-                .tip("Ready answers: small talk, location, time, weather, curveballs (\(hotkey(.readyAnswers)))")
+                .tip(state.settings.hotkeyLabel("Ready answers: small talk, location, time, weather, curveballs", for: .readyAnswers))
             if state.isRunning {
                 Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
                     .iconButton(OV.invented)
-                    .tip("Flag this moment to review later (\(hotkey(.flag)))")
+                    .tip(state.settings.hotkeyLabel("Flag this moment to review later", for: .flag))
             }
             Button { state.windows?.showSettings() } label: { Image(systemName: "gearshape") }
                 .iconButton().tip("Settings")
             Button { state.overlayHidden = true } label: { Image(systemName: "minus") }
-                .iconButton().tip("Hide (\(hotkey(.toggleHidden)))")
+                .iconButton().tip(state.settings.hotkeyLabel("Hide", for: .toggleHidden))
         }
     }
-
-    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeyDisplay(a) }
 }
 
 /// Start, or the running session's timer with a stop button.
@@ -107,7 +105,7 @@ private struct SessionButton: View {
         }
         .chip(state.isRunning ? OV.danger : OV.you, prominent: !state.isRunning)
         .fixedSize()
-        .tip("\(state.isRunning ? "Stop" : "Start") listening (\(state.settings.hotkeyDisplay(.startStop)))")
+        .tip(state.settings.hotkeyLabel("\(state.isRunning ? "Stop" : "Start") listening", for: .startStop))
     }
 }
 

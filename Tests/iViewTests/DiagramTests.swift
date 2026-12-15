@@ -86,6 +86,15 @@ import CoreGraphics
         let subMap = Dictionary(uniqueKeysWithValues: sublabelNotDB.nodes.map { ($0.id, $0) })
         #expect(subMap["rate_limiter"]?.shape == .service)
         #expect(subMap["postgres"]?.shape == .database)
+
+        let angleInLabel = try #require(ArchDiagram.parse("""
+        <LB> -> [API | < 50ms] -> [Worker | > 10k QPS] -> [(DB)]
+        Client < Edge -> ((Redis))
+        """))
+        #expect(angleInLabel.edges.count == 4)
+        let angleMap = Dictionary(uniqueKeysWithValues: angleInLabel.nodes.map { ($0.id, $0) })
+        #expect(angleMap["api"]?.sublabel == "< 50ms")
+        #expect(angleMap["worker"]?.sublabel == "> 10k QPS")
     }
 
     @Test func layoutSwitchesToVerticalForDeepPipelinesAndProducesReadableASCII() throws {

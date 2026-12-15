@@ -83,14 +83,15 @@ private struct ActionBar: View {
             }
             .chip(OV.accent, prominent: true)
             .fixedSize()
-            .tip("Answer the last question (\(hotkey(.answer)))")
+            .tip(state.settings.hotkeyLabel("Answer the last question", for: .answer))
 
             // Secondary actions: inline when there's room, otherwise folded into a menu.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
-                    Button("Recap") { copilot.recap() }.chip().fixedSize().tip("Recap so far (\(hotkey(.recap)))")
+                    Button("Recap") { copilot.recap() }.chip().fixedSize()
+                        .tip(state.settings.hotkeyLabel("Recap so far", for: .recap))
                     Button("Follow-ups") { copilot.predictFollowUps() }.chip().fixedSize()
-                        .tip("Predict follow-up questions (\(hotkey(.followUps)))")
+                        .tip(state.settings.hotkeyLabel("Predict follow-up questions", for: .followUps))
                     Button("Ask them") { copilot.questionsToAsk() }.chip().fixedSize().tip("Questions to ask the interviewer")
                     ScreenButtons()
                     Spacer(minLength: 0)
@@ -122,8 +123,6 @@ private struct ActionBar: View {
             .tip("Answer automatically when the interviewer asks a question")
         }
     }
-
-    private func hotkey(_ a: HotkeyAction) -> String { state.settings.hotkeyDisplay(a) }
 }
 
 /// Screen analysis: capture full screen, select a partial area, queue extra screenshots, or run a coding/design action.
@@ -142,7 +141,7 @@ struct ScreenButtons: View {
             }
             .chip()
             .fixedSize()
-            .tip("Analyze full screen (\(state.settings.hotkeyDisplay(.analyzeScreen)))")
+            .tip(state.settings.hotkeyLabel("Analyze full screen", for: .analyzeScreen))
 
             Button {
                 state.analyzeScreen(.analyze, captureMode: .region)
@@ -151,32 +150,32 @@ struct ScreenButtons: View {
             }
             .iconButton()
             .disabled(state.capturing)
-            .tip("Select area to analyze (\(state.settings.hotkeyDisplay(.analyzeRegion)))")
+            .tip(state.settings.hotkeyLabel("Select area to analyze", for: .analyzeRegion))
 
             Menu {
-                Button("Analyze Full Screen (\(state.settings.hotkeyDisplay(.analyzeScreen)))") {
+                Button(state.settings.hotkeyLabel("Analyze Full Screen", for: .analyzeScreen)) {
                     state.analyzeScreen(.analyze, captureMode: .full)
                 }
-                Button("Analyze Selected Area (\(state.settings.hotkeyDisplay(.analyzeRegion)))") {
+                Button(state.settings.hotkeyLabel("Analyze Selected Area", for: .analyzeRegion)) {
                     state.analyzeScreen(.analyze, captureMode: .region)
                 }
                 if state.lastCaptureRegion != nil {
-                    Button("Re-capture Last Area") {
+                    Button(state.settings.hotkeyLabel("Re-capture Last Area", for: .recaptureRegion)) {
                         state.analyzeScreen(.analyze, captureMode: .lastRegion)
                     }
                 }
                 if !state.queuedShots.isEmpty {
-                    Button("Analyze Queue Only (\(state.queuedShots.count))") {
+                    Button(state.settings.hotkeyLabel("Analyze Queue Only (\(state.queuedShots.count))", for: .analyzeQueue)) {
                         state.analyzeScreen(.analyze, captureMode: .queueOnly)
                     }
                     Button("Clear \(state.queuedShots.count) Queued Screenshots") {
-                        state.queuedShots = []
-                        state.queuedHasRegion = false
+                        state.clearQueuedShots()
                     }
                 }
                 Divider()
                 ForEach(ScreenTask.allCases) { t in
-                    Button(t.label) { state.analyzeScreen(t, captureMode: .full) }
+                    let title = t == .design ? state.settings.hotkeyLabel(t.label, for: .analyzeDesign) : t.label
+                    Button(title) { state.analyzeScreen(t, captureMode: .full) }
                 }
                 Menu("Select Area For…") {
                     ForEach(ScreenTask.allCases) { t in
@@ -184,10 +183,10 @@ struct ScreenButtons: View {
                     }
                 }
                 Divider()
-                Button("Queue Full Screen (\(state.settings.hotkeyDisplay(.addScreenshot)))") {
+                Button(state.settings.hotkeyLabel("Queue Full Screen", for: .addScreenshot)) {
                     Task { await state.queueScreenshot(region: false) }
                 }
-                Button("Queue Selected Area (\(state.settings.hotkeyDisplay(.addRegionScreenshot)))") {
+                Button(state.settings.hotkeyLabel("Queue Selected Area", for: .addRegionScreenshot)) {
                     Task { await state.queueScreenshot(region: true) }
                 }
             } label: {
@@ -322,7 +321,8 @@ struct AnswerCard: View {
             if compact && answer.canCopy {
                 Menu {
                     if answer.canRefine {
-                        ForEach(RefineChips.quick(for: answer.mode) + RefineChips.more(for: answer.mode), id: \.self) { instruction in
+                        let opts = RefineChips.options(for: answer.mode, kind: answer.kind)
+                        ForEach(opts.quick + opts.more, id: \.self) { instruction in
                             Button(instruction) { copilot.refine(instruction.lowercased()) }
                         }
                         Divider()
@@ -339,13 +339,13 @@ struct AnswerCard: View {
                 HStack(spacing: 0) {
                     Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) == 0)
-                        .tip("Previous answer (\(state.settings.hotkeyDisplay(.previous)))")
+                        .tip(state.settings.hotkeyLabel("Previous answer", for: .previous))
                     Text("\((copilot.currentIndex ?? 0) + 1) of \(copilot.answers.count)")
                         .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(OV.dim)
                         .fixedSize()
                     Button { copilot.navigate(1) } label: { Image(systemName: "chevron.right") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) >= copilot.answers.count - 1)
-                        .tip("Next answer (\(state.settings.hotkeyDisplay(.next)))")
+                        .tip(state.settings.hotkeyLabel("Next answer", for: .next))
                 }
             }
         }
@@ -552,6 +552,7 @@ private struct StagedScript: View {
 
     var body: some View {
         let i = min(stageIndex, stages.count - 1)
+        let diagramStage = stages.firstIndex { $0.body.contains("```diagram") || $0.body.contains("```arch") }
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
                 ForEach(Array(stages.enumerated()), id: \.offset) { idx, s in
@@ -569,10 +570,19 @@ private struct StagedScript: View {
                     .foregroundStyle(OV.accent)
                     .lineLimit(1)
                     .padding(.leading, 4)
+                Spacer(minLength: 4)
+                if let diagramStage, diagramStage != i {
+                    Button("Diagram") { state.copilot.setStage(diagramStage) }
+                        .chip(OV.accent)
+                        .tip("Jump to architecture diagram")
+                }
             }
             ScriptView(text: stages[i].body, tracking: state.copilot.teleprompterState, next: state.copilot.nextPoint)
-            Text("\(state.settings.hotkeyDisplay(.previous)) / \(state.settings.hotkeyDisplay(.next)) to move between stages")
-                .font(.system(size: 10)).foregroundStyle(OV.dim)
+            let navHint = [HotkeyAction.previous, .next].map(state.settings.hotkeyDisplay).filter { !$0.isEmpty }.joined(separator: " / ")
+            if !navHint.isEmpty {
+                Text("\(navHint) to move between stages")
+                    .font(.system(size: 10)).foregroundStyle(OV.dim)
+            }
         }
     }
 }
@@ -581,22 +591,21 @@ private struct RefineChips: View {
     @Environment(AppState.self) private var state
     let answer: CopilotAnswer
 
-    static let quick = ["Shorter", "More detail", "Add an example"]
-    static let more = ["Simpler", "More technical", "Add metrics"]
-
-    static func quick(for mode: InterviewMode) -> [String] {
+    static func options(for mode: InterviewMode, kind: CopilotAnswer.Kind) -> (quick: [String], more: [String]) {
         switch mode {
-        case .systemDesign: ["Update diagram", "Deeper dive", "Failure modes", "Shorter"]
-        case .coding, .debugging: ["Optimize", "Dry run", "Edge cases", "Simpler"]
-        default: quick
-        }
-    }
-
-    static func more(for mode: InterviewMode) -> [String] {
-        switch mode {
-        case .systemDesign: ["Add estimates", "Trade-offs", "Multi-region", "Simpler"]
-        case .coding, .debugging: ["Shorter", "More detail", "Line by line"]
-        default: more
+        case .systemDesign:
+            return (["Update diagram", "Deeper dive", "Failure modes", "Shorter"],
+                    ["Add estimates", "Trade-offs", "Multi-region", "Simpler"])
+        case .coding, .debugging:
+            return (["Optimize", "Dry run", "Edge cases", "Simpler"],
+                    ["Shorter", "More detail", "Line by line"])
+        default:
+            if kind == .screen {
+                return (["Optimize", "Update diagram", "Shorter", "More detail"],
+                        ["Dry run", "Edge cases", "Simpler", "Failure modes"])
+            }
+            return (["Shorter", "More detail", "Add an example"],
+                    ["Simpler", "More technical", "Add metrics"])
         }
     }
 
@@ -617,13 +626,14 @@ private struct RefineChips: View {
             }
         }
         if answer.canCopy {
+            let opts = Self.options(for: answer.mode, kind: answer.kind)
             HStack(spacing: 6) {
                 if answer.canRefine {
-                    ForEach(Self.quick(for: answer.mode), id: \.self) { r in
+                    ForEach(opts.quick, id: \.self) { r in
                         Button(r) { state.copilot.refine(r.lowercased()) }.chip()
                     }
                     Menu {
-                        ForEach(Self.more(for: answer.mode), id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
+                        ForEach(opts.more, id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
                     } label: {
                         Image(systemName: "ellipsis")
                     }

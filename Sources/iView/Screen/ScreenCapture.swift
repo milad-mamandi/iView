@@ -194,17 +194,16 @@ enum ScreenTask: String, CaseIterable, Identifiable {
         }
     }
 
-    var effortOverride: LLMEffort? {
-        (self == .hint || self == .design) ? .low : nil
-    }
-
-    var maxTokensOverride: Int? {
+    var budgetOverride: RequestBudget? {
         switch self {
-        case .hint: 1_500
-        case .design: 4_000
+        case .hint: RequestBudget(effort: .low, maxTokens: 1_500)
+        case .design: RequestBudget(effort: .low, maxTokens: 4_000)
         default: nil
         }
     }
+
+    /// Only `.solve` delegates its section structure to the mode playbook; all other screen tasks define their own layout.
+    var usesModePlaybook: Bool { self == .solve }
 
     var instruction: String {
         switch self {
@@ -214,7 +213,7 @@ enum ScreenTask: String, CaseIterable, Identifiable {
             - a coding problem: follow the Coding playbook (Clarify, Approach, Code, Complexity, Edge cases & tests, Talk track) and preserve any starter signature visible on screen;
             - a multiple-choice or short-answer quiz: correct answer(s) first in bold, then a one-line reason each;
             - code with an error, failing test, or under PR/AI-code review: root cause or issues (correctness/security first), minimal fix as a code block, and what to say;
-            - a system design diagram, architecture prompt, or whiteboard: name what is already drawn, list gaps or missing bottlenecks, emit a compact ```diagram block (`(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache))`, `{{Queue}}`, `[(DB)]`, `->` sync, `-->` async, `: label`), and give **Draw next** (3–5 short shapes/arrows to sketch next on the whiteboard) plus what to say;
+            - a system design diagram, architecture prompt, or whiteboard: name what is already drawn, list gaps or missing bottlenecks, emit a compact ```diagram block (\(ArchDiagram.promptGrammar)), and give **Draw next** (3–5 short shapes/arrows to sketch next on the whiteboard) plus what to say;
             - anything else: explain it and tell me what to say.
             Start with one line naming what you see, e.g. "**LeetCode 146 · LRU Cache**" or "**Excalidraw · Rate Limiter Diagram**".
             """
@@ -231,7 +230,7 @@ enum ScreenTask: String, CaseIterable, Identifiable {
             Look at the whiteboard or system-design prompt on screen and help me draw and narrate the architecture fast:
             **Already drawn**: one line on what's currently on the canvas (or "Blank canvas" if empty).
             **Missing / gaps**: top 2–3 missing components, bottlenecks, or failure modes.
-            **Diagram**: one compact ```diagram block (6–12 edges) using exact shape tokens (`(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache/CDN))`, `{{Queue}}`, `[(DB)]`, `->` sync, `-->` async, `<->` bidirectional, `: label`).
+            **Diagram**: one compact ```diagram block (6–12 edges) using exact shape tokens (\(ArchDiagram.promptGrammar)).
             **Draw next**: 3–5 numbered cues telling me the exact shapes and arrows to draw next on the whiteboard.
             **Talk track**: 3–4 short first-person lines to say while drawing.
             """

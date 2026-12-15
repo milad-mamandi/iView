@@ -27,27 +27,32 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 1. **Settings → AI Providers**: add an Anthropic key (or OpenAI or Gemini) and, optionally, a Deepgram key.
 2. **Profiles & Prep** (menu bar icon): create a profile, then import your resume and the job description (file or URL).
 3. **Prep → Generate prep pack**: builds your pitch, gap analysis, STAR stories, question bank and Story Ledger.
-4. **Start the session**: press ⇧⌘↩ when the interview starts. On first use macOS asks for three permissions:
+4. **Start the session**: press ⌃⌥↩ when the interview starts. On first use macOS asks for three permissions:
    - Microphone;
    - System Audio Recording;
    - Screen Recording (only for screen analysis and the stealth check).
 
-## Hotkeys (rebindable in Settings)
+## Hotkeys (rebindable in Settings, with mouse buttons supported)
 
 | Keys | Action |
 |---|---|
-| ⇧⌘↩ | Start / stop session |
-| ⇧⌘A | Answer now |
-| ⇧⌘S | Analyze screen (coding problem, quiz, diagram) |
-| ⇧⌘D | Add screenshot to queue (at most 10 per analysis) |
-| ⇧⌘H | Hide / show overlay |
-| ⇧⌘X | Click-through |
-| ⇧⌘↑ / ⇧⌘↓ | Scroll answer |
-| ⇧⌘← / ⇧⌘→ | Previous / next answer or system-design stage |
-| ⇧⌘R | Recap so far |
-| ⇧⌘F | Predict follow-ups |
-| ⇧⌘B | Flag this moment (something went wrong) |
-| ⇧⌘G | Show / hide ready answers |
+| ⌃⌥↩ | Start / stop session |
+| ⌃⌥A | Answer now |
+| ⌃⌥S | Analyze screen (coding problem, quiz, diagram) |
+| ⌃⌥⇧S | Analyze selected area (stealth partial screenshot) |
+| ⌃⌥W | Architecture / Draw screen |
+| ⌃⌥E | Re-capture last selected area |
+| ⌃⌥D | Add screenshot to queue (at most 10 per analysis) |
+| ⌃⌥⇧D | Add selected area to queue |
+| ⌃⌥Q | Analyze queued screenshots |
+| ⌃⌥H | Hide / show overlay |
+| ⌃⌥X | Click-through |
+| ⌃⌥↑ / ⌃⌥↓ | Scroll answer |
+| ⌃⌥← / ⌃⌥→ | Previous / next answer or staged section |
+| ⌃⌥R | Recap so far |
+| ⌃⌥F | Predict follow-ups |
+| ⌃⌥B | Flag this moment (something went wrong) |
+| ⌃⌥G | Show / hide ready answers |
 
 ## What's in it
 
@@ -63,7 +68,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
   - A Story Ledger keeps invented details consistent for the whole interview.
   - An optional verifier pass checks answers for contradictions.
 - **Control**: refine any answer ("shorter", "add metrics"), type questions, lock the mode, pick the model per question type (speed-first, from Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter or Ollama), and choose format, length, tone, STAR and creativity.
-- **Screen analysis**: Solve, Explain, Debug, Optimize and Hint for LeetCode, HackerRank and CoderPad-style problems.
+- **Screen analysis**: Solve, Explain, Debug, Optimize, Architecture / Draw (renders color-coded whiteboard shapes with a Visual / ASCII toggle), and Hint for LeetCode, HackerRank, CoderPad, and whiteboard sessions — with stealth partial-area capture and adaptive sRGB JPEG compression.
 - **Stealth**:
   - Windows are excluded from screen capture, with no Dock icon and no bot in the call.
   - A self-test confirms invisibility with a real capture and turns the badge red if the overlay is visible.
@@ -90,7 +95,7 @@ Every session is saved while it runs, so a crash loses at most a few seconds. On
 
   Each trace also records the app version, git commit and settings, so results can be compared across builds.
 - **Flags:**
-  - ⇧⌘B or the ⚑ button in the overlay marks a moment. A few one-click categories show for 8 s (missed question, wrong question, too slow, weak answer, wrong facts, transcript error); picking one is optional.
+  - ⌃⌥B or the ⚑ button in the overlay marks a moment. A few one-click categories show for 8 s (missed question, wrong question, too slow, weak answer, wrong facts, transcript error); picking one is optional.
   - When a session stops, iView also adds automatic flags from patterns in the trace:
     - Answer now pressed right after auto-detect skipped a turn;
     - unanswered questions;
