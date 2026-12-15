@@ -196,6 +196,24 @@ extension ReplayerTests {
         #expect(c?.previousTier == .deep && c?.tier == .deep)
         #expect(EvalCase.answer(c!, wanted: "", record: r).answerPlan.tier == .deep)
     }
+
+    @Test func fromInstantAnswerUpdateReplaysWithContinuationPrompt() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "How would you scale reads across regions?", from: 1, to: 3)
+        let id = b.answer(at: 4, question: "How would you scale reads")
+        let openingHash = b.blob("I'd start with regional read replicas.")
+        b.add(TraceType.answerUpdate, at: 6, answer: id, [
+            "question": "How would you scale reads across regions?",
+            "previous": openingHash,
+            "partial": true,
+            "fromInstant": true,
+        ])
+        let r = RecordedSession(record: nil, timeline: b.timeline).record
+        let c = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: false).first { $0.answer.id == id }
+        #expect(c?.update?.fromInstant == true)
+        #expect(c?.request.messages.last?.text.contains("I'd start with regional read replicas.") == true)
+        #expect(c?.request.messages.last?.text.contains("THE FULL QUESTION: How would you scale reads across regions?") == true)
+    }
 }
 
 struct ModelPresetTests {

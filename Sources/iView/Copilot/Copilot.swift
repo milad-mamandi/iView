@@ -420,18 +420,19 @@ final class Copilot {
                 answers[i].model = host.llm.model(plan.role).model
             }
         }
-        if !draft.isEmpty {
-            Trace.log(TraceType.answerUpdate, answerID: id, ["question": .string(question), "previous": Trace.blob(draft),
-                                                             "partial": .bool(answers[i].isActive)])
-            answers[i].question = question
-            rewrite(id, request: plan.updateRequest(draft: draft, question: question), purpose: .update, keepingDraft: draft)
-        } else {
-            let opening = answers[i].instant
-            Trace.log(TraceType.answerUpdate, answerID: id, ["question": .string(question), "previous": Trace.blob(opening),
-                                                             "partial": .bool(true), "fromInstant": .bool(true)])
-            answers[i].question = question
-            rewrite(id, request: plan.continueFromInstantRequest(instant: opening, question: question), purpose: .update, keepingDraft: nil)
-        }
+        let opening = draft.isEmpty ? answers[i].instant : draft
+        var fields: [String: TraceValue] = [
+            "question": .string(question),
+            "previous": Trace.blob(opening),
+            "partial": .bool(draft.isEmpty ? true : answers[i].isActive),
+        ]
+        if draft.isEmpty { fields["fromInstant"] = .bool(true) }
+        Trace.log(TraceType.answerUpdate, answerID: id, fields)
+        answers[i].question = question
+        let request = draft.isEmpty
+            ? plan.continueFromInstantRequest(instant: opening, question: question)
+            : plan.updateRequest(draft: draft, question: question)
+        rewrite(id, request: request, purpose: .update, keepingDraft: draft.isEmpty ? nil : draft)
         return true
     }
 

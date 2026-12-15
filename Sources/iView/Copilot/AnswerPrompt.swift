@@ -86,11 +86,9 @@ struct AnswerPrompt {
     }
 
     /// Context for the instant opening line: omits the mode playbook so it never commits to CARL or multi-section outlines.
-    func instantUser(question: String, isFollowUp: Bool) -> String {
-        var out = sharedContext(for: question + " " + lastInterviewerLine)
-        out += "## QUESTION TO ANSWER NOW\n\(question)\n"
-        if isFollowUp { out += "\(Self.followUpHint)\n" }
-        return out
+    func instantUser(question: String) -> String {
+        sharedContext(for: question + " " + lastInterviewerLine)
+            + "## QUESTION TO ANSWER NOW\n\(question)\n"
     }
 
     // MARK: Planning an answer
@@ -106,7 +104,7 @@ struct AnswerPrompt {
         // and a matching ready answer already is the first line.
         let wantsInstant = settings.twoStageAnswers && !isFollowUp && kind == .answer && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
         return AnswerPlan(tier: tier, role: Self.role(for: tier, hasImages: !images.isEmpty), system: sys, user: usr, images: images,
-                          instant: wantsInstant ? Self.instantRequest(system: sys, user: instantUser(question: question, isFollowUp: isFollowUp)) : nil,
+                          instant: wantsInstant ? Self.instantRequest(system: sys, user: instantUser(question: question)) : nil,
                           full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images))
     }
 
@@ -179,7 +177,7 @@ struct AnswerPrompt {
     The interviewer has now finished asking, and the candidate is already starting to speak this opening line:
     "{instant}"
 
-    Write the complete answer to the full question below so it continues naturally from that opening and stays \
+    Write the complete answer to the full question above so it continues naturally from that opening and stays \
     strictly consistent with it (same framing, story, and counts; never contradict it). Return the complete answer \
     only, in the required format and markers.
     """
