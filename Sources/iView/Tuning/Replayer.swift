@@ -159,7 +159,12 @@ struct Replayer {
         /// Set when live started this answer early and rewrote it once the question was finished.
         var update: TraceTimeline.AnswerUpdate?
         /// The request that produced the answer as it stands.
-        var request: LLMRequest { update.map { plan.updateRequest(draft: $0.draft, question: $0.question) } ?? plan.full }
+        var request: LLMRequest {
+            guard let update else { return plan.full }
+            return update.fromInstant
+                ? plan.continueFromInstantRequest(instant: update.draft, question: update.question)
+                : plan.updateRequest(draft: update.draft, question: update.question)
+        }
         var tier: AnswerTier { plan.tier }
         var system: String { plan.system }
         var user: String { plan.user }

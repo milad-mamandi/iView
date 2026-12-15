@@ -299,13 +299,14 @@ struct TraceTimeline {
         var askedFirst: String
         var draft: String
         var question: String
+        var fromInstant = false
     }
 
     func answerUpdate(of answerID: UUID) -> AnswerUpdate? {
         guard let e = events.last(where: { $0.type == TraceType.answerUpdate && $0.answerID == answerID }),
               let start = events.first(where: { $0.type == TraceType.answerStart && $0.answerID == answerID }) else { return nil }
         return AnswerUpdate(askedFirst: start["question"]?.string ?? "", draft: text(e["previous"]) ?? "",
-                            question: e["question"]?.string ?? "")
+                            question: e["question"]?.string ?? "", fromInstant: e["fromInstant"]?.bool ?? false)
     }
 
     func firstRefinePrevious(of answerID: UUID) -> String? {

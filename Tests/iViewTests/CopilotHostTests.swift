@@ -381,5 +381,66 @@ extension DataFolderTests {
         let events = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
         #expect(events.contains { $0.type == TraceType.answerCancelled && $0["reason"]?.string == "user" })
     }
+
+    @Test func anEarlyAnswerWithInstantOnlyContinuesFromInstantWithoutReplacing() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil; tracer.close() }
+
+        final class DelayedMainLLM: LLMClient, @unchecked Sendable {
+            let mainRequests = Recorder<[String]>()
+            func model(_ role: ModelRole) -> ModelRef { ModelRef(provider: .anthropic, model: "fake-\(role.rawValue)") }
+            func rawStream(_ role: ModelRole, _ request: LLMRequest) -> AsyncThrowingStream<String, Error> {
+                AsyncThrowingStream { cont in
+                    let task = Task {
+                        if role == .fast {
+                            cont.yield(FakeLLM.defaultResponse(role, request))
+                            cont.finish()
+                            return
+                        }
+                        mainRequests.add(request.messages.map(\.text))
+                        if (request.messages.last?.text ?? "").hasPrefix("THE FULL QUESTION:") {
+                            cont.yield("Continued full answer.")
+                            cont.finish()
+                        } else {
+                            try? await Task.sleep(for: .seconds(5))
+                            cont.finish()
+                        }
+                    }
+                    cont.onTermination = { _ in task.cancel() }
+                }
+            }
+        }
+
+        let host = TestHost()
+        let llm = DelayedMainLLM()
+        host.llm = llm
+        let copilot = host.copilot()
+        longQuestionSoFar(host)
+        try await waitUntil { copilot.answers.first.map { !$0.instant.isEmpty && $0.full.isEmpty } ?? false }
+        let id = copilot.answers[0].id
+        let opening = copilot.answers[0].instant
+
+        host.transcript.apply(.final("And what about writes across three regions with strict consistency?"), from: .interviewer)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { copilot.answers.first?.status == .done }
+
+        #expect(copilot.answers.count == 1)
+        #expect(copilot.answers[0].id == id)
+        #expect(copilot.answers[0].instant == opening)
+        #expect(copilot.answers[0].full == "Continued full answer.")
+        #expect(copilot.answers[0].question.contains("three regions"))
+
+        let updateReq = try #require(llm.mainRequests.all.first { ($0.last ?? "").hasPrefix("THE FULL QUESTION:") })
+        #expect(updateReq.last?.contains(opening) == true)
+
+        tracer.flush()
+        let events = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
+        let timeline = TraceTimeline(sessionID: tracer.sessionID, events: events, blob: {
+            try? String(contentsOf: tracer.dir.appendingPathComponent("blobs/\($0).txt"), encoding: .utf8)
+        })
+        let update = try #require(timeline.answerUpdate(of: id))
+        #expect(update.fromInstant && update.draft == opening && update.question.contains("three regions"))
+    }
 }
 }

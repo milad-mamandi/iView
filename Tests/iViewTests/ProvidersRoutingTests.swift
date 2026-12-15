@@ -24,17 +24,24 @@ struct ProviderFlavorTests {
         #expect(router.body(for: request, model: "Anthropic/Claude-Haiku-5.5")["reasoning"] as? [String: Bool] == ["enabled": false])
         #expect(router.body(for: request, model: "deepseek/deepseek-v4.1-flash")["reasoning"] as? [String: Bool] == ["enabled": false])
         #expect(router.body(for: request, model: "DeepSeek/DeepSeek-V4.1-Flash-1017")["reasoning"] as? [String: Bool] == ["enabled": false])
-        // Other models keep their default until a setting is verified for them.
+        // Other models keep their default on minimalLatency until verified.
         for model in ["google/gemini-3-flash", "openai/o3", "openai/gpt-5-mini", "anthropic/claude-sonnet-5.5"] {
             #expect(router.body(for: request, model: model)["reasoning"] == nil, "\(model)")
         }
-        // A full answer keeps the model's own reasoning, and other vendors never get the object.
+        // Non-minimalLatency calls send effort on verified Anthropic/DeepSeek models, and other vendors stay nil.
         var full = request
         full.minimalLatency = false
-        #expect(router.body(for: full, model: "anthropic/claude-haiku-5.5")["reasoning"] == nil)
-        #expect(router.body(for: full, model: "deepseek/deepseek-v4.1-flash")["reasoning"] == nil)
+        for model in ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5", "anthropic/claude-opus-5.5", "deepseek/deepseek-v4.1-flash"] {
+            #expect(router.body(for: full, model: model)["reasoning"] as? [String: String] == ["effort": "low"], "\(model)")
+        }
+        var medium = full
+        medium.effort = .medium
+        #expect(router.body(for: medium, model: "deepseek/deepseek-v4.1-flash")["reasoning"] as? [String: String] == ["effort": "medium"])
+        for model in ["google/gemini-3-flash", "openai/o3", "openai/gpt-5-mini"] {
+            #expect(router.body(for: full, model: model)["reasoning"] == nil, "\(model)")
+        }
         #expect(OpenAIProvider(apiKey: "k", flavor: .mistral).body(for: request, model: "claude-haiku")["reasoning"] == nil)
-        #expect(OpenAIProvider(apiKey: "k", flavor: .deepseek).body(for: request, model: "deepseek-v4.1-flash")["reasoning"] == nil)
+        #expect(OpenAIProvider(apiKey: "k", flavor: .deepseek).body(for: full, model: "deepseek-v4.1-flash")["reasoning"] == nil)
     }
 
     @Test func anEmptyReplySaysSo() {
@@ -156,6 +163,22 @@ struct ModelRoutingTests {
                             images: [LLMImage(data: Data([1]))])
         #expect(screen.role == .vision && screen.refineRequest(previous: "x", instruction: "y").messages[0].images.count == 1)
     }
+
+    @Test func instantRequestOmitsPlaybookAndContinuesCleanly() throws {
+        let p = prompt()
+        let plan = p.plan(question: "Tell me about a conflict", mode: .behavioral, isFollowUp: false, previousTier: nil)
+        let instantPrompt = try #require(plan.instant?.messages.first?.text)
+        #expect(!instantPrompt.contains("## MODE:"))
+        #expect(!instantPrompt.contains("CARL"))
+        #expect(instantPrompt.contains(AnswerPrompt.instantInstruction))
+
+        let cont = plan.continueFromInstantRequest(instant: "At Acme two teams wanted opposite thresholds.",
+                                                   question: "Tell me about a conflict and how you resolved it?")
+        let lastMsg = try #require(cont.messages.last?.text)
+        #expect(cont.messages.count == 2)
+        #expect(lastMsg.contains("THE FULL QUESTION: Tell me about a conflict and how you resolved it?"))
+        #expect(lastMsg.contains("At Acme two teams wanted opposite thresholds."))
+    }
 }
 
 extension ReplayerTests {
@@ -172,6 +195,24 @@ extension ReplayerTests {
         let c = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: false).first { $0.answer.id == second }
         #expect(c?.previousTier == .deep && c?.tier == .deep)
         #expect(EvalCase.answer(c!, wanted: "", record: r).answerPlan.tier == .deep)
+    }
+
+    @Test func fromInstantAnswerUpdateReplaysWithContinuationPrompt() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "How would you scale reads across regions?", from: 1, to: 3)
+        let id = b.answer(at: 4, question: "How would you scale reads")
+        let openingHash = b.blob("I'd start with regional read replicas.")
+        b.add(TraceType.answerUpdate, at: 6, answer: id, [
+            "question": "How would you scale reads across regions?",
+            "previous": openingHash,
+            "partial": true,
+            "fromInstant": true,
+        ])
+        let r = RecordedSession(record: nil, timeline: b.timeline).record
+        let c = Replayer.answerCases(RecordedSession(record: r, timeline: b.timeline), flaggedOnly: false).first { $0.answer.id == id }
+        #expect(c?.update?.fromInstant == true)
+        #expect(c?.request.messages.last?.text.contains("I'd start with regional read replicas.") == true)
+        #expect(c?.request.messages.last?.text.contains("THE FULL QUESTION: How would you scale reads across regions?") == true)
     }
 }
 

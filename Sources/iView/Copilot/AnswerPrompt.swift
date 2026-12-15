@@ -29,6 +29,7 @@ struct AnswerPrompt {
     - If it asks several things, answer every part, in the order asked, with a short spoken bridge between them ("And on the second part…"). Never stop after the first.
     - If it asks for more on something I've already answered ("What else?", "Any other examples?"), give only new points: nothing I've already said in this conversation.
     - If the interviewer pushes back, gives a hint, or changes a constraint, never defend a flawed earlier choice: acknowledge it directly, name what breaks or shifts, and pivot cleanly.
+    - Never recycle the same anecdote or debugging story across consecutive unrelated questions; if the conversation already used an example, pick a different one or answer concisely without repeating it.
     """
 
     static let followUpHint = "(This follows up on my previous answer: build on it and keep facts and stories consistent; if the interviewer pushes back, gives a hint, or changes a constraint, acknowledge it openly and pivot the approach rather than defending the earlier one.)"
@@ -62,12 +63,17 @@ struct AnswerPrompt {
         return out
     }
 
-    func user(question: String, mode: InterviewMode, isFollowUp: Bool, extra: String? = nil, hasImages: Bool = false) -> String {
+    private func sharedContext(for query: String) -> String {
         var out = PromptLibrary.ledgerBlock(ledger) + "\n\n"
-        let retrieved = retriever.block(for: question + " " + lastInterviewerLine)
+        let retrieved = retriever.block(for: query)
         if !retrieved.isEmpty { out += retrieved + "\n\n" }
         if !rightNow.isEmpty { out += "## RIGHT NOW (where I am)\n\(rightNow)\n\n" }
         out += "## CONVERSATION SO FAR\n\(conversation.isEmpty ? "(just started)" : conversation)\n\n"
+        return out
+    }
+
+    func user(question: String, mode: InterviewMode, isFollowUp: Bool, extra: String? = nil, hasImages: Bool = false) -> String {
+        var out = sharedContext(for: question + " " + lastInterviewerLine)
         out += "## MODE: \(mode.label)\n\(mode.playbook(settings.answer, codingLanguage: settings.codingLanguage, isFollowUp: isFollowUp))\n\n"
         if hasImages {
             out += "## SCREENSHOTS\nThe attached screenshots show the candidate's screen (problem statement, code editor, quiz or diagram). Read them carefully; they take priority over the transcript for problem details.\n\n"
@@ -77,6 +83,12 @@ struct AnswerPrompt {
             if isFollowUp { out += "\(Self.followUpHint)\n" }
         }
         return out
+    }
+
+    /// Context for the instant opening line: omits the mode playbook so it never commits to CARL or multi-section outlines.
+    func instantUser(question: String) -> String {
+        sharedContext(for: question + " " + lastInterviewerLine)
+            + "## QUESTION TO ANSWER NOW\n\(question)\n"
     }
 
     // MARK: Planning an answer
@@ -92,7 +104,7 @@ struct AnswerPrompt {
         // and a matching ready answer already is the first line.
         let wantsInstant = settings.twoStageAnswers && !isFollowUp && kind == .answer && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
         return AnswerPlan(tier: tier, role: Self.role(for: tier, hasImages: !images.isEmpty), system: sys, user: usr, images: images,
-                          instant: wantsInstant ? Self.instantRequest(system: sys, user: usr) : nil,
+                          instant: wantsInstant ? Self.instantRequest(system: sys, user: instantUser(question: question)) : nil,
                           full: Self.fullRequest(system: sys, user: usr, tier: tier, images: images))
     }
 
@@ -136,8 +148,10 @@ struct AnswerPrompt {
     // MARK: Other copilot requests (all built here so replay and evals test what runs live)
 
     static let instantInstruction = """
-    INSTANT MODE: Write one short, natural sentence the candidate can use to begin answering.
-    Address the question directly using the supplied facts. Omit filler, outlines, bullets and headers.
+    INSTANT MODE: Override all format, length, marker and playbook rules above. Write ONE short, natural spoken \
+    opening sentence (under 25 words) the candidate can say immediately to begin answering. Address the question \
+    directly without committing to a specific multi-step story, count of layers or types, or outline that a fuller \
+    answer might structure differently. Omit bullets, bold headers, ⟪ ⟫ or ⟦ ⟧ markers, and any second sentence.
     """
 
     /// The fast first line, sent alongside the full answer.
@@ -158,6 +172,20 @@ struct AnswerPrompt {
 
     /// The message that asks for an early answer's rewrite (registered with `{question}` in place).
     static func questionUpdateMessage(_ question: String) -> String { "THE FULL QUESTION: \(question)\n\n\(questionUpdateInstruction)" }
+
+    static let instantContinuationInstruction = """
+    The interviewer has now finished asking, and the candidate is already starting to speak this opening line:
+    "{instant}"
+
+    Write the complete answer to the full question above so it continues naturally from that opening and stays \
+    strictly consistent with it (same framing, story, and counts; never contradict it). Return the complete answer \
+    only, in the required format and markers.
+    """
+
+    static func instantContinuationMessage(instant: String, question: String) -> String {
+        "THE FULL QUESTION: \(question)\n\n"
+            + instantContinuationInstruction.replacingOccurrences(of: "{instant}", with: instant)
+    }
 
     static let recapTask = """
     Instead of answering a question, give the candidate a quick recap of the interview so far:
@@ -212,6 +240,15 @@ struct AnswerPlan {
     /// they finished it.
     func updateRequest(draft: String, question: String) -> LLMRequest {
         continuing(draft, with: AnswerPrompt.questionUpdateMessage(question))
+    }
+
+    /// Writes the full answer for a finished question when an early instant line is already on screen
+    /// and the full draft has not started streaming yet.
+    func continueFromInstantRequest(instant: String, question: String) -> LLMRequest {
+        var r = full
+        r.usage = nil
+        r.messages.append(.user(AnswerPrompt.instantContinuationMessage(instant: instant, question: question)))
+        return r
     }
 
     /// The full request, followed by the answer written so far and a new instruction about it.
@@ -271,6 +308,7 @@ enum PromptRegistry {
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
             Entry(name: "copilot.refine", text: AnswerPrompt.refineMessage("{instruction}"), file: answer),
             Entry(name: "copilot.questionUpdate", text: AnswerPrompt.questionUpdateMessage("{question}"), file: answer),
+            Entry(name: "copilot.instantContinuation", text: AnswerPrompt.instantContinuationInstruction, file: answer),
             Entry(name: "copilot.recap", text: AnswerPrompt.recapTask, file: answer),
             Entry(name: "copilot.followUps", text: AnswerPrompt.followUpsTask, file: answer),
             Entry(name: "copilot.verify", text: AnswerPrompt.verifyInstruction, file: answer),

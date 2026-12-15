@@ -10,6 +10,7 @@ struct PromptRegistryTests {
         #expect(PromptRegistry.version == PromptRegistry.version)
         #expect(PromptRegistry.version.count == 8)
         #expect(PromptRegistry.text("copilot.instant") == AnswerPrompt.instantInstruction)
+        #expect(PromptRegistry.text("copilot.instantContinuation") == AnswerPrompt.instantContinuationInstruction)
         #expect(PromptRegistry.text("copilot.voice") == PromptLibrary.spokenVoiceRules)
     }
 
