@@ -76,12 +76,20 @@ struct PromptRegistryTests {
         #expect(QuestionDetector.systemPrompt.contains("- debugging: "))
         #expect(PromptRegistry.text("mode.debugging") != nil)
         #expect(PromptRegistry.text("copilot.followUp") == AnswerPrompt.followUpHint)
-        for mode in [InterviewMode.coding, .debugging, .systemDesign] {
+        for mode in [InterviewMode.technical, .coding, .debugging, .systemDesign] {
             #expect(PromptRegistry.text("mode.\(mode.rawValue).followUp") != nil, "\(mode)")
         }
         #expect(InterviewMode.debugging.defaultTier == .deep && InterviewMode.debugging.getsInstantLine && !InterviewMode.debugging.isDoubleChecked)
 
         let p = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", retriever: Retriever(profile: nil))
+        let techInitial = p.user(question: "How does Snowpipe work?", mode: .technical, isFollowUp: false)
+        let techFollowUp = p.user(question: "What if it fails?", mode: .technical, isFollowUp: true)
+        #expect(techInitial.contains("decision rule") && !techFollowUp.contains("decision rule"))
+        #expect(techFollowUp.contains("without restarting a full overview") && techFollowUp.contains(AnswerPrompt.followUpHint))
+
+        #expect(PromptLibrary.spokenVoiceRules.contains("Never repeat the same canned lead-ins"))
+        #expect(PromptLibrary.spokenVoiceRules.contains("two-way conversation"))
+        #expect(AnswerPrompt.questionRules.contains("Answer the exact thing asked first"))
         let sdInitial = p.user(question: "Design a URL shortener", mode: .systemDesign, isFollowUp: false)
         let sdFollowUp = p.user(question: "What if writes are 100x reads?", mode: .systemDesign, isFollowUp: true)
         #expect(sdInitial.contains("## 1 · Clarify"))
