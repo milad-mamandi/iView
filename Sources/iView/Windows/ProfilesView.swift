@@ -301,6 +301,39 @@ private struct TimeZonePicker: View {
     }
 }
 
+private struct ProfileImportButton: View {
+    let title: String
+    @Binding var error: String?
+    let apply: @MainActor (String, String) -> Void
+    @Local private var importing = false
+    @Local private var importTask: Task<Void, Never>?
+
+    var body: some View {
+        Button(importing ? "Importing…" : title) { importFile() }
+            .disabled(importing)
+            .onDisappear { importTask?.cancel() }
+    }
+
+    private func importFile() {
+        guard let url = DocumentImporter.pickURL() else { return }
+        importing = true
+        error = nil
+        importTask?.cancel()
+        importTask = Task {
+            defer { importing = false }
+            do {
+                let text = try await DocumentImporter.textAsync(from: url)
+                guard !Task.isCancelled else { return }
+                apply(url.lastPathComponent, text)
+            } catch is CancellationError {
+                return
+            } catch let err {
+                error = err.localizedDescription
+            }
+        }
+    }
+}
+
 private struct ResumeTab: View {
     @Binding var profile: Profile
     @Local private var error: String?
@@ -308,7 +341,11 @@ private struct ResumeTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button("Import resume…") { importResume() }
+                ProfileImportButton(title: "Import resume…", error: $error) { name, text in
+                    profile.resumeText = text
+                    profile.resumeFileName = name
+                    ResumeFacts.parse(text).apply(to: &profile) // fills empty basics only
+                }
                 if let f = profile.resumeFileName { Text(f).foregroundStyle(.secondary) }
                 Spacer()
                 Text("\(profile.resumeText.split(whereSeparator: \.isWhitespace).count) words").foregroundStyle(.secondary)
@@ -318,17 +355,6 @@ private struct ResumeTab: View {
                      minHeight: 200, maxHeight: .infinity)
         }
         .padding(.top, 8)
-    }
-
-    private func importResume() {
-        do {
-            if let (name, text) = try DocumentImporter.pickFile() {
-                profile.resumeText = text
-                profile.resumeFileName = name
-                ResumeFacts.parse(text).apply(to: &profile) // fills empty basics only
-                error = nil
-            }
-        } catch { self.error = error.localizedDescription }
     }
 }
 
@@ -342,10 +368,8 @@ private struct JobTab: View {
             HStack {
                 TextField("Job posting URL", text: $profile.jdSourceURL).textFieldStyle(.roundedBorder)
                 Button(fetching ? "Fetching…" : "Fetch") { fetch() }.disabled(fetching || profile.jdSourceURL.isEmpty)
-                Button("Import file…") {
-                    do {
-                        if let (_, text) = try DocumentImporter.pickFile() { profile.jobDescription = text }
-                    } catch { self.error = error.localizedDescription }
+                ProfileImportButton(title: "Import file…", error: $error) { _, text in
+                    profile.jobDescription = text
                 }
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption) }
@@ -491,7 +515,7 @@ private struct DocsTab: View {
                 EmptySection(symbol: "doc.on.doc", title: "No documents yet",
                              message: "Extra context the copilot can use: prepared answers, project write-ups, performance reviews, portfolio notes.") {
                     HStack {
-                        Button("Import File…") { importFile() }
+                        importButton
                         Button("New Note") { newNote() }
                     }
                 }
@@ -501,12 +525,10 @@ private struct DocsTab: View {
         }
     }
 
-    private func importFile() {
-        do {
-            if let (name, text) = try DocumentImporter.pickFile() {
-                profile.extraDocs.append(ContextDoc(name: name, text: text))
-            }
-        } catch { self.error = error.localizedDescription }
+    private var importButton: some View {
+        ProfileImportButton(title: "Import File…", error: $error) { name, text in
+            profile.extraDocs.append(ContextDoc(name: name, text: text))
+        }
     }
 
     private func newNote() { profile.extraDocs.append(ContextDoc(name: "Note", text: "")) }
@@ -517,7 +539,7 @@ private struct DocsTab: View {
                 Text("Extra context: prepared answers, project write-ups, performance reviews, portfolio notes.")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Import File…") { importFile() }
+                importButton
                 Button("New Note") { newNote() }
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption) }
