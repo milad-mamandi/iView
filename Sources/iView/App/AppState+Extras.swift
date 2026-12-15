@@ -33,6 +33,12 @@ extension AppState {
         )
     }
 
+    private func pickAndRememberRegion() async -> ScreenRegion? {
+        guard let picked = await RegionSelector.select() else { return nil }
+        lastCaptureRegion = picked
+        return picked
+    }
+
     func queueScreenshot(region: Bool = false) async {
         guard !capturing else { return }
         guard queuedShots.count < Self.maxScreenshots else {
@@ -44,9 +50,8 @@ extension AppState {
         do {
             let selectedRegion: ScreenRegion?
             if region {
-                guard let picked = await RegionSelector.select() else { return }
+                guard let picked = await pickAndRememberRegion() else { return }
                 selectedRegion = picked
-                lastCaptureRegion = picked
             } else {
                 selectedRegion = nil
             }
@@ -56,6 +61,7 @@ extension AppState {
                 return
             }
             queuedShots.append(shot)
+            if region { queuedHasRegion = true }
             Trace.log(TraceType.uiAction, [
                 "action": "queueScreenshot",
                 "region": .bool(region),
@@ -88,23 +94,23 @@ extension AppState {
                     case .full, .queueOnly:
                         selectedRegion = nil
                     case .region:
-                        guard let picked = await RegionSelector.select() else { return }
+                        guard let picked = await pickAndRememberRegion() else { return }
                         selectedRegion = picked
-                        lastCaptureRegion = picked
                     case .lastRegion:
                         if let last = lastCaptureRegion {
                             selectedRegion = last
                         } else {
-                            guard let picked = await RegionSelector.select() else { return }
+                            guard let picked = await pickAndRememberRegion() else { return }
                             selectedRegion = picked
-                            lastCaptureRegion = picked
                         }
                     }
                     extra = try await captureScreen(region: selectedRegion)
                 }
                 let images = queuedShots + (extra.map { [$0] } ?? [])
                 guard !images.isEmpty else { return }
+                let hadQueuedRegion = queuedHasRegion
                 queuedShots = []
+                queuedHasRegion = false
                 let totalBytes = images.reduce(0) { $0 + $1.data.count }
                 Trace.log(TraceType.uiAction, [
                     "action": "analyzeScreen",
@@ -113,10 +119,14 @@ extension AppState {
                     "images": .n(images.count),
                     "bytes": .n(totalBytes),
                 ])
+                let usedRegion = captureMode == .region
+                    || captureMode == .lastRegion
+                    || (captureMode == .queueOnly && hadQueuedRegion)
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
                                     mode: copilot.modeLock ?? task.defaultMode, isFollowUp: false, kind: .screen,
                                     images: images, extra: task.instruction, trigger: .screen,
-                                    effortOverride: task.effortOverride)
+                                    effortOverride: task.effortOverride, maxTokensOverride: task.maxTokensOverride,
+                                    screenWasRegion: usedRegion)
             } catch { show(.error, error.localizedDescription) }
         }
     }

@@ -108,6 +108,7 @@ final class AppState {
     static let maxScreenshots = 10
     /// Screenshots queued with the add-screenshot hotkey (memory only, never saved).
     var queuedShots: [LLMImage] = []
+    var queuedHasRegion = false
     var capturing = false
     var lastCaptureRegion: ScreenRegion? = nil
 
@@ -389,6 +390,7 @@ final class AppState {
         openRouterKeyTask = nil
         openRouterKeyInfo = nil
         queuedShots = []
+        queuedHasRegion = false
         lastCaptureRegion = nil
         priorRounds = []
         localFacts = nil

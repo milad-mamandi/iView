@@ -166,8 +166,17 @@ struct ModelRoutingTests {
 
         let hint = p.plan(question: "Screen · Next hint", mode: ScreenTask.hint.defaultMode, kind: .screen, isFollowUp: false,
                           previousTier: nil, extra: ScreenTask.hint.instruction,
-                          images: [LLMImage(data: Data([1]))], effortOverride: ScreenTask.hint.effortOverride)
+                          images: [LLMImage(data: Data([1]))],
+                          effortOverride: ScreenTask.hint.effortOverride,
+                          maxTokensOverride: ScreenTask.hint.maxTokensOverride)
         #expect(hint.role == .vision && hint.full.effort == .low && hint.full.maxTokens == 1_500)
+
+        let design = p.plan(question: "Screen · Architecture / Draw", mode: ScreenTask.design.defaultMode, kind: .screen, isFollowUp: false,
+                            previousTier: nil, extra: ScreenTask.design.instruction,
+                            images: [LLMImage(data: Data([1]))],
+                            effortOverride: ScreenTask.design.effortOverride,
+                            maxTokensOverride: ScreenTask.design.maxTokensOverride)
+        #expect(design.role == .vision && design.full.effort == .low && design.full.maxTokens == 4_000)
         #expect(ScreenTask.design.defaultMode == .systemDesign)
         #expect(PromptRegistry.text("screen.design") == ScreenTask.design.instruction)
     }

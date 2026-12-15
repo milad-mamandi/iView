@@ -17,6 +17,7 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var verification: String?
     var refinements: [String] = []
     var screenshotCount = 0
+    var screenWasRegion = false
     /// The tier and model that wrote the full answer (shown on the answer card).
     var tier: AnswerTier?
     var model: String?
@@ -30,7 +31,7 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     static let consistent = "✓ Consistent with your resume and earlier claims"
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount, tier, model
+        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount, screenWasRegion, tier, model
     }
 }
 
@@ -52,6 +53,7 @@ extension CopilotAnswer {
         verification = try? c.decode(String.self, forKey: .verification)
         refinements = (try? c.decode([String].self, forKey: .refinements)) ?? []
         screenshotCount = (try? c.decode(Int.self, forKey: .screenshotCount)) ?? 0
+        screenWasRegion = (try? c.decode(Bool.self, forKey: .screenWasRegion)) ?? false
         tier = try? c.decode(AnswerTier.self, forKey: .tier)
         model = try? c.decode(String.self, forKey: .model)
     }
@@ -344,7 +346,8 @@ final class Copilot {
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
                      trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil,
-                     effortOverride: LLMEffort? = nil) -> UUID {
+                     effortOverride: LLMEffort? = nil, maxTokensOverride: Int? = nil,
+                     screenWasRegion: Bool = false) -> UUID {
         if trigger == .manual || trigger == .screen {
             classifyTask?.cancel()
             earlyRecheck?.cancel()
@@ -357,11 +360,13 @@ final class Copilot {
         logTeleprompter()
         adopt(host.sessionContext.profile)
         answer.screenshotCount = images.count
+        answer.screenWasRegion = screenWasRegion
         // A prepared answer that matches the question shows instantly as the first line (not before a quiz answer).
         let ready = kind == .answer && mode.getsInstantLine ? ReadyAnswers.match(question, in: readyAnswers) : nil
         let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
-                                                   images: images, hasReadyAnswer: ready != nil, effortOverride: effortOverride)
+                                                   images: images, hasReadyAnswer: ready != nil,
+                                                   effortOverride: effortOverride, maxTokensOverride: maxTokensOverride)
         answer.tier = plan.tier
         answer.model = host.llm.model(plan.role).model
         Trace.log(TraceType.answerStart, answerID: answer.id, [

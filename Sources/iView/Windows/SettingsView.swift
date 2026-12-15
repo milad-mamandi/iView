@@ -778,6 +778,7 @@ private struct OverlaySettings: View {
 private struct ShortcutSettings: View {
     @Environment(AppState.self) private var state
     @Local private var recording: HotkeyAction?
+    @Local private var justCancelledAction: HotkeyAction?
     @Local private var monitor: Any?
     @Local private var resignObserver: Any?
     @Local private var activeObserver: Any?
@@ -874,7 +875,13 @@ private struct ShortcutSettings: View {
                         .foregroundStyle(.orange)
                         .help(duplicate ? "This shortcut is already used by another action" : "May clash with \(clash ?? "")")
                 }
-                Button { recording == action ? stopRecording() : startRecording(action) } label: {
+                Button {
+                    if justCancelledAction == action {
+                        justCancelledAction = nil
+                        return
+                    }
+                    recording == action ? stopRecording() : startRecording(action)
+                } label: {
                     Group {
                         if recording == action {
                             Text("Press keys or mouse…").foregroundStyle(Color.accentColor)
@@ -922,8 +929,15 @@ private struct ShortcutSettings: View {
         }
     }
 
+    private func commitRecording(_ combo: KeyCombo, for action: HotkeyAction) {
+        state.settings.hotkeys[action] = combo
+        state.settings.disabledHotkeys.remove(action)
+        stopRecording()
+    }
+
     private func startRecording(_ action: HotkeyAction) {
         stopRecording()
+        justCancelledAction = nil
         recording = action
         HotkeyManager.shared.suspend()
         resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
@@ -934,35 +948,30 @@ private struct ShortcutSettings: View {
             let mods = HotkeyManager.carbonModifiers(event.modifierFlags)
             switch event.type {
             case .keyDown:
-                if event.keyCode == 53 { stopRecording(); return nil } // Escape cancels
+                if UInt32(event.keyCode) == KeyCombo.escapeKeyCode { stopRecording(); return nil }
                 let combo = KeyCombo(keyCode: UInt32(event.keyCode), modifiers: mods)
                 guard combo.isValid else { NSSound.beep(); return nil }
-                state.settings.hotkeys[action] = combo
-                state.settings.disabledHotkeys.remove(action)
-                stopRecording()
+                commitRecording(combo, for: action)
                 return nil
             case .otherMouseDown:
-                state.settings.hotkeys[action] = KeyCombo.mouse(event.buttonNumber, modifiers: mods)
-                state.settings.disabledHotkeys.remove(action)
-                stopRecording()
+                commitRecording(KeyCombo.mouse(event.buttonNumber, modifiers: mods), for: action)
                 return nil
             case .rightMouseDown:
                 if (mods & nonShift) != 0 {
-                    state.settings.hotkeys[action] = KeyCombo.mouse(1, modifiers: mods)
-                    state.settings.disabledHotkeys.remove(action)
-                    stopRecording()
+                    commitRecording(KeyCombo.mouse(1, modifiers: mods), for: action)
                 } else {
                     stopRecording()
                 }
                 return nil
             case .leftMouseDown:
                 if (mods & nonShift) != 0 {
-                    state.settings.hotkeys[action] = KeyCombo.mouse(0, modifiers: mods)
-                    state.settings.disabledHotkeys.remove(action)
-                    stopRecording()
+                    commitRecording(KeyCombo.mouse(0, modifiers: mods), for: action)
                     return nil
                 }
+                let cancelled = recording
                 stopRecording()
+                justCancelledAction = cancelled
+                DispatchQueue.main.async { justCancelledAction = nil }
                 return event
             default:
                 return event

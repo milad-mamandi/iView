@@ -169,7 +169,10 @@ struct ScreenButtons: View {
                     Button("Analyze Queue Only (\(state.queuedShots.count))") {
                         state.analyzeScreen(.analyze, captureMode: .queueOnly)
                     }
-                    Button("Clear \(state.queuedShots.count) Queued Screenshots") { state.queuedShots = [] }
+                    Button("Clear \(state.queuedShots.count) Queued Screenshots") {
+                        state.queuedShots = []
+                        state.queuedHasRegion = false
+                    }
                 }
                 Divider()
                 ForEach(ScreenTask.allCases) { t in
@@ -514,7 +517,7 @@ struct CodeBlock: View {
         } ?? ""
         let body = lines.dropFirst().filter { !$0.hasPrefix("```") }.joined(separator: "\n")
         if ["diagram", "arch", "architecture"].contains(lang), let diagram = ArchDiagram.parse(body) {
-            DiagramBlock(diagram: diagram, raw: body)
+            DiagramBlock(diagram: diagram)
         } else {
             ZStack(alignment: .topTrailing) {
                 ScrollView(.horizontal) {
@@ -606,7 +609,9 @@ private struct RefineChips: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(screenTasks) { t in
-                        Button(t.label) { state.analyzeScreen(t) }.chip(OV.accent)
+                        Button(t.label) {
+                            state.analyzeScreen(t, captureMode: answer.screenWasRegion ? .lastRegion : .full)
+                        }.chip(OV.accent)
                     }
                 }
             }

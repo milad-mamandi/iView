@@ -50,9 +50,9 @@ final class RegionSelector {
         }
 
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let code = event.keyCode
+            let code = UInt32(event.keyCode)
             let cancelled = MainActor.assumeIsolated {
-                guard code == 53 else { return false }
+                guard code == KeyCombo.escapeKeyCode else { return false }
                 self?.finish(nil)
                 return true
             }

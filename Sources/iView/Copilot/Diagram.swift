@@ -158,19 +158,37 @@ struct ArchDiagram: Equatable, Sendable {
         return ArchDiagram(nodes: orderedNodes, edges: edges)
     }
 
+    private struct DelimiterDepth {
+        var paren = 0, bracket = 0, brace = 0, angle = 0
+        var sawDelimiter = false
+
+        var isTopLevel: Bool { paren == 0 && bracket == 0 && brace == 0 && angle == 0 }
+
+        mutating func update(for ch: Character) -> Bool {
+            switch ch {
+            case "(": paren += 1; sawDelimiter = true
+            case ")": paren = max(0, paren - 1); return paren == 0
+            case "[": bracket += 1; sawDelimiter = true
+            case "]": bracket = max(0, bracket - 1); return bracket == 0
+            case "{": brace += 1; sawDelimiter = true
+            case "}": brace = max(0, brace - 1); return brace == 0
+            case "<": angle += 1; sawDelimiter = true
+            case ">": angle = max(0, angle - 1); return angle == 0
+            default: break
+            }
+            return false
+        }
+    }
+
     private static func findArrows(in line: String) -> [ArrowToken] {
-        // Match `<->`, `-->`, `->`, `→` with optional Mermaid-style `|label|`, ignoring arrows inside brackets/parens.
+        // Match `<->`, `-->`, `->`, `→` with optional Mermaid-style `|label|`, ignoring arrows inside delimiters.
         var result: [ArrowToken] = []
         var i = line.startIndex
-        var parenDepth = 0
-        var bracketDepth = 0
-        var braceDepth = 0
-        var angleDepth = 0
+        var depth = DelimiterDepth()
 
         while i < line.endIndex {
             let ch = line[i]
-            // Check arrows only at top level (outside delimiters).
-            if parenDepth == 0 && bracketDepth == 0 && braceDepth == 0 && angleDepth == 0 {
+            if depth.isTopLevel {
                 let rest = line[i...]
                 let matched: (String, EdgeStyle)? =
                     rest.hasPrefix("<->") ? ("<->", .bidirectional) :
@@ -195,17 +213,7 @@ struct ArchDiagram: Equatable, Sendable {
                     continue
                 }
             }
-            switch ch {
-            case "(": parenDepth += 1
-            case ")": parenDepth = max(0, parenDepth - 1)
-            case "[": bracketDepth += 1
-            case "]": bracketDepth = max(0, bracketDepth - 1)
-            case "{": braceDepth += 1
-            case "}": braceDepth = max(0, braceDepth - 1)
-            case "<": angleDepth += 1
-            case ">": angleDepth = max(0, angleDepth - 1)
-            default: break
-            }
+            _ = depth.update(for: ch)
             i = line.index(after: i)
         }
         return result
@@ -213,28 +221,14 @@ struct ArchDiagram: Equatable, Sendable {
 
     private static func splitTrailingEdgeLabel(_ raw: String) -> (nodePart: String, label: String?)? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        var parenDepth = 0
-        var bracketDepth = 0
-        var braceDepth = 0
-        var angleDepth = 0
-        var sawDelimiter = false
+        var depth = DelimiterDepth()
         var lastClose: String.Index?
 
         for idx in s.indices {
-            switch s[idx] {
-            case "(": parenDepth += 1; sawDelimiter = true
-            case ")": parenDepth = max(0, parenDepth - 1); if parenDepth == 0 { lastClose = idx }
-            case "[": bracketDepth += 1; sawDelimiter = true
-            case "]": bracketDepth = max(0, bracketDepth - 1); if bracketDepth == 0 { lastClose = idx }
-            case "{": braceDepth += 1; sawDelimiter = true
-            case "}": braceDepth = max(0, braceDepth - 1); if braceDepth == 0 { lastClose = idx }
-            case "<": angleDepth += 1; sawDelimiter = true
-            case ">": angleDepth = max(0, angleDepth - 1); if angleDepth == 0 { lastClose = idx }
-            default: break
-            }
+            if depth.update(for: s[idx]) { lastClose = idx }
         }
 
-        let searchStart = (sawDelimiter ? lastClose.map { s.index(after: $0) } : nil) ?? s.startIndex
+        let searchStart = (depth.sawDelimiter ? lastClose.map { s.index(after: $0) } : nil) ?? s.startIndex
         if let colon = s[searchStart...].range(of: ":") {
             let left = String(s[..<colon.lowerBound]).trimmingCharacters(in: .whitespaces)
             let right = String(s[colon.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -395,26 +389,20 @@ struct ArchDiagram: Equatable, Sendable {
         }
         let originalRank = Dictionary(uniqueKeysWithValues: nodes.enumerated().map { ($0.element.id, $0.offset) })
 
-        for _ in 0..<3 {
-            for l in 1..<layerCount {
-                byLayer[l].sort { a, b in
-                    let avgA = barycenter(incoming[a.id] ?? [], rowIndex: rowIndex, fallback: Double(originalRank[a.id] ?? 0))
-                    let avgB = barycenter(incoming[b.id] ?? [], rowIndex: rowIndex, fallback: Double(originalRank[b.id] ?? 0))
-                    if avgA != avgB { return avgA < avgB }
-                    return (originalRank[a.id] ?? 0) < (originalRank[b.id] ?? 0)
-                }
-                for (r, n) in byLayer[l].enumerated() { rowIndex[n.id] = Double(r) }
+        func sortLayer(_ layerIndex: Int, neighbors: [String: [String]]) {
+            byLayer[layerIndex].sort { a, b in
+                let avgA = barycenter(neighbors[a.id] ?? [], rowIndex: rowIndex, fallback: Double(originalRank[a.id] ?? 0))
+                let avgB = barycenter(neighbors[b.id] ?? [], rowIndex: rowIndex, fallback: Double(originalRank[b.id] ?? 0))
+                if avgA != avgB { return avgA < avgB }
+                return (originalRank[a.id] ?? 0) < (originalRank[b.id] ?? 0)
             }
+            for (r, n) in byLayer[layerIndex].enumerated() { rowIndex[n.id] = Double(r) }
+        }
+
+        for _ in 0..<3 {
+            for l in 1..<layerCount { sortLayer(l, neighbors: incoming) }
             if layerCount > 1 {
-                for l in stride(from: layerCount - 2, through: 0, by: -1) {
-                    byLayer[l].sort { a, b in
-                        let avgA = barycenter(outgoing[a.id] ?? [], rowIndex: rowIndex, fallback: Double(originalRank[a.id] ?? 0))
-                        let avgB = barycenter(outgoing[b.id] ?? [], rowIndex: rowIndex, fallback: Double(originalRank[b.id] ?? 0))
-                        if avgA != avgB { return avgA < avgB }
-                        return (originalRank[a.id] ?? 0) < (originalRank[b.id] ?? 0)
-                    }
-                    for (r, n) in byLayer[l].enumerated() { rowIndex[n.id] = Double(r) }
-                }
+                for l in stride(from: layerCount - 2, through: 0, by: -1) { sortLayer(l, neighbors: outgoing) }
             }
         }
 
@@ -460,8 +448,8 @@ struct ArchDiagram: Equatable, Sendable {
             }
         }
 
-        let width: CGFloat
-        let height: CGFloat
+        var width: CGFloat
+        var height: CGFloat
         if orientation == .horizontal {
             width = padding * 2 + CGFloat(layerCount) * boxSize.width + CGFloat(max(0, layerCount - 1)) * layerGap
             height = padding * 2 + totalCrossSpan
@@ -565,6 +553,43 @@ struct ArchDiagram: Equatable, Sendable {
             ))
         }
 
+        // Expand and shift canvas bounds if self-loops, skip-edges, or back-edges extend outside node bounds.
+        var minX = placedNodes.map(\.frame.minX).min() ?? padding
+        var minY = placedNodes.map(\.frame.minY).min() ?? padding
+        var maxX = placedNodes.map(\.frame.maxX).max() ?? width
+        var maxY = placedNodes.map(\.frame.maxY).max() ?? height
+        for pe in placedEdges {
+            let pts = [pe.start, pe.end, pe.control1, pe.control2, pe.labelPoint]
+            for pt in pts {
+                minX = min(minX, pt.x - 12)
+                minY = min(minY, pt.y - 12)
+                maxX = max(maxX, pt.x + 12)
+                maxY = max(maxY, pt.y + 12)
+            }
+        }
+        let shiftX = max(0, padding - minX)
+        let shiftY = max(0, padding - minY)
+        if shiftX > 0 || shiftY > 0 {
+            placedNodes = placedNodes.map {
+                var n = $0
+                n.frame = n.frame.offsetBy(dx: shiftX, dy: shiftY)
+                return n
+            }
+            placedEdges = placedEdges.map {
+                var e = $0
+                e.start = CGPoint(x: e.start.x + shiftX, y: e.start.y + shiftY)
+                e.end = CGPoint(x: e.end.x + shiftX, y: e.end.y + shiftY)
+                e.control1 = CGPoint(x: e.control1.x + shiftX, y: e.control1.y + shiftY)
+                e.control2 = CGPoint(x: e.control2.x + shiftX, y: e.control2.y + shiftY)
+                e.labelPoint = CGPoint(x: e.labelPoint.x + shiftX, y: e.labelPoint.y + shiftY)
+                return e
+            }
+            maxX += shiftX
+            maxY += shiftY
+        }
+        width = max(width, maxX + padding)
+        height = max(height, maxY + padding)
+
         return Layout(
             orientation: orientation,
             size: CGSize(width: max(220, width), height: max(100, height)),
@@ -573,34 +598,33 @@ struct ArchDiagram: Equatable, Sendable {
         )
     }
 
+    private enum VisitState { case unvisited, visiting, done }
+
     private func assignLayers() -> [String: Int] {
-        var adj: [String: [String]] = [:]
         var indegree: [String: Int] = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, 0) })
         for e in edges where e.from != e.to {
-            adj[e.from, default: []].append(e.to)
             indegree[e.to, default: 0] += 1
         }
 
         // Identify back-edges via DFS so cycles cannot cause infinite layer relaxation.
-        var state: [String: Int] = [:] // 0 = unvisited, 1 = visiting, 2 = done
+        var state: [String: VisitState] = [:]
         var backEdges: Set<Int> = []
 
         func dfs(_ u: String) {
-            state[u] = 1
+            state[u] = .visiting
             for e in edges where e.from == u && e.from != e.to {
-                let s = state[e.to] ?? 0
-                if s == 1 {
-                    backEdges.insert(e.id)
-                } else if s == 0 {
-                    dfs(e.to)
+                switch state[e.to] ?? .unvisited {
+                case .visiting: backEdges.insert(e.id)
+                case .unvisited: dfs(e.to)
+                case .done: break
                 }
             }
-            state[u] = 2
+            state[u] = .done
         }
 
         // Start DFS from roots first, then any disconnected/pure-cycle nodes in declaration order.
-        for n in nodes where (indegree[n.id] ?? 0) == 0 && (state[n.id] ?? 0) == 0 { dfs(n.id) }
-        for n in nodes where (state[n.id] ?? 0) == 0 { dfs(n.id) }
+        for n in nodes where (indegree[n.id] ?? 0) == 0 && (state[n.id] ?? .unvisited) == .unvisited { dfs(n.id) }
+        for n in nodes where (state[n.id] ?? .unvisited) == .unvisited { dfs(n.id) }
 
         var layer: [String: Int] = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, 0) })
         let dagEdges = edges.filter { $0.from != $0.to && !backEdges.contains($0.id) }

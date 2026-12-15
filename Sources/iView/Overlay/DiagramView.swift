@@ -4,7 +4,6 @@ import SwiftUI
 /// or as aligned Unicode ASCII (for quick copy-paste or terminal/text readability).
 struct DiagramBlock: View {
     let diagram: ArchDiagram
-    let raw: String
     @Local private var showASCII = false
 
     var body: some View {
@@ -18,11 +17,11 @@ struct DiagramBlock: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 HStack(spacing: 2) {
-                    modeButton("Visual", active: !showASCII) { showASCII = false }
-                    modeButton("ASCII", active: showASCII) { showASCII = true }
+                    Button("Visual") { showASCII = false }.segmentTab(selected: !showASCII)
+                    Button("ASCII") { showASCII = true }.segmentTab(selected: showASCII)
                 }
                 .padding(2)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.05)))
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(OV.well))
                 CopyIconButton(text: diagram.ascii(), tip: "Copy ASCII diagram")
             }
 
@@ -47,16 +46,6 @@ struct DiagramBlock: View {
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
-    }
-
-    private func modeButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.system(size: 10, weight: active ? .semibold : .medium))
-            .foregroundStyle(active ? OV.text : OV.dim)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 4.5, style: .continuous).fill(active ? Color.white.opacity(0.14) : .clear))
     }
 
     private func drawEdges(_ edges: [ArchDiagram.PlacedEdge], in context: inout GraphicsContext) {

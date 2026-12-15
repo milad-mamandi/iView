@@ -21,6 +21,7 @@ import AppKit
         #expect(KeyCombo(keyCode: UInt32(kVK_ANSI_W), modifiers: UInt32(cmdKey)).knownClash != nil) // Close tab/window
         #expect(KeyCombo(keyCode: UInt32(kVK_ANSI_I), modifiers: UInt32(optionKey | cmdKey)).knownClash != nil) // Chrome DevTools
         #expect(KeyCombo(keyCode: UInt32(kVK_LeftArrow), modifiers: UInt32(controlKey)).knownClash != nil) // macOS Spaces
+        #expect(KeyCombo(keyCode: UInt32(kVK_Tab), modifiers: UInt32(controlKey | shiftKey)).knownClash != nil) // Chrome Previous Tab
         #expect(KeyCombo.ctrlOpt(kVK_ANSI_S).knownClash == nil)
         #expect(KeyCombo.mouse(3).knownClash == nil)
     }

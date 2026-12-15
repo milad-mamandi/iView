@@ -96,6 +96,16 @@ struct CompatibilityTests {
 
         let unsafeMouse = try decode(AppSettings.self, #"{"hotkeys":{"answer":{"keyCode":0,"modifiers":0,"mouseButton":0}}}"#)
         #expect(unsafeMouse.hotkeys[.answer] == AppSettings.defaultHotkeys[.answer])
+
+        let partialDisabled = try decode(AppSettings.self, #"{"disabledHotkeys":[123,"recap","unknownAction"]}"#)
+        #expect(partialDisabled.disabledHotkeys == [.recap])
+
+        let legacyScreen = try decode(CopilotAnswer.self, #"{"kind":"screen","question":"Screen · Analyze","full":"ok"}"#)
+        #expect(!legacyScreen.screenWasRegion)
+        var regionScreen = CopilotAnswer(kind: .screen, question: "Screen · Analyze", mode: .systemDesign)
+        regionScreen.screenWasRegion = true
+        let rtScreen = try Store.decoder.decode(CopilotAnswer.self, from: Store.encoder.encode(regionScreen))
+        #expect(rtScreen.screenWasRegion)
     }
 
     @Test func screenshotQualityDecodesTolerantly() throws {

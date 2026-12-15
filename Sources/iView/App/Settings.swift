@@ -349,6 +349,7 @@ struct KeyCombo: Codable, Hashable {
     }
 
     static let nonShiftModifierMask = UInt32(cmdKey | optionKey | controlKey)
+    static let escapeKeyCode = UInt32(kVK_Escape)
 
     var isValid: Bool {
         if let button = mouseButton {
@@ -436,6 +437,11 @@ struct KeyCombo: Codable, Hashable {
                 kVK_DownArrow: "macOS App Windows",
                 kVK_Tab: "Chrome Next Tab",
                 kVK_Space: "macOS Input Source",
+            ]
+            if let hit = map[code] { return hit }
+        } else if mods == (ctrl | shift) {
+            let map: [Int: String] = [
+                kVK_Tab: "Chrome Previous Tab",
             ]
             if let hit = map[code] { return hit }
         } else if mods == (ctrl | cmd) {
@@ -634,8 +640,8 @@ struct AppSettings: Codable, Equatable {
             }
         }
         for action in HotkeyAction.allCases where hotkeys[action] == nil { hotkeys[action] = d.hotkeys[action] }
-        let disabledRaw = (try? c.decode([String].self, forKey: .disabledHotkeys)) ?? []
-        disabledHotkeys = Set(disabledRaw.compactMap(HotkeyAction.init(rawValue:)))
+        let disabledRaw = (try? c.decode([Lossy<String>].self, forKey: .disabledHotkeys)) ?? []
+        disabledHotkeys = Set(disabledRaw.compactMap { $0.value.flatMap(HotkeyAction.init(rawValue:)) })
         hotkeyDefaultsVersion = 1
         activeProfileID = try? c.decode(UUID.self, forKey: .activeProfileID)
         captureDisplayID = try? c.decode(UInt32.self, forKey: .captureDisplayID)

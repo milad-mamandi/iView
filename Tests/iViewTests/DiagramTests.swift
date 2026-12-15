@@ -72,6 +72,13 @@ import CoreGraphics
             }
         }
 
+        let bounds = CGRect(origin: .zero, size: layout.size)
+        for edge in layout.edges {
+            for pt in [edge.start, edge.end, edge.control1, edge.control2, edge.labelPoint] {
+                #expect(bounds.contains(pt), "Edge point \(pt) should lie inside \(bounds)")
+            }
+        }
+
         let wide = try #require(ArchDiagram.parse("(Client) -> [Notification Service | Async Fanout]")).layout()
         #expect(wide.nodes.allSatisfy { $0.frame.width > 110 && $0.frame.width <= 164 })
 

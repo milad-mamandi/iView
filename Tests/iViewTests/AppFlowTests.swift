@@ -94,6 +94,29 @@ extension DataFolderTests {
         #expect(app.queuedShots.isEmpty)
     }
 
+    @Test func screenDesignQueueFlowSupportsStagesCopyAndRefinement() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1), responder: { _, req in
+            if req.messages.count > 1 {
+                return "## 1 · Diagram\n```diagram\n(Client) -> [API] -> [(DB)]\n```"
+            }
+            return "## 1 · Clarify\n- Check QPS\n## 2 · Diagram\n```diagram\n(Client) -> [API]\n```"
+        })
+        app.queuedShots = [LLMImage(data: Data([1, 2, 3]))]
+        app.queuedHasRegion = true
+        app.analyzeScreen(.design, captureMode: .queueOnly)
+        try await waitUntil { app.copilot.current?.status == .done }
+        let answer = try #require(app.copilot.current)
+        #expect(answer.kind == .screen && answer.mode == .systemDesign && answer.screenWasRegion)
+        #expect(answer.canRefine && answer.canCopy && answer.supportsStages)
+        #expect(!app.queuedHasRegion && app.queuedShots.isEmpty)
+
+        app.copilot.refine("add database")
+        try await waitUntil { app.copilot.current?.status == .done && app.copilot.current?.refinements == ["add database"] }
+        #expect(app.copilot.current?.full.contains("[(DB)]") == true)
+    }
+
     @Test func sayNextAppearsWhenTheCandidateStalls() async throws {
         useFreshDataDir()
         let app = AppState()

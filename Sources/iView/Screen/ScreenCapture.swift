@@ -195,7 +195,15 @@ enum ScreenTask: String, CaseIterable, Identifiable {
     }
 
     var effortOverride: LLMEffort? {
-        self == .hint ? .low : nil
+        (self == .hint || self == .design) ? .low : nil
+    }
+
+    var maxTokensOverride: Int? {
+        switch self {
+        case .hint: 1_500
+        case .design: 4_000
+        default: nil
+        }
     }
 
     var instruction: String {

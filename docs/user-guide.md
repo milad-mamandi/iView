@@ -97,7 +97,7 @@ Before the first answer, the card shows what to do next (including a shortcut to
 
 ## Hotkeys
 
-They work everywhere, even while your call app is focused. Defaults use `⌃⌥` (`Ctrl+Opt`) so they never clash with macOS or Chrome shortcuts (existing installs on the old `⇧⌘` defaults migrate automatically unless customized). You can rebind, disable, or reset any shortcut in **Settings → Shortcuts** — including keyboard combos, F-keys, or **mouse buttons** (Middle Click, Mouse 4/5 side buttons, or modifier + click).
+They work everywhere, even while your call app is focused. Defaults use `⌃⌥` (`Ctrl+Opt`) so they never clash with macOS or Chrome shortcuts (existing installs on the old `⇧⌘` defaults migrate automatically unless customized; if you use macOS VoiceOver, rebind `⌃⌥` actions in Settings → Shortcuts). You can rebind, disable, or reset any shortcut in **Settings → Shortcuts** — including keyboard combos, F-keys, or **mouse buttons** (Middle Click, Mouse 4/5 side buttons, or modifier + click).
 
 When you bind a mouse button, granting **Accessibility** lets iView swallow that click so Mouse 4/5 doesn't also trigger Chrome Back/Forward (without Accessibility, mouse shortcuts still fire iView via fallback monitors). Settings → Shortcuts also flags any binding that collides with another action or a common macOS/Chrome shortcut.
 
