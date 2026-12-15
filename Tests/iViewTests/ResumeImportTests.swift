@@ -1,5 +1,9 @@
 import Testing
 import Foundation
+import AppKit
+import CoreML
+import PDFKit
+import Vision
 @testable import iView
 
 /// Importing resumes: DOCX parts the system importer drops, PDF ligatures, and the basics read
@@ -139,6 +143,81 @@ struct PDFTextTests {
         let imported = try DocumentImporter.text(from: file)
         #expect(imported.contains("Staff Engineer") && imported.contains("Build reliable systems & APIs."))
     }
+
+    @Test func brokenPunctuationIsRepairedFromOCR() {
+        #expect(PDFText.repairLigatures("automating end\u{FFFD}to-end ML workflows", ocrText: "automating end-to-end ML workflows")
+                == "automating end-to-end ML workflows")
+        #expect(PDFText.repairLigatures("don\u{FFFD}t skip", ocrText: "don't skip") == "don't skip")
+        #expect(PDFText.repairLigatures("foo\u{FFFD}bar", ocrText: "foo9bar") == "foofibar")
+    }
+
+    @Test func standaloneBrokenGlyphsDoNotTriggerOCR() {
+        #expect(!PDFText.needsOCRForRepair("\u{F0B7} Led migration\n\u{E001} test@example.com"))
+        #expect(PDFText.needsOCRForRepair("automating end\u{FFFD}to-end ML workflows"))
+        #expect(PDFText.needsOCRForRepair("data pla\u{0}orms"))
+    }
+
+    @MainActor
+    @Test func scannedPDFExtractsViaCPUOCR() async throws {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        PDFText.configureComputeDevice(for: request)
+        for (stage, devices) in try request.supportedComputeStageDevices where devices.contains(where: {
+            if case .cpu = $0 { return true }
+            return false
+        }) {
+            let selected = try #require(request.computeDevice(for: stage))
+            let isCPU: Bool = if case .cpu = selected { true } else { false }
+            #expect(isCPU)
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ocr-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let size = NSSize(width: 612, height: 220)
+        let image = NSImage(size: size)
+        image.lockFocus()
+        NSColor.white.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 22),
+            .foregroundColor: NSColor.black,
+        ]
+        NSString(string: "Marek Kowalski\nSenior Data Engineer").draw(
+            in: NSRect(x: 36, y: 40, width: 540, height: 140),
+            withAttributes: attrs
+        )
+        image.unlockFocus()
+
+        let page = try #require(PDFPage(image: image))
+        let doc = PDFDocument()
+        doc.insert(page, at: 0)
+        let pdfURL = dir.appendingPathComponent("scanned.pdf")
+        try #require(doc.write(to: pdfURL))
+
+        let extracted = try await DocumentImporter.textAsync(from: pdfURL)
+        #expect(extracted.contains("Marek Kowalski"))
+        #expect(extracted.contains("Senior Data Engineer"))
+    }
+
+    @MainActor
+    @Test func pdfWithReplacementCharacterExtractsCleanly() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fffd-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let text = "Marek Kowalski\nExperienced in automating end\u{FFFD}to-end ML workflows"
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 612, height: 792))
+        view.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 12)]))
+        let pdfURL = dir.appendingPathComponent("broken-glyph.pdf")
+        try view.dataWithPDF(inside: view.bounds).write(to: pdfURL)
+
+        let extracted = try await DocumentImporter.textAsync(from: pdfURL)
+        #expect(extracted.contains("Marek Kowalski"))
+        #expect(extracted.contains("ML workflows"))
+        #expect(!extracted.contains("\u{FFFD}"))
+    }
 }
 
 struct ResumeFactsTests {
@@ -225,6 +304,20 @@ struct ResumeFactsTests {
         p.country = "Spain"
         f.apply(to: &p)
         #expect(p.candidateName == "Jane" && p.targetRole == "Engineer" && p.city.isEmpty && p.country == "Spain")
+    }
+
+    @Test func syntheticHeaderWithInlinePipeAndPolishCityParses() {
+        let f = ResumeFacts.parse("""
+        Marek Kowalski
+        Senior Data Engineer | Senior MLOps Engineer | AWS SageMaker
+        marek.example@example.com | Stalowa Wola, Poland | linkedin.com/in/marek-kowalski-123456
+        SUMMARY
+        Senior Data Engineer and MLOps Engineer with 9+ years of experience.
+        """)
+        #expect(f == ResumeFacts(name: "Marek Kowalski", headline: "Senior Data Engineer", city: "Stalowa Wola", region: "", country: "Poland"))
+        var p = Profile()
+        f.apply(to: &p)
+        #expect(LocalFacts(profile: p).timeZone == "Europe/Warsaw")
     }
 }
 
