@@ -72,21 +72,22 @@ struct OpenAIProvider: LLMProvider {
         return body
     }
 
-    /// OpenRouter's reasoning setting for a request that must be fast (question detection, instant lines).
-    /// Claude Haiku thinks by default there: in an eval's 1,690 detection calls it wrote a median of 271
-    /// output tokens (mean 292) for a reply of about 50; 58 calls reached the 600-token cap, and 19 of them
-    /// came back with no reply at all. Both `claude-haiku` and `deepseek-v4.1-flash` are verified to accept
-    /// `{"enabled": false}` on OpenRouter, turning reasoning off for `minimalLatency` calls as `AnthropicProvider`
-    /// does. Other models keep their default: several reject reasoning being turned off, and requests that
-    /// aren't latency-bound keep their default too.
-    /// Model ID substrings verified to accept `reasoning: {"enabled": false}` on OpenRouter.
+    /// OpenRouter's reasoning setting:
+    /// - For latency-critical requests (`minimalLatency == true`: question detection, instant lines), Claude Haiku
+    ///   and DeepSeek V4.1 Flash are verified to accept `{"enabled": false}`, turning reasoning off as
+    ///   `AnthropicProvider` does (without it Haiku averaged 292 output tokens on 50-token detection replies).
+    /// - For non-`minimalLatency` requests (full answers, updates, prep, reports), verified Anthropic and DeepSeek
+    ///   models receive `{"effort": request.effort.rawValue}` so `low`/`medium` effort caps reasoning latency
+    ///   instead of leaving the provider's unbounded default reasoning on.
     private static let openRouterNoReasoningModels = ["claude-haiku", "deepseek-v4.1-flash"]
+    private static let openRouterEffortModels = ["claude-haiku", "claude-sonnet", "claude-opus", "deepseek-v4.1-flash"]
 
     static func openRouterReasoning(model: String, request: LLMRequest) -> [String: Any]? {
-        guard request.minimalLatency else { return nil }
         let lower = model.lowercased()
-        guard openRouterNoReasoningModels.contains(where: lower.contains) else { return nil }
-        return ["enabled": false]
+        if request.minimalLatency {
+            return openRouterNoReasoningModels.contains(where: lower.contains) ? ["enabled": false] : nil
+        }
+        return openRouterEffortModels.contains(where: lower.contains) ? ["effort": request.effort.rawValue] : nil
     }
 
     static func parse(_ payload: String, usage: LLMUsage? = nil, parsesCost: Bool = false) throws -> String? {
