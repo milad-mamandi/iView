@@ -44,7 +44,7 @@ The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`EarlyOut
 
 ## Interview modes
 
-`InterviewMode` has 17 cases. Each has a one-line `definition` (for the classifier), a `playbook` (for the answer, with dedicated follow-up playbooks for `coding`, `debugging` and `systemDesign` registered as `mode.<name>.followUp`), and its own `defaultTier` (`ModelRouting.defaults`), `getsInstantLine` (an instant line or matching ready answer while it streams; every mode but `assessment`) and `isDoubleChecked`. Playbooks are registered as `mode.<name>`.
+`InterviewMode` has 17 cases. Each has a one-line `definition` (for the classifier), a `playbook` (for the answer, with dedicated follow-up playbooks for `technical`, `coding`, `debugging` and `systemDesign` registered as `mode.<name>.followUp`), and its own `defaultTier` (`ModelRouting.defaults`), `getsInstantLine` (an instant line or matching ready answer while it streams; every mode but `assessment`) and `isDoubleChecked`. Playbooks are registered as `mode.<name>`.
 
 The third column shows which interview type in the original request each mode serves. The request named screening, hiring manager, technical interview, coding challenges and system design "and…"; the plan's interview-type list added the rest.
 
@@ -55,7 +55,7 @@ The third column shows which interview type in the original request each mode se
 | `motivation` | Tie to company and team specifics and to real career moments; weaknesses: a real but non-critical one, with what I'm doing about it | Hiring manager ("why this company", goals, strengths and weaknesses) |
 | `behavioral` | STAR, CARL (Context, Action, Result, Learning), or freeform: pick a Story Bank or ledger story first, quantified result, one-line lesson | Hiring manager / behavioral |
 | `resumeDeepDive` | Context, approach, my decisions, trade-offs, results, hindsight; strictly consistent with the resume and ledger | Technical Q&A and resume deep-dives |
-| `technical` | Crisp answer → how it works → my example → trade-offs | Technical interview |
+| `technical` | Lead with the decision rule / core term (varying openers naturally) → failure mode / invariant → my example, trade-off and ownership → stop for depth; follow-ups answer the exact probe first without restarting | Technical interview |
 | `coding` | **Clarify**, **Approach**, **Code** (one block), **Complexity**, **Edge cases & tests**, **Talk track**; follow-ups jump straight to the changed code/diff and complexity | Coding challenges (greenfield) |
 | `debugging` | **Triage / Clarify**, **Hypotheses**, **Isolate & verify**, **Fix / Review**, **Prevent**, **Talk track**; follow-ups address the probe directly with only the changed diff | Debugging, incident triage, PR and AI-code review |
 | `systemDesign` | Seven `## ` stages: Clarify, Estimates, API & data model, High-level design (ASCII diagram), Deep dives (incl. AI/LLM systems when relevant), Bottlenecks & trade-offs (blast radius, cost, security/IAM), Wrap-up; follow-ups give a focused architectural pivot without the 7-stage outline | System design |
@@ -78,7 +78,7 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 
 1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI or internal context ("the profile", "the prompt", "the story ledger").
 2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers (the salary expectation with its currency, gross or net and period, or "no figure set" when only the terms are; then each screening fact that's set, and other logistics) and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
-3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), spoken-voice rules (`copilot.voice`, `PromptLibrary.spokenVoiceRules`), question rules (`copilot.questionRules`: answer every part of a question that asks several things, in order; give only new points when asked for more; acknowledge pushback, hints and constraint changes and pivot cleanly; avoid recycling the same anecdote across unrelated questions), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
+3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), spoken-voice rules (`copilot.voice`, `PromptLibrary.spokenVoiceRules`: conversational native transitions/dry wit, brief check-ins, varied non-canned openers, and admitting gaps plainly), question rules (`copilot.questionRules`: answer the exact thing asked first; answer every part of a question that asks several things, in order; give only new points when asked for more; acknowledge pushback, hints and constraint changes and pivot cleanly; avoid recycling the same anecdote across unrelated questions), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
 
 **User prompt** (`AnswerPrompt.user(...)`) contains:
 
