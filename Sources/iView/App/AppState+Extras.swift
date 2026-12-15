@@ -67,10 +67,29 @@ extension AppState {
                 "region": .bool(region),
                 "bytes": .n(shot.data.count),
             ])
-            let shortcut = settings.hotkeyDisplay(.analyzeScreen)
             let kb = max(1, (shot.data.count + 512) / 1024)
             let kindLabel = region ? "Area screenshot" : "Screenshot"
-            show(.info, "\(kindLabel) \(queuedShots.count) added (\(kb) KB). Press \(shortcut.isEmpty ? "Analyze" : shortcut) when ready.")
+            let queueKey = settings.hotkeyDisplay(.analyzeQueue)
+            let secondaryKey = settings.hotkeyDisplay(region ? .addRegionScreenshot : .analyzeScreen)
+            let actionHint: String
+            if region {
+                if !queueKey.isEmpty && !secondaryKey.isEmpty {
+                    actionHint = "Press \(queueKey) to analyze queue only, or \(secondaryKey) to add another area."
+                } else if !queueKey.isEmpty {
+                    actionHint = "Press \(queueKey) to analyze queue only."
+                } else {
+                    actionHint = "Use Screen → Analyze Queue Only when ready."
+                }
+            } else {
+                if !queueKey.isEmpty && !secondaryKey.isEmpty {
+                    actionHint = "Press \(queueKey) to analyze queue only, or \(secondaryKey) to capture & analyze."
+                } else if !secondaryKey.isEmpty {
+                    actionHint = "Press \(secondaryKey) when ready."
+                } else {
+                    actionHint = "Use Screen → Analyze Queue Only when ready."
+                }
+            }
+            show(.info, "\(kindLabel) \(queuedShots.count) added (\(kb) KB). \(actionHint)")
         } catch { show(.error, error.localizedDescription) }
     }
 

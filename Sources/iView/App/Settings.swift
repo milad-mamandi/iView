@@ -263,7 +263,8 @@ extension AnswerSettings {
 }
 
 enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
-    case startStop, answer, analyzeScreen, analyzeRegion, addScreenshot, addRegionScreenshot
+    case startStop, answer, analyzeScreen, analyzeRegion, analyzeDesign, recaptureRegion
+    case addScreenshot, addRegionScreenshot, analyzeQueue
     case toggleHidden, toggleClickThrough, scrollUp, scrollDown, previous, next, recap, followUps, flag, readyAnswers
     var id: String { rawValue }
     var label: String {
@@ -272,8 +273,11 @@ enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identi
         case .answer: "Answer now"
         case .analyzeScreen: "Analyze screen"
         case .analyzeRegion: "Analyze selected area"
+        case .analyzeDesign: "Architecture / Draw screen"
+        case .recaptureRegion: "Re-capture last area"
         case .addScreenshot: "Add screenshot to queue"
         case .addRegionScreenshot: "Add selected area to queue"
+        case .analyzeQueue: "Analyze queued screenshots"
         case .toggleHidden: "Hide / show overlay"
         case .toggleClickThrough: "Toggle click-through"
         case .scrollUp: "Scroll answer up"
@@ -292,7 +296,7 @@ struct KeyCombo: Codable, Hashable {
     var keyCode: UInt32
     /// Carbon modifier mask (cmdKey, shiftKey, optionKey, controlKey).
     var modifiers: UInt32
-    /// AppKit mouse button number (0 = Left, 1 = Right, 2 = Middle, 3 = Mouse 4 / Back, 4 = Mouse 5 / Forward…).
+    /// AppKit mouse button number (`leftMouseButton`, `rightMouseButton`, `middleMouseButton`, 3 = Mouse 4 / Back, 4 = Mouse 5 / Forward…).
     var mouseButton: Int? = nil
 
     var isMouse: Bool { mouseButton != nil }
@@ -311,7 +315,7 @@ struct KeyCombo: Codable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let button = try? c.decode(Int.self, forKey: .mouseButton) {
             let mods = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? 0
-            guard button >= 0, button >= 2 || (mods & Self.nonShiftModifierMask) != 0 else {
+            guard Self.isValidMouse(button: button, modifiers: mods) else {
                 throw DecodingError.dataCorruptedError(forKey: .mouseButton, in: c, debugDescription: "Invalid mouse shortcut")
             }
             keyCode = 0
@@ -348,12 +352,20 @@ struct KeyCombo: Codable, Hashable {
         return fKeys.contains(keyCode)
     }
 
+    static let allModifiersMask = UInt32(cmdKey | shiftKey | optionKey | controlKey)
     static let nonShiftModifierMask = UInt32(cmdKey | optionKey | controlKey)
     static let escapeKeyCode = UInt32(kVK_Escape)
+    static let leftMouseButton = 0
+    static let rightMouseButton = 1
+    static let middleMouseButton = 2
+
+    static func isValidMouse(button: Int, modifiers: UInt32) -> Bool {
+        button >= 0 && (button >= middleMouseButton || (modifiers & nonShiftModifierMask) != 0)
+    }
 
     var isValid: Bool {
         if let button = mouseButton {
-            return button >= 0 && (button >= 2 || (modifiers & Self.nonShiftModifierMask) != 0)
+            return Self.isValidMouse(button: button, modifiers: modifiers)
         }
         return (modifiers & Self.nonShiftModifierMask) != 0 || Self.isFunctionKey(Int(keyCode))
     }
@@ -369,9 +381,9 @@ struct KeyCombo: Codable, Hashable {
 
     static func mouseName(_ button: Int) -> String {
         switch button {
-        case 0: "Left Click"
-        case 1: "Right Click"
-        case 2: "Middle Click"
+        case leftMouseButton: "Left Click"
+        case rightMouseButton: "Right Click"
+        case middleMouseButton: "Middle Click"
         default: "Mouse \(button + 1)"
         }
     }
@@ -379,8 +391,7 @@ struct KeyCombo: Codable, Hashable {
     /// Names common macOS / Chrome shortcuts this binding would collide with.
     var knownClash: String? {
         guard mouseButton == nil else { return nil }
-        let mask = UInt32(cmdKey | shiftKey | optionKey | controlKey)
-        let mods = modifiers & mask
+        let mods = modifiers & Self.allModifiersMask
         let code = Int(keyCode)
         let cmd = UInt32(cmdKey), shift = UInt32(shiftKey), opt = UInt32(optionKey), ctrl = UInt32(controlKey)
 
@@ -576,8 +587,11 @@ struct AppSettings: Codable, Equatable {
         .answer: .ctrlOpt(kVK_ANSI_A),
         .analyzeScreen: .ctrlOpt(kVK_ANSI_S),
         .analyzeRegion: .ctrlOptShift(kVK_ANSI_S),
+        .analyzeDesign: .ctrlOpt(kVK_ANSI_W),
+        .recaptureRegion: .ctrlOpt(kVK_ANSI_E),
         .addScreenshot: .ctrlOpt(kVK_ANSI_D),
         .addRegionScreenshot: .ctrlOptShift(kVK_ANSI_D),
+        .analyzeQueue: .ctrlOpt(kVK_ANSI_Q),
         .toggleHidden: .ctrlOpt(kVK_ANSI_H),
         .toggleClickThrough: .ctrlOpt(kVK_ANSI_X),
         .scrollUp: .ctrlOpt(kVK_UpArrow),
@@ -600,6 +614,11 @@ struct AppSettings: Codable, Equatable {
 
     func hotkeyDisplay(_ action: HotkeyAction) -> String {
         activeHotkey(for: action)?.display ?? ""
+    }
+
+    func hotkeyLabel(_ base: String, for action: HotkeyAction) -> String {
+        let key = hotkeyDisplay(action)
+        return key.isEmpty ? base : "\(base) (\(key))"
     }
 
     init() {}

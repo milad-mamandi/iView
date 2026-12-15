@@ -124,9 +124,9 @@ final class HotkeyManager {
 
     private func installMouseListeners() {
         let buttons = Set(mouseBindings.values.compactMap(\.mouseButton))
-        let hasLeft = buttons.contains(0)
-        let hasRight = buttons.contains(1)
-        let hasOther = buttons.contains { $0 >= 2 }
+        let hasLeft = buttons.contains(KeyCombo.leftMouseButton)
+        let hasRight = buttons.contains(KeyCombo.rightMouseButton)
+        let hasOther = buttons.contains { $0 >= KeyCombo.middleMouseButton }
 
         var mask: CGEventMask = 0
         if hasLeft {
@@ -190,10 +190,10 @@ final class HotkeyManager {
         let button: Int
         let isDown: Bool
         switch type {
-        case .leftMouseDown: button = 0; isDown = true
-        case .leftMouseUp: button = 0; isDown = false
-        case .rightMouseDown: button = 1; isDown = true
-        case .rightMouseUp: button = 1; isDown = false
+        case .leftMouseDown: button = KeyCombo.leftMouseButton; isDown = true
+        case .leftMouseUp: button = KeyCombo.leftMouseButton; isDown = false
+        case .rightMouseDown: button = KeyCombo.rightMouseButton; isDown = true
+        case .rightMouseUp: button = KeyCombo.rightMouseButton; isDown = false
         case .otherMouseDown:
             button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
             isDown = true
@@ -256,10 +256,10 @@ final class HotkeyManager {
 
     /// Matches a mouse click against registered mouse shortcuts in deterministic `HotkeyAction` order.
     static func matchMouse(button: Int, modifiers: UInt32, in map: [HotkeyAction: KeyCombo]) -> HotkeyAction? {
-        let mask = UInt32(cmdKey | shiftKey | optionKey | controlKey)
-        let normMods = modifiers & mask
+        let normMods = modifiers & KeyCombo.allModifiersMask
         for action in HotkeyAction.allCases {
-            guard let combo = map[action], combo.mouseButton == button, (combo.modifiers & mask) == normMods else { continue }
+            guard let combo = map[action], combo.mouseButton == button,
+                  (combo.modifiers & KeyCombo.allModifiersMask) == normMods else { continue }
             return action
         }
         return nil

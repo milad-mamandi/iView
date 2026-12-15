@@ -239,42 +239,48 @@ private final class RegionSelectionView: NSView {
 
     private func drawSizePill(for rect: NSRect) {
         let label = "\(Int(rect.width.rounded())) × \(Int(rect.height.rounded()))"
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
-            .foregroundColor: NSColor.white,
-        ]
-        let textSize = (label as NSString).size(withAttributes: attrs)
-        let pillSize = NSSize(width: textSize.width + 14, height: textSize.height + 6)
-        var origin = NSPoint(x: rect.maxX - pillSize.width, y: rect.minY - pillSize.height - 6)
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        let size = pillSize(for: label, font: font, horizontalPadding: 7, verticalPadding: 3)
+        var origin = NSPoint(x: rect.maxX - size.width, y: rect.minY - size.height - 6)
         if origin.y < 8 { origin.y = rect.maxY + 6 }
         if origin.x < 8 { origin.x = 8 }
-        if origin.x + pillSize.width > bounds.maxX - 8 { origin.x = bounds.maxX - pillSize.width - 8 }
-        let pillRect = NSRect(origin: origin, size: pillSize)
-        NSColor(white: 0.08, alpha: 0.88).setFill()
-        NSBezierPath(roundedRect: pillRect, xRadius: 6, yRadius: 6).fill()
-        (label as NSString).draw(at: NSPoint(x: pillRect.minX + 7, y: pillRect.minY + 3), withAttributes: attrs)
+        if origin.x + size.width > bounds.maxX - 8 { origin.x = bounds.maxX - size.width - 8 }
+        drawPill(label, font: font, horizontalPadding: 7, verticalPadding: 3, cornerRadius: 6, borderAlpha: 0, origin: origin)
     }
 
     private func drawHintPill() {
         let label = "Drag to select area · Esc or Right-click to cancel"
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.white,
-        ]
-        let textSize = (label as NSString).size(withAttributes: attrs)
-        let pillSize = NSSize(width: textSize.width + 24, height: textSize.height + 12)
-        let pillRect = NSRect(
-            x: (bounds.width - pillSize.width) / 2,
-            y: bounds.height - pillSize.height - 44,
-            width: pillSize.width,
-            height: pillSize.height
-        )
+        let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        let size = pillSize(for: label, font: font, horizontalPadding: 12, verticalPadding: 6)
+        let origin = NSPoint(x: (bounds.width - size.width) / 2, y: bounds.height - size.height - 44)
+        drawPill(label, font: font, horizontalPadding: 12, verticalPadding: 6, cornerRadius: size.height / 2, borderAlpha: 0.18, origin: origin)
+    }
+
+    private func pillSize(for label: String, font: NSFont, horizontalPadding: CGFloat, verticalPadding: CGFloat) -> NSSize {
+        let textSize = (label as NSString).size(withAttributes: [.font: font])
+        return NSSize(width: textSize.width + horizontalPadding * 2, height: textSize.height + verticalPadding * 2)
+    }
+
+    private func drawPill(
+        _ label: String,
+        font: NSFont,
+        horizontalPadding: CGFloat,
+        verticalPadding: CGFloat,
+        cornerRadius: CGFloat,
+        borderAlpha: CGFloat,
+        origin: NSPoint
+    ) {
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let size = pillSize(for: label, font: font, horizontalPadding: horizontalPadding, verticalPadding: verticalPadding)
+        let pillRect = NSRect(origin: origin, size: size)
         NSColor(white: 0.08, alpha: 0.88).setFill()
-        let path = NSBezierPath(roundedRect: pillRect, xRadius: pillSize.height / 2, yRadius: pillSize.height / 2)
+        let path = NSBezierPath(roundedRect: pillRect, xRadius: cornerRadius, yRadius: cornerRadius)
         path.fill()
-        NSColor.white.withAlphaComponent(0.18).setStroke()
-        path.lineWidth = 1
-        path.stroke()
-        (label as NSString).draw(at: NSPoint(x: pillRect.minX + 12, y: pillRect.minY + 6), withAttributes: attrs)
+        if borderAlpha > 0 {
+            NSColor.white.withAlphaComponent(borderAlpha).setStroke()
+            path.lineWidth = 1
+            path.stroke()
+        }
+        (label as NSString).draw(at: NSPoint(x: pillRect.minX + horizontalPadding, y: pillRect.minY + verticalPadding), withAttributes: attrs)
     }
 }
