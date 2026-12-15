@@ -60,10 +60,10 @@ In **Settings → Models**, choose a provider and model for each role:
    - a bank of likely questions with answers;
    - questions to ask;
    - salary talking points.
-3. **Join your call**, then press **⇧⌘↩** or click Start in the overlay. Speak and play some audio: your words appear as "You", the call's as "Interviewer".
-4. When the interviewer asks something, a first line appears within about a second, then the full script. Press **⇧⌘A** to answer manually, or type a question in the overlay.
-5. If something goes wrong, press **⇧⌘B** to flag the moment.
-6. Press **⇧⌘↩** again to stop. The session is saved to Session History. Interviews of 5 minutes or more with at least 3 interviewer turns get an automatic coaching report (mock interviews need 2 turns).
+3. **Join your call**, then press **⌃⌥↩** or click Start in the overlay. Speak and play some audio: your words appear as "You", the call's as "Interviewer".
+4. When the interviewer asks something, a first line appears within about a second, then the full script. Press **⌃⌥A** to answer manually, or type a question in the overlay.
+5. If something goes wrong, press **⌃⌥B** to flag the moment.
+6. Press **⌃⌥↩** again to stop. The session is saved to Session History. Interviews of 5 minutes or more with at least 3 interviewer turns get an automatic coaching report (mock interviews need 2 turns).
 
 ## Try it without keys or a microphone
 

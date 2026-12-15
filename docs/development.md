@@ -66,8 +66,10 @@ There are over 300 swift-testing tests in `Tests/iViewTests/`:
 | `TranscriptTests` | Deepgram message parsing and model choice, utterance assembly, prompt formatting |
 | `ContextTests` | HTML and JSON-LD job-page import, plain text and RTF import, tolerant profile and prep decoding, fact markers |
 | `ResumeImportTests` | DOCX headers, text boxes and tables (an in-memory ZIP, and one made by `textutil`), PDF ligature and broken punctuation repair, scanned-PDF CPU OCR, resume header facts, time zones from places, model fallback when a key is missing |
-| `CopilotTests` | Trivial-turn filter and one-word questions, when early checks are due (`EarlyCheck`, with sentences a check cut off), classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
-| `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding and tasks; the stealth comparison; session Markdown and tolerant report decoding |
+| `CopilotTests` | Trivial-turn filter and one-word questions, live-coding/drawing heuristics, when early checks are due (`EarlyCheck`, with sentences a check cut off), classifier decoding, script points and stages, teleprompter, BM25 retrieval, similarity, ledger sentence extraction |
+| `DiagramTests` | `ArchDiagram` parsing (all 6 shapes, chained arrows, keyword inference), cycle-safe layout, adaptive widths, vertical deep-pipeline orientation, ASCII formatting |
+| `HotkeyTests` | Clash-free `⌃⌥` defaults, macOS/Chrome clash detection, mouse button and F-key validation, `disabledHotkeys`, CGEvent modifier conversion and mouse matching |
+| `ScreenTests`, `ExtrasTests`, `HistoryTests` | Screenshot encoding, sRGB adaptive compression (`fast`/`balanced`/`high`), multi-display `displayLocalRect`, and tasks; the stealth comparison; session Markdown and tolerant report decoding |
 | `ProvidersRoutingTests`, `ReadyAnswerTests` | Provider flavors and endpoints (OpenRouter's reasoning setting for fast requests), model tiers by question type; weather parsing, live and matched ready answers, phases, autofill and the quick-profile flow |
 | `MCPTests` | MCP protocol, profile tools (screening facts too), connector installer, data watcher |
 | `TurnJoinTests` | Unfinished-sentence rule (with the period rule), held interviewer turns (joined, re-armed by interim text, ended, ended with the session, reset) |

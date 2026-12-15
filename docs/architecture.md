@@ -28,9 +28,9 @@ All modes read and write the same data folder ([data-and-privacy.md](data-and-pr
 | `STT/` | Speech-to-text engines and the transcript | `STTEngine`, `DeepgramEngine`, `AppleSpeechEngine`, `LiveTranscriber`, `Transcript`, `Utterance` |
 | `LLM/` | Model providers and the traced client | `LLMProvider`, `AnthropicProvider`, `OpenAIProvider` (+ `Flavor` for xAI, Mistral, DeepSeek, OpenRouter, Ollama), `GeminiProvider`, `LLMClient`, `LLMService`, `FakeLLM`, `LLMUsage` |
 | `Context/` | Profiles, document import, prep, ready answers, location | `Profile`, `ProfileStore`, `Story`, `PrepPack`, `LedgerFact`, `DocumentImporter`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswer`/`ReadyAnswers`, `LocalFacts`/`WeatherService` |
-| `Copilot/` | The live answer engine | `Copilot`, `QuestionDetector`, `InterviewMode`, `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `LedgerBuilder`, `Retriever`, `ScriptParser`, `TeleprompterTracker` |
-| `Screen/` | Screenshots for the vision model | `ScreenCapture`, `ScreenTask` |
-| `Overlay/` | The floating panel and its views | `OverlayPanel`, `OverlayView`, `AnswerCard`, `TranscriptStrip`, `MarkedTextView`, `StealthCheck` |
+| `Copilot/` | The live answer engine | `Copilot`, `QuestionDetector`, `InterviewMode`, `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `LedgerBuilder`, `Retriever`, `ScriptParser`, `TeleprompterTracker`, `ArchDiagram` |
+| `Screen/` | Screenshots and partial region selection for the vision model | `ScreenCapture`, `ScreenRegion`, `ScreenTask`, `RegionSelector` |
+| `Overlay/` | The floating panel and its views | `OverlayPanel`, `OverlayView`, `AnswerCard`, `DiagramBlock`, `TranscriptStrip`, `MarkedTextView`, `StealthCheck` |
 | `Windows/` | Regular windows | Settings, Profiles (and the quick-profile sheet), History, Debrief, Insights, Mock setup |
 | `History/` | Saved sessions, reports, flags, recovery, QA | `SessionRecord`, `SessionStore`, `SessionFlag`, `AnswerRating`, `ReportGenerator`, `SessionRecovery`, `InterviewSession` (a running session), `RecordedSession` (a past session: record + trace), `DebriefModel`, `CopilotQA` |
 | `Trace/` | Per-session event journal | `Tracer`, `Trace`, `TraceEvent`, `TraceValue`, `TraceType`, `TraceTimeline`, `SignalDetector` |
