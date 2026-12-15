@@ -153,11 +153,11 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
                 System design follow-up (deep dive, pushback, or constraint change). Do not repeat the 7-stage outline. \
                 Give a focused first-person architectural pivot addressing the exact bottleneck, component, or constraint probed: \
                 what changes in the current design, the concrete trade-offs and rejected options, and the operational impact (latency, consistency, failure modes, blast radius, cost, security/IAM). \
-                If the pivot adds or modifies components or flows, include a compact 3–7 line ```diagram block showing the updated shapes to draw (`[Service]`, `[(DB)]`, `((Cache))`, `{{Queue}}`, `<LB/Gateway>`, `(Client)`, `->` sync, `-->` async).
+                If the pivot adds or modifies components or flows, include a compact 3–7 line ```diagram block showing the updated shapes to draw (\(ArchDiagram.promptGrammar)).
                 """
             }
             return """
-            System design. Output exactly these stage headers, each followed by short first-person talk-track bullets:
+            System design. Keep Stages 1–3 terse (2–3 tight bullets each) so the diagram arrives fast. Output exactly these stage headers, each followed by short first-person talk-track bullets:
             ## 1 · Clarify
             (functional and non-functional requirements to confirm; assumptions to state)
             ## 2 · Estimates
@@ -165,7 +165,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             ## 3 · API & data model
             (key endpoints and core entities or schema, with a datastore choice and why)
             ## 4 · High-level design
-            (components and data flow, plus a compact ```diagram fenced block of 6–12 edges using exact whiteboard shape tokens: `(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache/CDN))`, `{{Queue}}`, `[(DB)]`, `->` sync, `-->` async, `<->` bidirectional, `: label`, followed by **Draw order**: 3–5 numbered cues telling me the exact left-to-right order to sketch shapes on the whiteboard while talking)
+            (components and data flow, plus a compact ```diagram fenced block of 6–12 edges using exact whiteboard shape tokens: \(ArchDiagram.promptGrammar), followed by **Draw order**: 3–5 numbered cues telling me the exact left-to-right order to sketch shapes on the whiteboard while talking)
             ## 5 · Deep dives
             (the two or three hardest parts: partitioning, caching, consistency, queues, hot keys, and for AI/LLM systems: retrieval, serving, evals/guardrails; include a mini 3–5 line ```diagram block if zooming into a tricky sub-flow helps)
             ## 6 · Bottlenecks & trade-offs

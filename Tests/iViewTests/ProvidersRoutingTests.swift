@@ -167,18 +167,35 @@ struct ModelRoutingTests {
         let hint = p.plan(question: "Screen · Next hint", mode: ScreenTask.hint.defaultMode, kind: .screen, isFollowUp: false,
                           previousTier: nil, extra: ScreenTask.hint.instruction,
                           images: [LLMImage(data: Data([1]))],
-                          effortOverride: ScreenTask.hint.effortOverride,
-                          maxTokensOverride: ScreenTask.hint.maxTokensOverride)
+                          budgetOverride: ScreenTask.hint.budgetOverride,
+                          includeModePlaybook: ScreenTask.hint.usesModePlaybook)
         #expect(hint.role == .vision && hint.full.effort == .low && hint.full.maxTokens == 1_500)
 
         let design = p.plan(question: "Screen · Architecture / Draw", mode: ScreenTask.design.defaultMode, kind: .screen, isFollowUp: false,
                             previousTier: nil, extra: ScreenTask.design.instruction,
                             images: [LLMImage(data: Data([1]))],
-                            effortOverride: ScreenTask.design.effortOverride,
-                            maxTokensOverride: ScreenTask.design.maxTokensOverride)
+                            budgetOverride: ScreenTask.design.budgetOverride,
+                            includeModePlaybook: ScreenTask.design.usesModePlaybook)
         #expect(design.role == .vision && design.full.effort == .low && design.full.maxTokens == 4_000)
+        #expect(!design.user.contains("## 1 · Clarify"))
         #expect(ScreenTask.design.defaultMode == .systemDesign)
         #expect(PromptRegistry.text("screen.design") == ScreenTask.design.instruction)
+
+        var goSettings = AppSettings()
+        goSettings.codingLanguage = "Go"
+        let goPrompt = AnswerPrompt(profile: nil, settings: goSettings, ledger: [], conversation: "", retriever: Retriever(profile: nil))
+        let analyze = goPrompt.plan(question: "Screen · Analyze", mode: ScreenTask.analyze.defaultMode, kind: .screen,
+                                    isFollowUp: false, previousTier: nil, extra: ScreenTask.analyze.instruction,
+                                    images: [LLMImage(data: Data([1]))],
+                                    includeModePlaybook: ScreenTask.analyze.usesModePlaybook)
+        #expect(analyze.user.contains("Preferred coding language for any code block: Go."))
+        #expect(!analyze.user.contains("## MODE:"))
+
+        let solve = goPrompt.plan(question: "Screen · Solve", mode: ScreenTask.solve.defaultMode, kind: .screen,
+                                  isFollowUp: false, previousTier: nil, extra: ScreenTask.solve.instruction,
+                                  images: [LLMImage(data: Data([1]))],
+                                  includeModePlaybook: ScreenTask.solve.usesModePlaybook)
+        #expect(solve.user.contains("## MODE: Coding"))
     }
 
     @Test func instantRequestOmitsPlaybookAndContinuesCleanly() throws {

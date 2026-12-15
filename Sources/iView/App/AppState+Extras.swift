@@ -109,8 +109,7 @@ extension AppState {
                 let images = queuedShots + (extra.map { [$0] } ?? [])
                 guard !images.isEmpty else { return }
                 let hadQueuedRegion = queuedHasRegion
-                queuedShots = []
-                queuedHasRegion = false
+                clearQueuedShots()
                 let totalBytes = images.reduce(0) { $0 + $1.data.count }
                 Trace.log(TraceType.uiAction, [
                     "action": "analyzeScreen",
@@ -125,7 +124,7 @@ extension AppState {
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
                                     mode: copilot.modeLock ?? task.defaultMode, isFollowUp: false, kind: .screen,
                                     images: images, extra: task.instruction, trigger: .screen,
-                                    effortOverride: task.effortOverride, maxTokensOverride: task.maxTokensOverride,
+                                    budgetOverride: task.budgetOverride, includeModePlaybook: task.usesModePlaybook,
                                     screenWasRegion: usedRegion)
             } catch { show(.error, error.localizedDescription) }
         }

@@ -170,8 +170,7 @@ struct ScreenButtons: View {
                         state.analyzeScreen(.analyze, captureMode: .queueOnly)
                     }
                     Button("Clear \(state.queuedShots.count) Queued Screenshots") {
-                        state.queuedShots = []
-                        state.queuedHasRegion = false
+                        state.clearQueuedShots()
                     }
                 }
                 Divider()
@@ -322,7 +321,8 @@ struct AnswerCard: View {
             if compact && answer.canCopy {
                 Menu {
                     if answer.canRefine {
-                        ForEach(RefineChips.quick(for: answer.mode) + RefineChips.more(for: answer.mode), id: \.self) { instruction in
+                        let opts = RefineChips.options(for: answer.mode, kind: answer.kind)
+                        ForEach(opts.quick + opts.more, id: \.self) { instruction in
                             Button(instruction) { copilot.refine(instruction.lowercased()) }
                         }
                         Divider()
@@ -552,6 +552,7 @@ private struct StagedScript: View {
 
     var body: some View {
         let i = min(stageIndex, stages.count - 1)
+        let diagramStage = stages.firstIndex { $0.body.contains("```diagram") || $0.body.contains("```arch") }
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
                 ForEach(Array(stages.enumerated()), id: \.offset) { idx, s in
@@ -569,6 +570,12 @@ private struct StagedScript: View {
                     .foregroundStyle(OV.accent)
                     .lineLimit(1)
                     .padding(.leading, 4)
+                Spacer(minLength: 4)
+                if let diagramStage, diagramStage != i {
+                    Button("Diagram") { state.copilot.setStage(diagramStage) }
+                        .chip(OV.accent)
+                        .tip("Jump to architecture diagram")
+                }
             }
             ScriptView(text: stages[i].body, tracking: state.copilot.teleprompterState, next: state.copilot.nextPoint)
             Text("\(state.settings.hotkeyDisplay(.previous)) / \(state.settings.hotkeyDisplay(.next)) to move between stages")
@@ -581,22 +588,21 @@ private struct RefineChips: View {
     @Environment(AppState.self) private var state
     let answer: CopilotAnswer
 
-    static let quick = ["Shorter", "More detail", "Add an example"]
-    static let more = ["Simpler", "More technical", "Add metrics"]
-
-    static func quick(for mode: InterviewMode) -> [String] {
+    static func options(for mode: InterviewMode, kind: CopilotAnswer.Kind) -> (quick: [String], more: [String]) {
         switch mode {
-        case .systemDesign: ["Update diagram", "Deeper dive", "Failure modes", "Shorter"]
-        case .coding, .debugging: ["Optimize", "Dry run", "Edge cases", "Simpler"]
-        default: quick
-        }
-    }
-
-    static func more(for mode: InterviewMode) -> [String] {
-        switch mode {
-        case .systemDesign: ["Add estimates", "Trade-offs", "Multi-region", "Simpler"]
-        case .coding, .debugging: ["Shorter", "More detail", "Line by line"]
-        default: more
+        case .systemDesign:
+            return (["Update diagram", "Deeper dive", "Failure modes", "Shorter"],
+                    ["Add estimates", "Trade-offs", "Multi-region", "Simpler"])
+        case .coding, .debugging:
+            return (["Optimize", "Dry run", "Edge cases", "Simpler"],
+                    ["Shorter", "More detail", "Line by line"])
+        default:
+            if kind == .screen {
+                return (["Optimize", "Update diagram", "Shorter", "More detail"],
+                        ["Dry run", "Edge cases", "Simpler", "Failure modes"])
+            }
+            return (["Shorter", "More detail", "Add an example"],
+                    ["Simpler", "More technical", "Add metrics"])
         }
     }
 
@@ -617,13 +623,14 @@ private struct RefineChips: View {
             }
         }
         if answer.canCopy {
+            let opts = Self.options(for: answer.mode, kind: answer.kind)
             HStack(spacing: 6) {
                 if answer.canRefine {
-                    ForEach(Self.quick(for: answer.mode), id: \.self) { r in
+                    ForEach(opts.quick, id: \.self) { r in
                         Button(r) { state.copilot.refine(r.lowercased()) }.chip()
                     }
                     Menu {
-                        ForEach(Self.more(for: answer.mode), id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
+                        ForEach(opts.more, id: \.self) { r in Button(r) { state.copilot.refine(r.lowercased()) } }
                     } label: {
                         Image(systemName: "ellipsis")
                     }

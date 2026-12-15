@@ -346,7 +346,7 @@ final class Copilot {
     func startAnswer(question: String, mode: InterviewMode, isFollowUp: Bool,
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
                      trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil,
-                     effortOverride: LLMEffort? = nil, maxTokensOverride: Int? = nil,
+                     budgetOverride: RequestBudget? = nil, includeModePlaybook: Bool = true,
                      screenWasRegion: Bool = false) -> UUID {
         if trigger == .manual || trigger == .screen {
             classifyTask?.cancel()
@@ -366,7 +366,7 @@ final class Copilot {
         let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
                                                    images: images, hasReadyAnswer: ready != nil,
-                                                   effortOverride: effortOverride, maxTokensOverride: maxTokensOverride)
+                                                   budgetOverride: budgetOverride, includeModePlaybook: includeModePlaybook)
         answer.tier = plan.tier
         answer.model = host.llm.model(plan.role).model
         Trace.log(TraceType.answerStart, answerID: answer.id, [

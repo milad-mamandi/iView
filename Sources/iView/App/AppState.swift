@@ -112,6 +112,11 @@ final class AppState {
     var capturing = false
     var lastCaptureRegion: ScreenRegion? = nil
 
+    func clearQueuedShots() {
+        queuedShots = []
+        queuedHasRegion = false
+    }
+
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
     /// Place, time zone and today's weather for small talk; refreshed when a session starts.
     @ObservationIgnored var weatherTask: Task<Void, Never>?
@@ -389,8 +394,7 @@ final class AppState {
         openRouterKeyTask?.cancel()
         openRouterKeyTask = nil
         openRouterKeyInfo = nil
-        queuedShots = []
-        queuedHasRegion = false
+        clearQueuedShots()
         lastCaptureRegion = nil
         priorRounds = []
         localFacts = nil

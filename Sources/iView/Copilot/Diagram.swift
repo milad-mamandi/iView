@@ -4,6 +4,8 @@ import Foundation
 /// Lightweight whiteboard architecture diagram parsed from ```diagram fenced blocks
 /// and rendered as native shapes (or aligned Unicode ASCII) in the overlay.
 struct ArchDiagram: Equatable, Sendable {
+    static let promptGrammar = "`(Client)`, `<LB/Gateway>`, `[Service]`, `((Cache/CDN))`, `{{Queue}}`, `[(DB)]`, `->` sync, `-->` async, `<->` bidirectional, `: label`"
+
     enum Shape: String, CaseIterable, Equatable, Sendable {
         case client, gateway, service, queue, cache, database
 
