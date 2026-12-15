@@ -1,4 +1,5 @@
 import AppKit
+import CoreML
 import PDFKit
 import Vision
 
@@ -25,7 +26,17 @@ enum PDFText {
             return ocr(page).map { $0.joined(separator: "\n") } ?? raw
         }
         guard raw.unicodeScalars.contains(where: isBroken) else { return raw }
-        return repairLigatures(raw, ocrText: ocr(page)?.joined(separator: "\n") ?? "")
+        let ocrText = needsOCRForRepair(raw) ? (ocr(page)?.joined(separator: "\n") ?? "") : ""
+        return repairLigatures(raw, ocrText: ocrText)
+    }
+
+    private static let brokenWordRegex = try! NSRegularExpression(pattern: "([\\p{L}]*)[\\x{0000}\\x{FFFD}\\x{E000}-\\x{F8FF}]+([\\p{L}]*)")
+
+    static func needsOCRForRepair(_ text: String) -> Bool {
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        return brokenWordRegex.matches(in: text, range: range).contains {
+            $0.range(at: 1).length + $0.range(at: 2).length >= 2
+        }
     }
 
     /// A character PDFKit emits for a glyph it couldn't map: NUL, U+FFFD or the private-use area.
@@ -36,12 +47,10 @@ enum PDFText {
     /// Replaces each unmapped glyph inside a word with the letters the OCR text has in that spot,
     /// else with the likeliest ligature.
     static func repairLigatures(_ text: String, ocrText: String) -> String {
-        let brokenClass = "[\\x{0000}\\x{FFFD}\\x{E000}-\\x{F8FF}]"
-        guard let word = try? NSRegularExpression(pattern: "([\\p{L}]*)\(brokenClass)+([\\p{L}]*)") else { return text }
         let ns = text as NSString
         var out = ""
         var last = 0
-        for m in word.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        for m in brokenWordRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
             let prefix = ns.substring(with: m.range(at: 1)), suffix = ns.substring(with: m.range(at: 2))
             if prefix.count + suffix.count >= 2 || !prefix.isEmpty || !suffix.isEmpty {
@@ -57,14 +66,15 @@ enum PDFText {
     }
 
     private static let ligatures = ["ti", "fi", "tf", "ff", "fl", "ft", "ffi", "ffl", "tt", "st", "ct"]
+    private static let inlinePunctuation = ["-", "–", "—", "'", "’", "/"]
 
     static func ligature(prefix: String, suffix: String, ocrText: String) -> String {
         if !ocrText.isEmpty, prefix.count + suffix.count >= 2 {
             let p = NSRegularExpression.escapedPattern(for: prefix), s = NSRegularExpression.escapedPattern(for: suffix)
-            if let re = try? NSRegularExpression(pattern: "(?i)(?<![\\p{L}])\(p)([a-z]{1,3})\(s)(?![\\p{L}])"),
+            if let re = try? NSRegularExpression(pattern: "(?i)(?<![\\p{L}])\(p)([a-z]{1,3}|[-–—/'’])\(s)(?![\\p{L}])"),
                let m = re.firstMatch(in: ocrText, range: NSRange(location: 0, length: (ocrText as NSString).length)) {
                 let found = (ocrText as NSString).substring(with: m.range(at: 1)).lowercased()
-                if ligatures.contains(found) { return found }
+                if ligatures.contains(found) || inlinePunctuation.contains(found) { return found }
             }
         }
         // No OCR evidence: English spelling decides between the common ones.
@@ -74,18 +84,50 @@ enum PDFText {
         return "fi"
     }
 
+    /// Avoids the Neural Engine (`ANECompilerService`), which can stall indefinitely on PDF pages.
+    static func configureComputeDevice(for request: VNRecognizeTextRequest) {
+        guard let supported = try? request.supportedComputeStageDevices else { return }
+        for (stage, devices) in supported {
+            let pick = devices.first {
+                if case .cpu = $0 { return true }
+                return false
+            } ?? devices.first {
+                if case .gpu = $0 { return true }
+                return false
+            }
+            if let pick { request.setComputeDevice(pick, for: stage) }
+        }
+    }
+
+    /// Renders a PDF page into a CGImage with CoreGraphics (thread-safe off the main thread).
+    static func render(_ page: PDFPage) -> CGImage? {
+        let size = page.bounds(for: .mediaBox).applying(page.transform(for: .mediaBox)).size
+        guard size.width > 0, size.height > 0 else { return nil }
+        let scale = min(3.0, 2400.0 / max(size.width, size.height))
+        let width = max(1, Int((size.width * scale).rounded()))
+        let height = max(1, Int((size.height * scale).rounded()))
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.scaleBy(x: scale, y: scale)
+        page.draw(with: .mediaBox, to: ctx)
+        return ctx.makeImage()
+    }
+
     /// The page's lines read with Vision, top to bottom. Nil if OCR isn't available or finds nothing.
     static func ocr(_ page: PDFPage) -> [String]? {
-        let bounds = page.bounds(for: .mediaBox)
-        guard bounds.width > 0, bounds.height > 0 else { return nil }
-        let scale = min(3, 2400 / max(bounds.width, bounds.height))
-        let size = NSSize(width: bounds.width * scale, height: bounds.height * scale)
-        let image = page.thumbnail(of: size, for: .mediaBox)
-        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        guard let cg = render(page) else { return nil }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        do { try VNImageRequestHandler(cgImage: cg).perform([request]) } catch { return nil }
+        configureComputeDevice(for: request)
+        do { try VNImageRequestHandler(cgImage: cg).perform([request]) } catch {
+            Log.warning(.app, "PDF OCR failed: \(error.localizedDescription)")
+            return nil
+        }
         // Top to bottom; boxes that overlap vertically form one row, read left to right.
         let boxes = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }
         var rows: [[VNRecognizedTextObservation]] = []
