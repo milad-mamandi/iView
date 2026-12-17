@@ -718,18 +718,26 @@ final class Copilot {
     // MARK: Navigation & teleprompter
 
     func navigate(_ delta: Int) {
-        guard let i = currentIndex else { return }
+        guard currentIndex != nil else { return }
         Trace.log(TraceType.uiAction, ["action": .string(delta < 0 ? "previous" : "next")])
         if let a = current, a.supportsStages {
             let count = ScriptParser.stages(a.full).count
             let next = stageIndex + delta
             if count > 1, next >= 0, next < count { setStage(next); return }
         }
+        navigateAnswer(delta, enterAtLastStage: delta < 0, log: false)
+    }
+
+    func navigateAnswer(_ delta: Int, enterAtLastStage: Bool = false, log: Bool = true) {
+        guard let i = currentIndex else { return }
+        if log {
+            Trace.log(TraceType.uiAction, ["action": .string(delta < 0 ? "previousAnswer" : "nextAnswer")])
+        }
         let j = min(max(0, i + delta), answers.count - 1)
         guard j != i else { return }
         logTeleprompter()
         currentIndex = j
-        stageIndex = delta < 0 && answers[j].supportsStages ? max(0, ScriptParser.stages(answers[j].full).count - 1) : 0
+        stageIndex = enterAtLastStage && answers[j].supportsStages ? max(0, ScriptParser.stages(answers[j].full).count - 1) : 0
         resetTracking()
         retrack()
     }
