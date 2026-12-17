@@ -187,6 +187,32 @@ struct SignalDetectorTests {
         #expect(b.signals() == ["scriptUnused"])
     }
 
+    @Test func nonSpokenCardsDoNotFlagUnusedScript() {
+        for kind in ["screen", "recap", "coach", "followUps", "askThem"] {
+            var b = TraceBuilder()
+            let id = UUID()
+            b.add(TraceType.answerStart, at: 1, answer: id, ["kind": .string(kind)])
+            b.utterance(.me, "Something unrelated entirely", from: 2, to: 30)
+            b.add(TraceType.teleprompter, at: 31, answer: id, ["covered": 0, "total": 5])
+            #expect(!b.signals().contains("scriptUnused"))
+        }
+    }
+
+    @Test func establishedInterviewerChannelAllowsLongExplanations() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Please explain.", from: 1, to: 8)
+        b.add(TraceType.audioSilent, at: 55, ["speaker": "interviewer", "state": "silent",
+                                             "since": .string(Tracer.formatTimestamp(b.at(10)))])
+        b.utterance(.me, "First part", from: 12, to: 35)
+        b.utterance(.me, "Second part", from: 40, to: 65)
+        b.utterance(.me, "Third part", from: 70, to: 90)
+        b.add(TraceType.audioSilent, at: 95, ["speaker": "interviewer", "state": "resumed"])
+        #expect(!b.signals().contains("silentChannel"))
+        b.events.removeLast()
+        b.add(TraceType.audioSilent, at: 150, ["speaker": "interviewer", "state": "resumed"])
+        #expect(b.signals().contains("silentChannel"))
+    }
+
     @Test func confirmedPartialReadCountsTowardScriptUse() {
         var b = TraceBuilder()
         let a = b.answer(at: 1)

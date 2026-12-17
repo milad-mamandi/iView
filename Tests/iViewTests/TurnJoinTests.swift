@@ -6,6 +6,7 @@ struct TurnJoinTests {
     @Test(arguments: [
         "So if you had to add a fourth processor to it,", "And what was the", "Tell me about your", "So, um",
         "Okay, so...", "The trade-off being —", "What would you do if", "We use Kafka and",
+        "Who was deciding", "Finally, have you had a need to make", "We talked about transactions, so how do you use", "It was twenty", "Tell me about Kafka",
         "So we route it to the.", "You can pick Postgres or.", // a streaming piece ended with a period at a pause
     ])
     func unfinished(_ text: String) {
@@ -13,7 +14,7 @@ struct TurnJoinTests {
     }
 
     @Test(arguments: [
-        "What would you look at first?", "That's the role.", "Great!", "Tell me about Kafka", "", "We use Kafka.",
+        "What would you look at first?", "That's the role.", "Great!", "okay great", "got it", "谢谢。", "为什么？", "ماذا؟", "", "We use Kafka.",
         "What do you think, and why?", "That's what I'm talking about.", "Where are you from.",
         #"He asked "Who are you?""#,
     ])

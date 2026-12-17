@@ -33,6 +33,8 @@ enum STTKeyterms {
         "idempotent", "idempotency", "optimistic locking", "pessimistic locking",
         "microservices", "transactional", "serialization", "sharding", "partitioning",
         "pods", "dead-letter", "consumer group",
+        "FastAPI", "Supabase", "Pydantic", "LangGraph", "LangChain", "Codex", "Claude", "Anthropic",
+        "DeepSeek", "OpenAI", "Gemini", "JWT", "MCP", "RAG", "pgvector", "Ruff", "ECS", "Fargate",
     ]
 
     static func extract(profile: Profile?, projects: [ProjectContext] = [], limit: Int = maxTerms) -> [String] {
@@ -53,18 +55,46 @@ enum STTKeyterms {
         guard !sources.isEmpty else { return [] }
 
         var accumulator = TermAccumulator(maxCount: cap, maxChars: maxTotalChars)
+        if let profile {
+            accumulator.add(profile.company)
+            for employer in employerNames(in: profile.resumeText).prefix(10) { accumulator.add(employer) }
+        }
+        // Canonical terms take priority over incidental acronyms found in long descriptions.
+        let lowerSources = sources.map { $0.lowercased() }
+        for term in curatedTerms where lowerSources.contains(where: { containsWholeTerm(term.lowercased(), in: $0) }) {
+            accumulator.add(term)
+            if accumulator.isFull { return accumulator.terms }
+        }
         for source in sources {
-            let lowerSource = source.lowercased()
-            for term in curatedTerms where containsWholeTerm(term.lowercased(), in: lowerSource) {
-                accumulator.add(term)
-                if accumulator.isFull { return accumulator.terms }
-            }
             for token in extractTechnicalTokens(from: source) {
                 accumulator.add(token)
                 if accumulator.isFull { return accumulator.terms }
             }
         }
         return accumulator.terms
+    }
+
+    /// Common resume headers are "Employer – City, Country" or "Employer | Dates".
+    /// Restrict extraction to short capitalized headings and exclude generic job/section titles.
+    private static func employerNames(in resume: String) -> [String] {
+        let generic: Set<String> = [
+            "experience", "education", "skills", "summary", "profile", "projects", "professional", "work",
+            "software", "engineer", "engineering", "developer", "senior", "junior", "lead", "manager",
+            "architect", "analyst", "consultant", "backend", "frontend", "full", "stack", "technical",
+            "remote", "hybrid", "present", "employment", "certifications", "university", "bachelor", "master",
+        ]
+        return resume.components(separatedBy: .newlines).compactMap { line in
+            let heading = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !heading.hasPrefix("-"), !heading.hasPrefix("•"),
+                  let separator = heading.range(of: #"\s+[–—|\-]\s+"#, options: .regularExpression) else { return nil }
+            let candidate = String(heading[..<separator.lowerBound])
+            let words = candidate.split(whereSeparator: { $0.isWhitespace })
+            guard (1...4).contains(words.count), candidate.count <= 32,
+                  candidate.first?.isUppercase == true,
+                  !words.contains(where: { generic.contains($0.lowercased()) }),
+                  words.allSatisfy({ $0.first?.isUppercase == true || $0 == "of" || $0 == "and" }) else { return nil }
+            return candidate
+        }
     }
 
     static func bounded(_ terms: [String], maxCount: Int = maxTerms, maxChars: Int = maxTotalChars) -> [String] {

@@ -19,21 +19,14 @@ enum TurnJoin {
         "um", "uh", "er", "erm", "uhm",
     ]
 
-    /// Words a sentence doesn't usually end on: conjunctions, articles, prepositions, fillers, and the like.
-    /// Without closing punctuation, a turn ending on one of these is unfinished.
-    static let continuations: Set<String> = neverLast.union([
-        "so", "cause", "then", "that", "which", "who", "whom", "whose",
-        "what", "when", "where", "how", "why", "whether", "while", "as", "like",
-        "a", "this", "these", "those", "his", "her", "its",
-        "of", "to", "for", "with", "in", "on", "at", "from", "by", "about", "into", "onto", "over", "under",
-        "between", "through", "during", "without", "within", "via", "per",
-        "is", "are", "was", "were", "be", "been", "being", "am", "do", "does", "did", "have", "has", "had",
-        "can", "could", "would", "should", "will", "might", "must", "you", "we", "i", "they",
-        "hmm",
-    ])
+    private static let backchannels: Set<String> = [
+        "okay", "ok", "yeah", "yes", "no", "right", "sure", "great", "cool", "nice", "mm-hmm", "uh-huh",
+        "got it", "makes sense", "perfect", "awesome", "thank you", "thanks", "i see", "interesting", "hmm", "mhm",
+        "okay great", "yeah sure", "all right",
+    ]
 
     /// Whether a turn's text ends mid-sentence: on a comma, dash, colon or trailing dots, or on a word a
-    /// sentence doesn't end on. "?" and "!" are finished; "." is finished unless it follows a word in `neverLast`.
+    /// sentence doesn't end on. Unpunctuated speech waits unless it is a short acknowledgment.
     static func looksUnfinished(_ text: String) -> Bool {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         while let last = t.last, "\"”’')".contains(last) { t.removeLast() }
@@ -41,10 +34,11 @@ enum TurnJoin {
         guard let last = t.last else { return false }
         if t.hasSuffix("...") || t.hasSuffix("…") { return true }
         if ",;:-–—".contains(last) { return true }
-        if "?!".contains(last) { return false }
+        if "?!？！؟".contains(last) { return false }
         guard let word = t.split(whereSeparator: { $0.isWhitespace }).last else { return false }
         let lastWord = word.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.symbols))
-        return (last == "." ? neverLast : continuations).contains(lastWord)
+        if ".。".contains(last) { return neverLast.contains(lastWord) }
+        return !backchannels.contains(t.lowercased())
     }
 
     /// How much longer than the engine's own end of turn a turn waits: `extraWait` for an interviewer turn that
