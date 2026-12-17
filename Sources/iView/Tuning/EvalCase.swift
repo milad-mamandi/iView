@@ -23,6 +23,8 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var transcript: String = ""
     var utteranceText: String = ""
     var lastQuestion: String?
+    var candidateRespondedSinceLastAnswer = false
+    var language: String = "en"
     var shouldAnswer: Bool?
     var expectedMode: String?
     var expectedQuestion: String?
@@ -49,6 +51,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
 
     fileprivate enum CodingKeys: String, CodingKey {
         case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, suite, transcript, utteranceText, lastQuestion
+        case candidateRespondedSinceLastAnswer, language
         case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, walkthroughProject, interviewer, conversation, profile, projects, settings
         case ledger, wanted, mustInclude, mustAvoid, rightNow, baseline
     }
@@ -93,6 +96,8 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.transcript = c.input.transcript
         e.utteranceText = c.input.turn
         e.lastQuestion = c.input.lastQuestion
+        e.candidateRespondedSinceLastAnswer = c.input.candidateRespondedSinceLastAnswer
+        e.language = c.input.language
         e.shouldAnswer = shouldAnswer
         return e
     }
@@ -121,7 +126,13 @@ struct EvalCase: Codable, Identifiable, Equatable {
 
     /// What a detection case reads.
     var detectionInput: QuestionDetector.Input {
-        QuestionDetector.Input(turn: utteranceText, transcript: transcript, lastQuestion: lastQuestion)
+        QuestionDetector.Input(
+            turn: utteranceText,
+            transcript: transcript,
+            lastQuestion: lastQuestion,
+            candidateRespondedSinceLastAnswer: candidateRespondedSinceLastAnswer,
+            language: language
+        )
     }
 
     /// How the current code would answer this case.
@@ -155,6 +166,8 @@ extension EvalCase {
         transcript = (try? c.decode(String.self, forKey: .transcript)) ?? ""
         utteranceText = (try? c.decode(String.self, forKey: .utteranceText)) ?? ""
         lastQuestion = try? c.decode(String.self, forKey: .lastQuestion)
+        candidateRespondedSinceLastAnswer = (try? c.decode(Bool.self, forKey: .candidateRespondedSinceLastAnswer)) ?? false
+        language = (try? c.decode(String.self, forKey: .language)) ?? "en"
         shouldAnswer = try? c.decode(Bool.self, forKey: .shouldAnswer)
         expectedMode = try? c.decode(String.self, forKey: .expectedMode)
         expectedQuestion = try? c.decode(String.self, forKey: .expectedQuestion)

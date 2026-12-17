@@ -50,6 +50,7 @@ struct Replayer {
     /// The early checks of a session: what had been said of the turn when each ran, and what it decided.
     static func earlyCheckCases(_ s: RecordedSession) -> [DetectionCase] {
         let tl = s.timeline
+        let language = s.settings?.language ?? s.record.language
         let detects = tl.events.filter { $0.type.hasPrefix("detect.") && DetectionTrigger(event: $0) == .earlyCheck }
         return detects.enumerated().compactMap { i, call in
             guard call.type == TraceType.detectCall, let id = call["utterance"]?.uuid,
@@ -58,13 +59,16 @@ struct Replayer {
                   let original = Detection(event: result) else { return nil }
             let heard = s.utterances(asOf: call.t)
             guard let turn = heard.first(where: { $0.id == id }) else { return nil }
-            let input = QuestionDetector.input(turn: turn, conversation: heard, answers: s.answers.filter { $0.createdAt < call.t })
+            let input = QuestionDetector.input(turn: turn, conversation: heard,
+                                               answers: s.answers.filter { $0.createdAt < call.t },
+                                               language: language)
             return DetectionCase(sessionID: tl.sessionID, utterance: turn, at: call.t, input: input, original: original, earlyCheck: true)
         }
     }
 
     static func turnEndCases(_ s: RecordedSession) -> [DetectionCase] {
         let tl = s.timeline, utterances = s.utterances, answers = s.answers, flags = s.flags
+        let language = s.settings?.language ?? s.record.language
         let turnEnds = tl.events.filter { $0.type == TraceType.sttTurnEnd && $0["speaker"]?.string == "interviewer" && $0["manual"]?.bool != true }
         let interviewerTurns: [(u: Utterance, at: Date)] = turnEnds.compactMap { e in
             guard let id = e["utterance"]?.uuid, let u = utterances.first(where: { $0.id == id }) else { return nil }
@@ -79,7 +83,11 @@ struct Replayer {
             if let target { expected[target] = (true, f.isAuto ? "auto flag \(f.signal ?? "")" : "you flagged a missed question") }
         }
         for f in flags where f.signal == "supersededQuickly" {
-            if let d = tl.events.first(where: { $0.type == TraceType.detectResult && $0["answer"]?.uuid == f.answerID }),
+            if let d = tl.events.first(where: {
+                $0.type == TraceType.detectResult
+                    && $0["answer"]?.uuid == f.answerID
+                    && DetectionTrigger(event: $0) == .turnEnd
+            }),
                let u = d["utterance"]?.uuid, expected[u] == nil {
                 expected[u] = (false, "answer was replaced within seconds (premature trigger)")
             }
@@ -90,7 +98,8 @@ struct Replayer {
             // Like live: a turn answered early is decided as if that answer weren't there yet.
             let early = tl.earlyAnswer(forTurn: u.id)
             let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: at),
-                                               answers: answers.filter { $0.createdAt < at && $0.id != early })
+                                               answers: answers.filter { $0.createdAt < at && $0.id != early },
+                                               language: language)
             return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
                                  expected: expected[u.id]?.0, labelReason: expected[u.id]?.1)
         }
