@@ -258,6 +258,7 @@ struct EarlyCheckTests {
             "If you want to guarantee that your Kafka message is processed one way or the other,",
             "So, yeah, let me rephrase my question. While trying to process",
             "How do you know what version of the",
+            "Okay. So if you want to guarantee that your Kafka message is",
             "Can you tell me which Spring dependency you are using or",
         ] {
             #expect(EarlyCheck.endsIncomplete(partial), "\(partial)")

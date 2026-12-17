@@ -34,6 +34,7 @@ enum EarlyCheck {
         "and", "or", "but", "so", "if", "when", "while", "because", "since", "that", "which", "who",
         "of", "to", "for", "with", "in", "on", "at", "by", "from", "about", "into", "as",
         "the", "a", "an", "your", "our", "my", "this", "these", "those",
+        "is", "are", "was", "were", "be", "will", "would", "could", "should",
         "want", "trying", "going", "like",
     ]
 
