@@ -25,6 +25,19 @@ enum ConnectorInstaller {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Ready-to-paste prompt for Claude Code, Claude Desktop, or Antigravity to synthesize a project brief via MCP.
+    static func projectPrepPrompt(path: String? = nil, name: String? = nil) -> String {
+        let target: String
+        if let path, !path.isEmpty {
+            let label = name.map { " “\($0)”" } ?? ""
+            target = "my project\(label) at \(path)"
+        } else {
+            target = "the project in this workspace"
+        }
+        let docHint = name.map { "name: \"Project: \($0)\", " } ?? ""
+        return "Read \(target) and prepare it for interviews in my active iView profile via MCP (using the prepare_project workflow): save a concise first-person brief (architecture, data flow, trade-offs, metrics) with add_document (\(docHint)replace: true), 1–2 STAR stories with add_story, and 5 likely walkthrough Q&As with add_prepared_answer."
+    }
+
     static func shellQuote(_ s: String) -> String {
         s.range(of: "[^A-Za-z0-9_./-]", options: .regularExpression) == nil ? s : "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }

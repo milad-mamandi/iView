@@ -128,6 +128,15 @@ import Foundation
         _ = try OpenAIProvider.parse(#"{"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":true}}"#, usage: invalid, parsesCost: true)
         _ = try OpenAIProvider.parse(#"{"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":-0.5}}"#, usage: invalid, parsesCost: true)
         #expect(invalid.snapshot.cost == nil)
+
+        // OpenRouter prompt_tokens_details includes both cached_tokens and cache_write_tokens.
+        let cached = LLMUsage()
+        _ = try OpenAIProvider.parse(#"{"usage":{"prompt_tokens":1500,"completion_tokens":50,"cost":0.0021,"prompt_tokens_details":{"cached_tokens":900,"cache_write_tokens":400}}}"#, usage: cached, parsesCost: true)
+        #expect(cached.snapshot.inputTokens == 1500)
+        #expect(cached.snapshot.outputTokens == 50)
+        #expect(cached.snapshot.cacheReadTokens == 900)
+        #expect(cached.snapshot.cacheWriteTokens == 400)
+        #expect(cached.snapshot.cost == 0.0021)
     }
 
     @Test func geminiUsage() throws {

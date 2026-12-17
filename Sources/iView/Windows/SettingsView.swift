@@ -91,7 +91,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shortcuts: "hotkeys keyboard keys mouse button click side back forward"
         case .privacy: "data audio record weather delete folder"
         case .flags: "slow silent channel debrief threshold"
-        case .connectors: "mcp claude desktop code cursor json"
+        case .connectors: "mcp claude desktop code antigravity cursor json project"
         }
     }
 
@@ -1163,9 +1163,17 @@ private struct ConnectorSettings: View {
             copyRow("JSON config (mcpServers)", ConnectorInstaller.jsonSnippet)
             copyRow("Server command", "\(ConnectorInstaller.executablePath) --mcp")
         } header: {
-            Text("Claude Code, Cursor, VS Code and other clients")
+            Text("Claude Code, Antigravity, Cursor, VS Code and other clients")
         } footer: {
-            Text("Then, in Claude, run the “prepare_interview” prompt, or ask: “Research Globex and load notes and likely questions into my iView profile.”")
+            Text("Then, in your assistant, run “prepare_interview” or “prepare_project”, or paste the prompt below.")
+        }
+
+        Section {
+            copyRow("Prepare a project via MCP", ConnectorInstaller.projectPrepPrompt())
+        } header: {
+            Text("Ready-to-paste prompts")
+        } footer: {
+            Text("Uses your Claude / Antigravity subscription to read a local repo and save a concise brief, stories, and Q&As into iView without spending live API tokens.")
         }
         .onAppear { status = ConnectorInstaller.claudeDesktopStatus() }
     }

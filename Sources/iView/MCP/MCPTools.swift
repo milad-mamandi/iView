@@ -82,7 +82,10 @@ final class MCPTools {
                                required: ["notes"]), "annotations": additive],
         ["name": "add_document", "title": "Add a context document",
          "description": "Attach a text document to a profile (project write-up, prepared answers, performance review…).",
-         "inputSchema": schema(["profile_id": profileID, "name": str, "text": str], required: ["name", "text"]),
+         "inputSchema": schema([
+             "profile_id": profileID, "name": str, "text": str,
+             "replace": ["type": "boolean", "description": "If true, replace an existing document with the same name instead of appending a duplicate"],
+         ], required: ["name", "text"]),
          "annotations": additive],
         ["name": "import_file", "title": "Import a local file",
          "description": "Read a local PDF, DOCX, RTF, Markdown or text file and store it as the resume, the job description, or an extra document.",
@@ -103,6 +106,19 @@ final class MCPTools {
              "profile_id": profileID, "question": str, "answer": str("First-person answer to say"),
              "stage": str("screening | hiring manager | behavioral | technical | system design | coding | culture"),
          ], required: ["question", "answer"]), "annotations": additive],
+        ["name": "list_projects", "title": "List attached project folders",
+         "description": "List local codebase folders currently attached as live interview walkthrough context.",
+         "inputSchema": schema([:]), "annotations": readOnly],
+        ["name": "add_project", "title": "Attach a local project folder",
+         "description": "Scan a local codebase folder (skipping .env, keys, lockfiles, binaries and build folders) and attach it as live interview walkthrough context.",
+         "inputSchema": schema(["path": str("Absolute path to a local project folder; ~ is allowed")], required: ["path"]),
+         "annotations": editing],
+        ["name": "remove_project", "title": "Remove an attached project folder",
+         "description": "Detach one local project folder (by id, prefix, or exact name) or all attached projects.",
+         "inputSchema": schema([
+             "project_id": str("Project id (or prefix) or exact project name from list_projects"),
+             "all": ["type": "boolean", "description": "Set true to remove all attached projects"],
+         ]), "annotations": editing],
         ["name": "list_sessions", "title": "List interview sessions",
          "description": "List saved interview and mock-interview sessions, newest first, with scores.",
          "inputSchema": schema(["limit": ["type": "integer", "minimum": 1, "maximum": 100]]), "annotations": readOnly],
@@ -165,11 +181,26 @@ final class MCPTools {
             profiles.update(p)
             return "Added \(notes.count) characters of notes to “\(p.name)”."
         case "add_document":
+            if let rawReplace = a["replace"], !(rawReplace is Bool) {
+                throw MCPToolError("“replace” must be a boolean.")
+            }
             var p = try profile(a)
             let doc = ContextDoc(name: try string(a, "name"), text: try string(a, "text"))
-            p.extraDocs.append(doc)
+            let replace = a["replace"] as? Bool ?? false
+            var replaced = false
+            if replace {
+                if let idx = p.extraDocs.firstIndex(where: { $0.name.caseInsensitiveCompare(doc.name) == .orderedSame }) {
+                    p.extraDocs[idx] = doc
+                    p.extraDocs.removeAll { $0.id != doc.id && $0.name.caseInsensitiveCompare(doc.name) == .orderedSame }
+                    replaced = true
+                } else {
+                    p.extraDocs.append(doc)
+                }
+            } else {
+                p.extraDocs.append(doc)
+            }
             profiles.update(p)
-            return "Attached “\(doc.name)” to “\(p.name)”."
+            return replaced ? "Updated “\(doc.name)” on “\(p.name)”." : "Attached “\(doc.name)” to “\(p.name)”."
         case "import_file": return try importFile(a)
         case "add_story":
             var p = try profile(a)
@@ -192,6 +223,9 @@ final class MCPTools {
             p.prep = prep
             profiles.update(p)
             return "Added prepared answer to “\(p.name)” (\(prep.questions.count) in the question bank)."
+        case "list_projects": return listProjects()
+        case "add_project": return try addProject(a)
+        case "remove_project": return try removeProject(a)
         case "list_sessions": return listSessions(limit: a["limit"] as? Int ?? 20)
         case "get_session": return try sessionText(a)
         case "list_flags": return try listFlags(a)
@@ -348,20 +382,29 @@ final class MCPTools {
         return "Updated \(applied.joined(separator: ", ")) on “\(p.name)”."
     }
 
+    private static func resolveSafePath(_ rawPath: String, rejectBroadRoots: Bool = false) throws -> URL {
+        let expanded = (rawPath as NSString).expandingTildeInPath
+        let resolved = URL(fileURLWithPath: expanded).standardizedFileURL.resolvingSymlinksInPath()
+        let storeRoot = Store.root.standardizedFileURL.resolvingSymlinksInPath().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        let blockedDirs = [storeRoot, "\(home)/.ssh", "\(home)/.aws", "\(home)/.gnupg", "\(home)/.config"]
+        for dir in blockedDirs where resolved.path == dir || resolved.path.hasPrefix(dir + "/") {
+            throw MCPToolError("Cannot access protected directory \(dir).")
+        }
+        if rejectBroadRoots, resolved.path == "/" || resolved.path == home {
+            throw MCPToolError("Choose a specific project subfolder rather than \(resolved.path).")
+        }
+        return resolved
+    }
+
     private func importFile(_ a: [String: Any]) throws -> String {
         var p = try profile(a)
         let role = a["as"] as? String
         guard role == "resume" || role == "job_description" || role == "document" else {
             throw MCPToolError("“as” must be resume, job_description or document.")
         }
-        let path = (try string(a, "path") as NSString).expandingTildeInPath
-        let resolved = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-        let storeRoot = Store.root.standardizedFileURL.resolvingSymlinksInPath().path
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
-        let blockedDirs = [storeRoot, "\(home)/.ssh", "\(home)/.aws", "\(home)/.gnupg", "\(home)/.config"]
-        for dir in blockedDirs where resolved.path == dir || resolved.path.hasPrefix(dir + "/") {
-            throw MCPToolError("Cannot import files from protected directory \(dir).")
-        }
+        let path = try string(a, "path")
+        let resolved = try Self.resolveSafePath(path)
         let allowedExts: Set<String> = ["pdf", "docx", "doc", "rtf", "rtfd", "odt", "txt", "md", "markdown", "text", "html", "htm"]
         let ext = resolved.pathExtension.lowercased()
         guard allowedExts.contains(ext) else {
@@ -390,6 +433,61 @@ final class MCPTools {
         }
         profiles.update(p)
         return "Imported \(resolved.lastPathComponent) (\(text.count) characters) as \(role ?? "") into “\(p.name)”."
+    }
+
+    private func listProjects() -> String {
+        let projects = ProjectContext.loadSaved()
+        guard !projects.isEmpty else {
+            return "No project folders attached. Use add_project to attach a local codebase, or add_document to attach a concise project brief to a profile."
+        }
+        return projects.map { p in
+            "- \(p.name) — id: \(p.id.uuidString)\n  path: \(p.rootPath) · files: \(p.files.count) (\(p.formattedSize)) · overview: \(p.overview.count) chars"
+        }.joined(separator: "\n")
+    }
+
+    private func addProject(_ a: [String: Any]) throws -> String {
+        let path = try string(a, "path")
+        let resolved = try Self.resolveSafePath(path, rejectBroadRoots: true)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDir) else {
+            throw MCPToolError("No folder at \(path).")
+        }
+        guard isDir.boolValue else {
+            throw MCPToolError(ProjectImportError.notDirectory(resolved.lastPathComponent).localizedDescription)
+        }
+        var scanned = try ProjectImporter.scan(url: resolved)
+        var projects = ProjectContext.loadSaved()
+        let refreshed = ProjectContext.upsert(&scanned, into: &projects)
+        ProjectContext.save(projects)
+        let verb = refreshed ? "Refreshed" : "Added"
+        return "\(verb) project “\(scanned.name)” (id \(scanned.id.uuidString) · \(scanned.fileSummary) · \(scanned.formattedSize) · overview \(scanned.overview.count) chars)."
+    }
+
+    private func removeProject(_ a: [String: Any]) throws -> String {
+        if let rawAll = a["all"], !(rawAll is Bool) {
+            throw MCPToolError("“all” must be a boolean.")
+        }
+        var projects = ProjectContext.loadSaved()
+        if a["all"] as? Bool == true {
+            guard !projects.isEmpty else { return "No projects were attached." }
+            let count = projects.count
+            ProjectContext.save([])
+            return "Removed all \(count) attached project\(count == 1 ? "" : "s")."
+        }
+        let raw = try string(a, "project_id")
+        let q = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matches = projects.indices.filter {
+            projects[$0].id.uuidString.lowercased().hasPrefix(q) || projects[$0].name.lowercased() == q
+        }
+        guard !matches.isEmpty else {
+            throw MCPToolError("No attached project matching “\(raw)”. Call list_projects to see attached projects.")
+        }
+        guard matches.count == 1 else {
+            throw MCPToolError("“\(raw)” matches \(matches.count) projects; use a longer id.")
+        }
+        let removed = projects.remove(at: matches[0])
+        ProjectContext.save(projects)
+        return "Removed project “\(removed.name)”."
     }
 
     private func listSessions(limit: Int) -> String {
@@ -533,12 +631,17 @@ final class MCPTools {
              "title": "Profile: \(p.name)", "mimeType": "text/markdown",
              "description": [p.targetRole, p.company].filter { !$0.isEmpty }.joined(separator: " at ")]
         }
+        let proj = ProjectContext.loadSaved().map { p -> [String: Any] in
+            ["uri": "iview://projects/\(p.id.uuidString)", "name": "project-\(p.id.uuidString.prefix(8))",
+             "title": "Project: \(p.name)", "mimeType": "text/markdown",
+             "description": "\(p.files.count) files · \(p.formattedSize) · \(p.rootPath)"]
+        }
         let s = sessions.sessions.prefix(50).map { s -> [String: Any] in
             ["uri": "iview://sessions/\(s.id.uuidString)", "name": "session-\(s.id.uuidString.prefix(8))",
              "title": "Session: \(s.title) (\(s.startedAt.formatted(date: .abbreviated, time: .omitted)))",
              "mimeType": "text/markdown"]
         }
-        return p + s
+        return p + proj + s
     }
 
     func readResource(_ uri: String) -> String? {
@@ -549,9 +652,14 @@ final class MCPTools {
         guard parts.count == 2, let id = UUID(uuidString: String(parts[1])) else { return nil }
         switch parts[0] {
         case "profiles": return profiles.profile(id).map(profileText)
+        case "projects": return ProjectContext.loadSaved().first { $0.id == id }.map(projectText)
         case "sessions": return sessions.session(id)?.markdown()
         default: return nil
         }
+    }
+
+    private func projectText(_ p: ProjectContext) -> String {
+        "# \(p.name)\nid: \(p.id.uuidString)\npath: \(p.rootPath)\nfiles: \(p.files.count) (\(p.formattedSize))\n\n\(p.overview)"
     }
 }
 
@@ -564,6 +672,12 @@ enum MCPPrompts {
             ["name": "company", "description": "Company name", "required": true],
             ["name": "role", "description": "Role title", "required": false],
             ["name": "job_url", "description": "Link to the job posting", "required": false],
+         ]],
+        ["name": "prepare_project", "title": "Prepare a project for interviews",
+         "description": "Read a local codebase on your subscription and save a concise interview brief, STAR stories, and walkthrough Q&As into iView.",
+         "arguments": [
+            ["name": "project_path", "description": "Path to the local project folder (optional if already open in your workspace)", "required": false],
+            ["name": "focus", "description": "Optional angle, e.g. system design, scaling, reliability, or a target role", "required": false],
          ]],
         ["name": "improve_copilot", "title": "Improve the copilot from my interviews",
          "description": "For an assistant working on iView's source: find where the copilot failed in real sessions, fix the cause, and prove it with replays and evals.",
@@ -585,6 +699,20 @@ enum MCPPrompts {
             3. Read my profile with get_profile and compare my resume to the job. For the 6–10 questions I'm most likely to get, call add_prepared_answer with a first-person answer in my voice.
             4. Where the job needs a story my resume lacks, add_story with a plausible example, marking invented details with ⟦ ⟧ and setting invented: true.
             Finish with a short summary of what you saved and what I should still practice.
+            """
+        case "prepare_project":
+            let target = args["project_path"].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                ?? "the current workspace"
+            let focus = args["focus"].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : " Focus angle: \($0)." } ?? ""
+            text = """
+            Prepare my project (\(target)) for upcoming interviews using your own codebase-reading tools so this prep spends zero live iView API tokens.\(focus)
+            1. Read the local project directly using your own file-reading and search tools (architecture, entry points, data flow, tests, manifests, key trade-offs).
+            2. Call list_profiles and get_profile so you tailor everything to my active profile, role, and company.
+            3. Write a concise, high-signal, first-person interview brief (1,500–2,500 characters) covering: Problem & goal, Architecture & data flow (concrete modules/APIs), Key engineering decisions & trade-offs, Reliability/metrics/edge cases, and What I'd improve next. Save it with add_document using name: "Project: <project name>" and replace: true.
+            4. Save 1–2 concrete STAR stories drawn from real challenges in the codebase with add_story (wrap any placeholder metrics not found in the code in ⟦ ⟧ and set invented: true if needed).
+            5. Save 5 likely walkthrough / deep-dive questions with crisp first-person spoken answers via add_prepared_answer (stage: "technical").
+            6. Note: add_project is optional and only needed if I also want live BM25 file-level retrieval during a screen-shared codebase walkthrough — leaving raw folders unattached keeps live system prompts lean.
+            Finish with a short summary of what you saved into my profile.
             """
         case "improve_copilot":
             let focus = args["focus"].map { " Focus on: \($0)." } ?? ""

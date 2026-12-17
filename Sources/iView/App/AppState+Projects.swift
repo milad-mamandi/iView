@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Local project folders attached as live interview context for codebase walkthroughs.
@@ -16,16 +17,7 @@ extension AppState {
         defer { projectLoading = false }
         do {
             var scanned = try await ProjectImporter.scanAsync(url: url)
-            let existingIndex = projects.firstIndex { $0.rootPath == scanned.rootPath }
-            let refreshed: Bool
-            if let existingIndex {
-                scanned.id = projects[existingIndex].id
-                projects[existingIndex] = scanned
-                refreshed = true
-            } else {
-                projects.append(scanned)
-                refreshed = false
-            }
+            let refreshed = ProjectContext.upsert(&scanned, into: &projects)
             ProjectContext.save(projects)
             Trace.log(TraceType.uiAction, [
                 "action": "addProject",
@@ -35,11 +27,7 @@ extension AppState {
             ])
             copilot.projectsDidChange()
             let verb = refreshed ? "Refreshed" : "Added"
-            let fileWord = scanned.files.count == 1 ? "file" : "files"
-            let fileSummary = scanned.totalFilesScanned > scanned.files.count
-                ? "\(scanned.files.count) of \(scanned.totalFilesScanned) \(fileWord)"
-                : "\(scanned.files.count) \(fileWord)"
-            show(.info, "\(verb) project “\(scanned.name)” (\(fileSummary) · \(scanned.formattedSize))")
+            show(.info, "\(verb) project “\(scanned.name)” (\(scanned.fileSummary) · \(scanned.formattedSize))")
         } catch {
             Log.warning(.app, "Project import failed")
             show(.warning, error.localizedDescription)
@@ -76,5 +64,12 @@ extension AppState {
 
     func walkThroughProject(_ project: ProjectContext) {
         copilot.walkThroughProject(project)
+    }
+
+    func copyProjectPrepPrompt(_ project: ProjectContext) {
+        let prompt = ConnectorInstaller.projectPrepPrompt(path: project.rootPath, name: project.name)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(prompt, forType: .string)
+        show(.info, "Copied MCP prep prompt for “\(project.name)” — paste in Claude Code, Claude Desktop, or Antigravity.")
     }
 }

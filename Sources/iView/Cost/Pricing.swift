@@ -140,10 +140,11 @@ struct PriceBook: Equatable, Sendable {
     }
 
     /// Dollars for one call as its provider reported the tokens, or nil if the model isn't priced.
-    /// Anthropic reports cached tokens separately from `input`; the others include them in it.
+    /// Anthropic reports cached read/write tokens separately from `input`; OpenAI-compatible providers
+    /// (including OpenRouter) include both `cached_tokens` and `cache_write_tokens` inside `prompt_tokens`.
     func cost(provider: String, model: String, input: Int, output: Int, cacheRead: Int, cacheWrite: Int) -> Double? {
         guard let price = price(provider: provider, model: model) else { return nil }
-        let uncached = provider == ProviderID.anthropic.rawValue ? input : max(0, input - cacheRead)
+        let uncached = provider == ProviderID.anthropic.rawValue ? input : max(0, input - cacheRead - cacheWrite)
         return price.cost(input: uncached, output: output, cacheRead: cacheRead, cacheWrite: cacheWrite)
     }
 

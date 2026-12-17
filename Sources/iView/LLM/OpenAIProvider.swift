@@ -18,6 +18,8 @@ struct OpenAIProvider: LLMProvider {
         var sendsOpenRouterReasoning = false
         /// Parses OpenRouter's `usage.cost` field in chat completion SSE usage payloads.
         var parsesCost = false
+        /// Sends `cache_control: {"type": "ephemeral"}` on the system prompt for Anthropic models routed through OpenRouter.
+        var sendsOpenRouterCacheControl = false
 
         static let openai = Flavor(base: URL(string: "https://api.openai.com/v1")!, maxTokensKey: "max_completion_tokens",
                                    streamUsage: true, reasoningEffort: true, filterChatModels: true)
@@ -25,7 +27,8 @@ struct OpenAIProvider: LLMProvider {
         static let mistral = Flavor(base: URL(string: "https://api.mistral.ai/v1")!)
         static let deepseek = Flavor(base: URL(string: "https://api.deepseek.com/v1")!, streamUsage: true)
         static let openrouter = Flavor(base: URL(string: "https://openrouter.ai/api/v1")!,
-                                       sendsOpenRouterReasoning: true, parsesCost: true)
+                                       sendsOpenRouterReasoning: true, parsesCost: true,
+                                       sendsOpenRouterCacheControl: true)
         static func ollama(_ root: URL) -> Flavor {
             let trimmed = root.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             return Flavor(base: trimmed.hasSuffix("v1") ? root : root.appendingPathComponent("v1"))
@@ -42,8 +45,21 @@ struct OpenAIProvider: LLMProvider {
 
     var headers: [String: String] { Self.bearerHeaders(apiKey) }
 
+    static func usesOpenRouterPromptCaching(model: String) -> Bool {
+        let lower = model.lowercased()
+        return lower.hasPrefix("anthropic/") || lower.contains("claude-")
+    }
+
     func body(for request: LLMRequest, model: String) -> [String: Any] {
-        var messages: [[String: Any]] = [["role": "system", "content": request.system]]
+        let systemContent: Any = if flavor.sendsOpenRouterCacheControl,
+            Self.usesOpenRouterPromptCaching(model: model),
+            !request.system.isEmpty
+        {
+            [["type": "text", "text": request.system, "cache_control": ["type": "ephemeral"]]]
+        } else {
+            request.system
+        }
+        var messages: [[String: Any]] = [["role": "system", "content": systemContent]]
         for m in request.messages {
             if m.images.isEmpty {
                 messages.append(["role": m.role.rawValue, "content": m.text])
@@ -100,7 +116,10 @@ struct OpenAIProvider: LLMProvider {
             usage.set {
                 $0.inputTokens = u["prompt_tokens"] as? Int ?? $0.inputTokens
                 $0.outputTokens = u["completion_tokens"] as? Int ?? $0.outputTokens
-                $0.cacheReadTokens = (u["prompt_tokens_details"] as? [String: Any])?["cached_tokens"] as? Int ?? $0.cacheReadTokens
+                if let details = u["prompt_tokens_details"] as? [String: Any] {
+                    $0.cacheReadTokens = details["cached_tokens"] as? Int ?? $0.cacheReadTokens
+                    $0.cacheWriteTokens = details["cache_write_tokens"] as? Int ?? $0.cacheWriteTokens
+                }
                 if parsesCost, let cost = OpenRouterBilling.nonNegativeDouble(u["cost"]) { $0.cost = cost }
             }
         }

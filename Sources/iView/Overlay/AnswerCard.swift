@@ -172,6 +172,7 @@ private struct ProjectContextButton: View {
                 ForEach(state.projects) { p in
                     Section("\(p.name) · \(p.files.count) files · \(p.formattedSize)") {
                         Button("Walk through \(p.name)") { state.walkThroughProject(p) }
+                        Button("Copy MCP Prep Prompt") { state.copyProjectPrepPrompt(p) }
                         Button("Reload from Disk") { state.reloadProject(p.id) }
                         Button("Remove \(p.name)", role: .destructive) { state.removeProject(p.id) }
                     }
