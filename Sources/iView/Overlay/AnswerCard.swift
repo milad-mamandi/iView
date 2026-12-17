@@ -9,16 +9,19 @@ struct CopilotPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ActionBar()
-            HStack(spacing: 3) {
-                pageButton("Local facts", .facts, tip: "Local facts and ready answers")
-                pageButton("Introduction", .introduction, tip: "Prepared self-introduction and walkthrough")
-                answerPageButton
-                Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                HStack(spacing: 3) {
+                    pageButton("Local facts", .facts, tip: "Local facts and ready answers")
+                    pageButton("Introduction", .introduction, tip: "Prepared self-introduction and walkthrough")
+                    answerPageButton
+                }
+                .padding(3)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
+                .animation(.easeOut(duration: 0.15), value: state.overlayPage)
+                Spacer(minLength: 4)
+                ProjectContextButton()
             }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
-            .animation(.easeOut(duration: 0.15), value: state.overlayPage)
             Group {
                 switch state.overlayPage {
                 case .facts:
@@ -121,6 +124,63 @@ private struct ActionBar: View {
             .toggleStyle(.switch).controlSize(.mini)
             .fixedSize()
             .tip("Answer automatically when the interviewer asks a question")
+        }
+    }
+}
+
+/// Attach a local project folder as context for project walkthrough interviews.
+private struct ProjectContextButton: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        if state.projectLoading {
+            Button {} label: {
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.mini)
+                    Text("Indexing…")
+                }
+            }
+            .chip()
+            .disabled(true)
+            .fixedSize()
+        } else if state.projects.isEmpty {
+            Button { state.pickProjectFolder() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "folder.badge.plus")
+                    Text("Project")
+                }
+            }
+            .chip()
+            .fixedSize()
+            .tip("Add a local project folder as context for walkthrough interviews")
+        } else {
+            let first = state.projects[0]
+            let label = state.projects.count == 1
+                ? ModelName.truncate(first.name, max: 14)
+                : "\(ModelName.truncate(first.name, max: 10)) +\(state.projects.count - 1)"
+            Menu {
+                ForEach(state.projects) { p in
+                    Section("\(p.name) · \(p.files.count) files · \(p.formattedSize)") {
+                        Button("Walk through \(p.name)") { state.walkThroughProject(p) }
+                        Button("Reload from Disk") { state.reloadProject(p.id) }
+                        Button("Remove \(p.name)", role: .destructive) { state.removeProject(p.id) }
+                    }
+                }
+                Divider()
+                Button("Add Project Folder…") { state.pickProjectFolder() }
+                if state.projects.count > 1 {
+                    Button("Clear All Projects", role: .destructive) { state.clearProjects() }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "folder.fill")
+                    Text(label)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(OV.dim)
+                }
+            }
+            .chipMenu(OV.sourced)
+            .accessibilityLabel("Project context: \(state.projects.map(\.name).joined(separator: ", "))")
+            .tip("Active project context for walkthrough interviews")
         }
     }
 }

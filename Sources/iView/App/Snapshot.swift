@@ -52,6 +52,17 @@ enum Snapshot {
                 state.transcript.apply(.interim("looking forward to talking"), from: .me)
                 await settle()
                 capture(overlay, "overlay-introduction", backdrop: true)
+                state.projects = [
+                    ProjectContext(
+                        name: "ledger-api",
+                        rootPath: "/tmp/ledger-api",
+                        tree: "README.md\nSources/Server.swift",
+                        overview: "### File structure\nREADME.md\nSources/Server.swift",
+                        files: [ProjectFile(path: "README.md", text: "# Ledger API")],
+                        totalFilesScanned: 2,
+                        skippedFiles: 0
+                    )
+                ]
             }
             state.copilot.ask("Tell me about a time you disagreed with a teammate.")
             try? await Task.sleep(for: .seconds(3))
