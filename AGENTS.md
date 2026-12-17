@@ -46,17 +46,17 @@ swift build                    # debug build
 
 | Path | What |
 |---|---|
-| `Sources/iView/App/` | `main.swift` (mode switch), `Snapshot` (window PNGs for UI checks), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers), `AppSettings`, hotkeys, `Log`, `Local` |
-| `Audio/`, `STT/` | Mic and system-audio capture (permission, device-change listener, `AudioCheck`), Deepgram and Apple engines, `LiveTranscriber` (with capture health checks), `Transcript` |
+| `Sources/iView/App/` | `main.swift` (mode switch), `Snapshot` (window PNGs for UI checks), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers, `+Projects` local project context), `AppSettings`, hotkeys, `Log`, `Local` |
+| `Audio/`, `STT/` | Mic and system-audio capture (permission, device-change listener, `AudioCheck`), Deepgram and Apple engines, `STTKeyterms`, `LiveTranscriber` (with capture health checks), `Transcript`, `TurnJoin` |
 | `LLM/` | Providers (raw HTTP + SSE), `LLMClient` (traced `stream` / `complete` / `completeJSON`), `LLMService`, `FakeLLM` |
-| `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `InterviewMode` (17 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), teleprompter |
-| `Context/` | `Profile`, `ProfileStore`, document import (`DocumentImporter`, `DocxReader`, `PDFText`), `ResumeFacts` (header basics without a model), `TimeZoneResolver`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswers`, `LocalFacts`/`WeatherService` |
+| `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `EarlyCheck`, `InterviewMode` (17 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), `Diagram`, teleprompter |
+| `Context/` | `Profile`, `ProfileStore`, `ProjectContext`, `ScreeningFacts`, document import (`DocumentImporter`, `DocxReader`, `PDFText`), `ResumeFacts` (header basics without a model), `TimeZoneResolver`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswers`, `LocalFacts`/`WeatherService` |
 | `History/` | `SessionRecord`/`SessionStore`, `InterviewSession` (running), `RecordedSession` (past: record + trace, one merge rule), flags and ratings, reports, recovery, `DebriefModel`, `CopilotQA` |
 | `Trace/` | `Tracer` (JSONL + blobs), `TraceType` constants, `TraceTimeline` (rebuild), `SignalDetector` (automatic flags) |
-| `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `TranscriptImport` (outside transcripts → detection cases), `Insights`, `CLI` |
+| `Tuning/` | `Replayer`, `AnswerJudge`, `EvalCase`/`EvalStore`/`EvalRunner`, `TranscriptImport` (outside transcripts → detection cases), `Insights`, `Diagnostics`, `RunSupport`, `CLI` |
 | `Cost/` | `PriceBook` (built-in prices + overrides), `SessionCost` (cost of a trace's model calls and Deepgram time), `SessionCosts` (cached per session for History), `UsageLog` (`usage.jsonl`: calls made outside any session) |
 | `MCP/` | `MCPServer` (JSON-RPC stdio), `MCPTools` (tools, resources, prompts), `ConnectorInstaller` |
-| `Overlay/`, `Windows/` | SwiftUI views: overlay panel (`OverlayStyle` holds its tokens and button styles), settings (sidebar of `SettingsPane`s), profiles, history, debrief, insights; shared pieces in `Windows/Components` |
+| `Overlay/`, `Windows/` | SwiftUI views: overlay panel (`OverlayStyle` holds its tokens and button styles), `DiagramView`, settings (sidebar of `SettingsPane`s), profiles, history, debrief, insights; shared pieces in `Windows/Components` |
 | `Extras/` | Mock interviewer |
 | `Storage/` | `Store` (JSON files, `IVIEW_DATA_DIR`), `Secrets` (API keys in `secrets.json`, mode 0600), `DataWatcher` |
 | `Tests/iViewTests/` | swift-testing tests |

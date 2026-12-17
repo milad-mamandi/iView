@@ -160,7 +160,7 @@ Some questions come up in almost every interview, and a few catch people off gua
 | Curveballs | Weakness; failure; resume gaps; why hire you; five years; what you know about us; hobbies |
 | Closing | Questions for them; a closing pitch; thanks and next steps |
 
-- **Where you are** comes from the profile's city, state and country. **Local time** uses the profile's time zone (picked, or worked out from the place; never this Mac's when the profile has a place iView can't place, in which case no time is stated). **Today's weather** is looked up at session start from Open-Meteo; only the city name is sent, and you can turn it off in Settings → Overlay & Privacy.
+- **Where you are** comes from the profile's city, state and country. **Local time** uses the profile's time zone (picked, or worked out from the place; never this Mac's when the profile has a place iView can't place, in which case no time is stated). **Today's weather** is looked up at session start from Open-Meteo; only the city name is sent, and you can turn it off in Settings → Privacy & Data.
 - When the interviewer asks something that matches a ready answer ("so where are you calling from?"), it appears **instantly** as the first line, before any model answers.
 - Every answer also knows where you are and the time there, so small talk is accurate even without a ready answer.
 

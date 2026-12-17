@@ -107,7 +107,7 @@ There are over 300 swift-testing tests in `Tests/iViewTests/`:
 
 ## Conventions
 
-- **Branches and commits.** Each milestone gets its own branch (`p<N>-<topic>`) off `main`. Make several focused commits (one logical unit each, with a message explaining why), then merge into `main` with `--no-ff`. The repository is local only: never push. Make sure `scripts/test.sh` passes before merging. See the milestones table in the [README](../README.md#milestones).
+- **Branches and commits.** Each milestone gets its own branch (`p<N>-<topic>`) off `main`. Make several focused commits (one logical unit each, with a message explaining why), then merge into `main` with `--no-ff` and push `main` to the existing origin (do not add remotes). Make sure `scripts/test.sh` passes before merging. See the milestones table in the [README](../README.md#milestones).
 - **Persistence.** Persisted types decode tolerantly, nested ones included: declare `CodingKeys` in the type and write `init(from:)` in an extension (which keeps the memberwise initializer), falling back to defaults with `try?`, so older files keep loading. Use `Lossy<T>` to decode collections entry by entry. Never rename a stored key without a fallback.
 - **Main actor.** UI, `AppState` and the stores are `@MainActor`. Anything used by the CLI, the replayer or audio threads must stay nonisolated (`Replayer`, `QuestionDetector`, `AnswerPrompt`, `Transcript.format`, `Detection`).
 - **Model calls** go through `LLMClient.stream` / `complete` / `completeJSON` with a `purpose` (and `answerID` when there is one). Never call providers directly.
@@ -166,7 +166,7 @@ Existing users get the default automatically, because the decoder fills in missi
 
 ```bash
 ./scripts/bundle.sh
-rm -rf /Applications/iView.app && cp -R build/iView.app /Applications/
+./scripts/install.sh
 ```
 
 Re-run **Add to Claude Desktop** if the path changed. With the local signing identity, macOS keeps your privacy permissions.

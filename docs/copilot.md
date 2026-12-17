@@ -114,7 +114,7 @@ Starting a new answer cancels any answer still streaming. A cut-off answer keeps
 - `askThem`: reverse questions;
 - `screen`: screen analysis.
 
-**Refinement** ("shorter", "add metrics", or typed text) resends the original prompt, the previous answer, and "Revise the answer: …" (`copilot.refine`), built by `AnswerPlan.refine`. It uses the answer's own model role and budget, so refining a fast-tier answer stays on the fast model and a deep one keeps its deep budget.
+**Refinement** ("shorter", "add metrics", or typed text) resends the original prompt, the previous answer, and "Revise the answer: …" (`copilot.refine`), built by `AnswerPlan.refineRequest`. It uses the answer's own model role and budget, so refining a fast-tier answer stays on the fast model and a deep one keeps its deep budget.
 
 Every one of these requests (instant line, full answer, refinement, recap, follow-ups, verification) is built by `AnswerPrompt`, so the replayer and evals send exactly what the live copilot sends.
 
