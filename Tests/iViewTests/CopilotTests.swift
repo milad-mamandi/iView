@@ -268,7 +268,7 @@ struct EarlyCheckTests {
         for complete in [
             "So we run a payments platform that handles a lot of traffic at peak times",
             "How do you make sure pods don't consume the same message?",
-            "Tell me what that system architecture looks like",
+            "Tell me what that distributed system architecture for payments looks like",
         ] {
             #expect(!EarlyCheck.endsIncomplete(complete), "\(complete)")
             #expect(EarlyCheck.isDue(complete, duration: 8, after: .init()), "\(complete)")

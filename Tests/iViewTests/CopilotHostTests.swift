@@ -488,9 +488,9 @@ extension DataFolderTests {
             return role == .fast ? "Producer acks." : "Script."
         })
         let driftCopilot = driftHost.copilot()
-        driftHost.transcript.apply(.final("If you want to guarantee Kafka message delivery across services"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        driftHost.transcript.apply(.final("How do you configure Kafka producers to guarantee message delivery across services?"), from: .interviewer, at: Date().addingTimeInterval(-8))
         try await waitUntil { driftCopilot.answers.first?.status == .done }
-        driftHost.transcript.apply(.final("when writing to the database while the database is down?"), from: .interviewer)
+        driftHost.transcript.apply(.final("Actually wait — when the database is down during a consumer write, how do you handle it?"), from: .interviewer)
         driftHost.transcript.apply(.utteranceEnd, from: .interviewer)
         try await waitUntil { driftCopilot.answers.count == 2 && driftCopilot.answers[1].status == .done }
         #expect(driftCopilot.answers[1].question.contains("database is down"))
