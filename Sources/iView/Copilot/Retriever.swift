@@ -137,11 +137,15 @@ struct Retriever {
         return Double(x.intersection(y).count) / Double(x.union(y).count)
     }
 
+    private static func isIndexableToken(_ lower: String) -> Bool {
+        (lower.count >= 2 || lower.contains("#") || lower.contains("+")) && !stop.contains(lower)
+    }
+
     static func tokens(_ text: String) -> [String] {
         text.lowercased()
             .split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == "#") })
             .map(String.init)
-            .filter { ($0.count >= 2 || $0.contains("#") || $0.contains("+")) && !stop.contains($0) }
+            .filter(isIndexableToken)
     }
 
     /// Emits standard tokens plus camelCase / PascalCase split parts for code symbol & path matching.
@@ -152,16 +156,12 @@ struct Retriever {
         for part in rawParts {
             let s = String(part)
             let lower = s.lowercased()
-            if (lower.count >= 2 || lower.contains("#") || lower.contains("+")) && !stop.contains(lower) {
-                out.append(lower)
-            }
+            if isIndexableToken(lower) { out.append(lower) }
             let subwords = splitCamelCase(s)
             if subwords.count > 1 {
                 for sub in subwords {
                     let subLower = sub.lowercased()
-                    if (subLower.count >= 2 || subLower.contains("#") || subLower.contains("+")) && !stop.contains(subLower) {
-                        out.append(subLower)
-                    }
+                    if isIndexableToken(subLower) { out.append(subLower) }
                 }
             }
         }

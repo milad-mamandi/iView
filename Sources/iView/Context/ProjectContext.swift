@@ -194,9 +194,13 @@ enum ProjectImporter {
         "changelog", "architecture", "design", "contributing",
     ]
 
+    private static let allowedEnvTemplates: Set<String> = [
+        ".env.example", ".env.sample", ".env.template",
+    ]
+
     static func isSensitiveFile(name: String) -> Bool {
         let lower = name.lowercased()
-        if [".env.example", ".env.sample", ".env.template"].contains(lower) {
+        if allowedEnvTemplates.contains(lower) {
             return false
         }
         if lower == ".env" || lower.hasPrefix(".env.") {
@@ -226,7 +230,7 @@ enum ProjectImporter {
 
     private static func isAllowedFileName(_ name: String) -> Bool {
         let lower = name.lowercased()
-        if [".env.example", ".env.sample", ".env.template"].contains(lower) { return true }
+        if allowedEnvTemplates.contains(lower) { return true }
         if isSensitiveFile(name: lower) || isLockOrMinified(lower) { return false }
         let ext = (lower as NSString).pathExtension
         if ext.isEmpty {
@@ -276,19 +280,32 @@ enum ProjectImporter {
 
     private static func matchPattern(_ pattern: String, against value: String) -> Bool {
         if pattern == value { return true }
-        if pattern.hasPrefix("*.") {
-            let suffix = String(pattern.dropFirst(1))
-            return value.lowercased().hasSuffix(suffix.lowercased())
+        var normalized = pattern
+        var regex = "^"
+        if normalized.hasPrefix("**/") {
+            regex += "(?:.*/)?"
+            normalized = String(normalized.dropFirst(3))
         }
-        if pattern.hasPrefix("*") && !pattern.dropFirst().contains("*") {
-            let suffix = String(pattern.dropFirst())
-            return value.lowercased().hasSuffix(suffix.lowercased())
+        var i = normalized.startIndex
+        while i < normalized.endIndex {
+            let ch = normalized[i]
+            let next = normalized.index(after: i)
+            if ch == "*" {
+                if next < normalized.endIndex && normalized[next] == "*" {
+                    regex += ".*"
+                    i = normalized.index(after: next)
+                    continue
+                }
+                regex += "[^/]*"
+            } else if ch == "?" {
+                regex += "[^/]"
+            } else {
+                regex += NSRegularExpression.escapedPattern(for: String(ch))
+            }
+            i = next
         }
-        if pattern.hasSuffix("*") && !pattern.dropLast().contains("*") {
-            let prefix = String(pattern.dropLast())
-            return value.lowercased().hasPrefix(prefix.lowercased())
-        }
-        return false
+        regex += "$"
+        return value.range(of: regex, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private struct Candidate {
@@ -528,31 +545,23 @@ enum ProjectImporter {
         if !tree.isEmpty {
             sections.append("### File structure\n" + String(tree.prefix(2_500)))
         }
-        let docFiles = files.filter { priorityTier(relativePath: $0.path) == 0 }
-        if !docFiles.isEmpty {
-            var docBody = ""
-            for f in docFiles {
-                guard docBody.count < 2_500 else { break }
-                let entry = "[\(f.path)]\n\(f.text)\n"
-                docBody += String(entry.prefix(2_500 - docBody.count))
-            }
-            if !docBody.isEmpty {
-                sections.append("### Documentation\n" + docBody.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-        }
-        let manifestFiles = files.filter { priorityTier(relativePath: $0.path) == 1 }
-        if !manifestFiles.isEmpty {
-            var manifestBody = ""
-            for f in manifestFiles.prefix(2) {
-                guard manifestBody.count < 1_000 else { break }
-                let entry = "[\(f.path)]\n\(f.text)\n"
-                manifestBody += String(entry.prefix(1_000 - manifestBody.count))
-            }
-            if !manifestBody.isEmpty {
-                sections.append("### Manifests & config\n" + manifestBody.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-        }
+        appendOverviewSection("Documentation", files: files.filter { priorityTier(relativePath: $0.path) == 0 }, cap: 2_500, into: &sections)
+        appendOverviewSection("Manifests & config", files: Array(files.filter { priorityTier(relativePath: $0.path) == 1 }.prefix(2)), cap: 1_000, into: &sections)
         let joined = sections.joined(separator: "\n\n")
         return String(joined.prefix(maxChars))
+    }
+
+    private static func appendOverviewSection(_ title: String, files: [ProjectFile], cap: Int, into sections: inout [String]) {
+        guard !files.isEmpty else { return }
+        var body = ""
+        for f in files {
+            guard body.count < cap else { break }
+            let entry = "[\(f.path)]\n\(f.text)\n"
+            body += String(entry.prefix(cap - body.count))
+        }
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            sections.append("### \(title)\n" + trimmed)
+        }
     }
 }

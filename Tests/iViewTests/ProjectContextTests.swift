@@ -31,7 +31,7 @@ import Foundation
         try write(root, "package.json", #"{"name":"ledger-service","version":"1.0.0"}"#)
         try write(root, "src/server.ts", "export function settleLedger() { return true; }")
         try write(root, "tests/server.test.ts", "test('settles', () => {});")
-        try write(root, ".gitignore", "coverage-custom/\n*.log\n")
+        try write(root, ".gitignore", "coverage-custom/\n*.log\nsrc/*.tmp\n**/generated\n")
         try write(root, ".env.example", "PORT=8080\n")
 
         // Must be skipped
@@ -47,6 +47,8 @@ import Foundation
         try write(root, "package-lock.json", "{}")
         try write(root, "coverage-custom/report.txt", "ignored by gitignore")
         try write(root, "debug.log", "ignored log")
+        try write(root, "src/scratch.tmp", "ignored slash glob")
+        try write(root, "src/generated/out.ts", "ignored double-star")
         try writeBytes(root, "assets/logo.png", [0x89, 0x50, 0x4E, 0x47, 0x00, 0x0D, 0x0A])
         try writeBytes(root, "bin/blob.txt", [0x41, 0x00, 0x42]) // NUL byte -> binary
 
@@ -86,6 +88,8 @@ import Foundation
         #expect(!paths.contains("id_rsa"))
         #expect(!paths.contains("package-lock.json"))
         #expect(!paths.contains("debug.log"))
+        #expect(!paths.contains("src/scratch.tmp"))
+        #expect(!paths.contains("src/generated/out.ts"))
         #expect(!paths.contains("coverage-custom/report.txt"))
         #expect(!paths.contains("bin/blob.txt"))
         #expect(!paths.contains("src/link.txt"))
@@ -298,6 +302,8 @@ extension DataFolderTests {
             #expect(cases[1].prompt.projects.map(\.name) == ["demo-app"])
             #expect(!cases[0].system.contains("ATTACHED PROJECT: demo-app"))
             #expect(cases[1].system.contains("ATTACHED PROJECT: demo-app"))
+            #expect(cases[1].plan.user.contains("**Problem & goal**"))
+            #expect(cases[1].plan.instant == nil)
         }
     }
 }

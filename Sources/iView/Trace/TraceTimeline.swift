@@ -163,6 +163,7 @@ struct TraceTimeline {
                 a.screenshotCount = e["screenshots"]?.int ?? 0
                 a.tier = e["tier"]?.string.flatMap(AnswerTier.init(rawValue:))
                 a.model = e["model"]?.string
+                a.walkthroughProject = e["walkthroughProject"]?.string
                 order.append(id)
                 byID[id] = a
             case TraceType.answerDone:

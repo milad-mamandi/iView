@@ -74,6 +74,7 @@ struct RecordedSession {
             if let s = savedByID[a.id] {
                 a.tier = a.tier ?? s.tier
                 a.model = a.model ?? s.model
+                a.walkthroughProject = a.walkthroughProject ?? s.walkthroughProject
             }
             return a
         }

@@ -21,6 +21,8 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     /// The tier and model that wrote the full answer (shown on the answer card).
     var tier: AnswerTier?
     var model: String?
+    /// Set when this answer is a user-triggered project walkthrough, so replay rebuilds its task prompt.
+    var walkthroughProject: String?
 
     var isActive: Bool { status == .thinking || status == .streaming }
     var canRefine: Bool { (kind == .answer || kind == .screen) && status == .done }
@@ -31,7 +33,7 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     static let consistent = "✓ Consistent with your resume and earlier claims"
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount, screenWasRegion, tier, model
+        case id, kind, question, mode, createdAt, instant, full, status, error, verification, refinements, screenshotCount, screenWasRegion, tier, model, walkthroughProject
     }
 }
 
@@ -56,6 +58,7 @@ extension CopilotAnswer {
         screenWasRegion = (try? c.decode(Bool.self, forKey: .screenWasRegion)) ?? false
         tier = try? c.decode(AnswerTier.self, forKey: .tier)
         model = try? c.decode(String.self, forKey: .model)
+        walkthroughProject = try? c.decode(String.self, forKey: .walkthroughProject)
     }
 }
 
@@ -367,7 +370,7 @@ final class Copilot {
                      kind: CopilotAnswer.Kind = .answer, images: [LLMImage] = [], extra: String? = nil,
                      trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil,
                      budgetOverride: RequestBudget? = nil, includeModePlaybook: Bool = true,
-                     screenWasRegion: Bool = false) -> UUID {
+                     screenWasRegion: Bool = false, walkthroughProject: String? = nil) -> UUID {
         if trigger == .manual || trigger == .screen {
             classifyTask?.cancel()
             earlyRecheck?.cancel()
@@ -382,19 +385,22 @@ final class Copilot {
         adopt(context.profile, projects: context.projects)
         answer.screenshotCount = images.count
         answer.screenWasRegion = screenWasRegion
-        // A prepared answer that matches the question shows instantly as the first line (not before a quiz answer).
-        let ready = kind == .answer && mode.getsInstantLine ? ReadyAnswers.match(question, in: readyAnswers) : nil
+        answer.walkthroughProject = walkthroughProject
+        // A prepared answer that matches the question shows instantly as the first line (not before a quiz or task answer).
+        let ready = kind == .answer && extra == nil && mode.getsInstantLine ? ReadyAnswers.match(question, in: readyAnswers) : nil
         let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
                                                    images: images, hasReadyAnswer: ready != nil,
                                                    budgetOverride: budgetOverride, includeModePlaybook: includeModePlaybook)
         answer.tier = plan.tier
         answer.model = host.llm.model(plan.role).model
-        Trace.log(TraceType.answerStart, answerID: answer.id, [
+        var startData: [String: TraceValue] = [
             "kind": .string(kind.rawValue), "mode": .string(mode.rawValue), "question": .string(question),
             "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger.rawValue), "screenshots": .n(images.count),
             "modeLocked": .bool(modeLock != nil), "tier": .string(plan.tier.rawValue), "model": .s(answer.model),
-        ])
+        ]
+        if let walkthroughProject { startData["walkthroughProject"] = .string(walkthroughProject) }
+        Trace.log(TraceType.answerStart, answerID: answer.id, startData)
         answers.append(answer)
         currentIndex = answers.count - 1
         if !(trigger.isAutomatic && (detectedMode ?? mode) == .smallTalk) { host.answerWillShow() }
@@ -506,7 +512,8 @@ final class Copilot {
             isFollowUp: false,
             kind: .answer,
             extra: AnswerPrompt.projectWalkthroughTask(project.name),
-            trigger: .manual
+            trigger: .manual,
+            walkthroughProject: project.name
         )
     }
 

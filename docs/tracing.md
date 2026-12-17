@@ -64,7 +64,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `llm.done` | `call`, `purpose`, `model`, `ttftMs`, `totalMs`, `chars`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `stopReason`, `servedModel`, optional `cost` (provider-reported USD) and `generationID`, `response` (blob) | `LLMClient.stream` |
 | `llm.error` / `llm.cancelled` | As `llm.done`, plus `error`; no `response` | `LLMClient.stream` |
 | `llm.cost` | `call`, `generationID`, `cost`, optional `inputTokens`, `outputTokens`, `cacheReadTokens` (post-cancel OpenRouter generation cost lookup) | `LLMClient.stream` |
-| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `early`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model` | `Copilot.startAnswer` |
+| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `early`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model`, optional `walkthroughProject` | `Copilot.startAnswer` |
 | `answer.ready` | `prompt`, `live` | `Copilot.startAnswer`, when a prepared Ready Answer matches the question |
 | `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
 | `answer.failed` | `error` | Full-answer stream |

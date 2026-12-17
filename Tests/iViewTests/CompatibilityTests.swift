@@ -233,6 +233,9 @@ struct CompatibilityTests {
         #expect(project.totalFilesScanned == 1 && project.skippedFiles == 0)
 
         let eval = try decode(EvalCase.self, #"{"kind":"answer","question":"Explain the service"}"#)
-        #expect(eval.projects.isEmpty)
+        #expect(eval.projects.isEmpty && eval.walkthroughProject == nil)
+
+        let answer = try decode(CopilotAnswer.self, #"{"question":"Walk through","walkthroughProject":"api"}"#)
+        #expect(answer.walkthroughProject == "api")
     }
 }

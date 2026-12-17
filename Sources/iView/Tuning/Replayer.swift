@@ -244,7 +244,8 @@ struct Replayer {
             return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,
                               plan: builder.plan(question: update?.askedFirst ?? a.question, mode: a.mode, isFollowUp: isFollowUp,
-                                                 previousTier: previousTier),
+                                                 previousTier: previousTier,
+                                                 extra: a.walkthroughProject.map(AnswerPrompt.projectWalkthroughTask)),
                               update: update,
                               profileBrief: profile?.brief(maxResumeChars: 6_000, maxJDChars: 3_000) ?? "", wanted: rating?.wanted,
                               flags: flags, rating: rating, isFollowUp: isFollowUp, baseline: baseline, prompt: builder)

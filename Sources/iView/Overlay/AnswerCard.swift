@@ -9,18 +9,9 @@ struct CopilotPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ActionBar()
-            HStack(spacing: 6) {
-                HStack(spacing: 3) {
-                    pageButton("Local facts", .facts, tip: "Local facts and ready answers")
-                    pageButton("Introduction", .introduction, tip: "Prepared self-introduction and walkthrough")
-                    answerPageButton
-                }
-                .padding(3)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
-                .animation(.easeOut(duration: 0.15), value: state.overlayPage)
-                Spacer(minLength: 4)
-                ProjectContextButton()
+            ViewThatFits(in: .horizontal) {
+                tabsRow(compactProject: false)
+                tabsRow(compactProject: true)
             }
             Group {
                 switch state.overlayPage {
@@ -41,6 +32,22 @@ struct CopilotPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+    private func tabsRow(compactProject: Bool) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 3) {
+                pageButton("Local facts", .facts, tip: "Local facts and ready answers")
+                pageButton("Introduction", .introduction, tip: "Prepared self-introduction and walkthrough")
+                answerPageButton
+            }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
+            .animation(.easeOut(duration: 0.15), value: state.overlayPage)
+            Spacer(minLength: 4)
+            ProjectContextButton(compact: compactProject)
+        }
+    }
+
     private func pageButton(_ title: String, _ page: AppState.OverlayPage, tip: String) -> some View {
         Button(title) { state.overlayPage = page }
             .segmentTab(selected: state.overlayPage == page)
@@ -130,6 +137,7 @@ private struct ActionBar: View {
 
 /// Attach a local project folder as context for project walkthrough interviews.
 private struct ProjectContextButton: View {
+    var compact = false
     @Environment(AppState.self) private var state
 
     var body: some View {
@@ -137,7 +145,7 @@ private struct ProjectContextButton: View {
             Button {} label: {
                 HStack(spacing: 4) {
                     ProgressView().controlSize(.mini)
-                    Text("Indexing…")
+                    if !compact { Text("Indexing…") }
                 }
             }
             .chip()
@@ -147,17 +155,19 @@ private struct ProjectContextButton: View {
             Button { state.pickProjectFolder() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "folder.badge.plus")
-                    Text("Project")
+                    if !compact { Text("Project") }
                 }
             }
             .chip()
             .fixedSize()
+            .accessibilityLabel("Add project context")
             .tip("Add a local project folder as context for walkthrough interviews")
         } else {
             let first = state.projects[0]
+            let maxName = compact ? 8 : 14
             let label = state.projects.count == 1
-                ? ModelName.truncate(first.name, max: 14)
-                : "\(ModelName.truncate(first.name, max: 10)) +\(state.projects.count - 1)"
+                ? ModelName.truncate(first.name, max: maxName)
+                : "\(ModelName.truncate(first.name, max: compact ? 6 : 10)) +\(state.projects.count - 1)"
             Menu {
                 ForEach(state.projects) { p in
                     Section("\(p.name) · \(p.files.count) files · \(p.formattedSize)") {
