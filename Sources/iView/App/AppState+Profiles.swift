@@ -59,6 +59,41 @@ extension AppState {
         }
     }
 
+    /// Generates the profile's prep pack (one main-model call) and merges STAR stories.
+    func generatePrepPack(for id: UUID) {
+        guard let snapshot = profiles.profile(id), !snapshot.isEmpty, prepInProgress[id] == nil else { return }
+        prepInProgress[id] = 0
+        prepErrors[id] = nil
+        let gen = PrepGenerator(llm: llm, answer: settings.answer, language: settings.language)
+        Task {
+            defer { prepInProgress[id] = nil }
+            var lastReported = 0
+            var lastReportTime = Date.distantPast
+            do {
+                let (pack, stories) = try await gen.generate(for: snapshot) { chars in
+                    let now = Date()
+                    if chars - lastReported >= 500 || now.timeIntervalSince(lastReportTime) >= 0.25 {
+                        lastReported = chars
+                        lastReportTime = now
+                        self.prepInProgress[id] = chars
+                    }
+                }
+                guard var p = profiles.profile(snapshot.id) else { return }
+                guard PrepGenerator.source(p) == PrepGenerator.source(snapshot), p.prep == snapshot.prep else {
+                    prepErrors[id] = "The profile changed during generation. Generate again to use your edits."
+                    return
+                }
+                p.prep = pack
+                let titles = Set(p.stories.map { $0.title.lowercased() })
+                p.stories += stories.filter { !titles.contains($0.title.lowercased()) }
+                p.prepSourceHash = PrepGenerator.fingerprint(p)
+                profiles.update(p)
+            } catch {
+                prepErrors[id] = error.localizedDescription
+            }
+        }
+    }
+
     /// Creates a profile from a resume (plus optional job text and extra material), makes it the
     /// active one (unless an interview is running), then fills its basics and ready answers in the background.
     @discardableResult

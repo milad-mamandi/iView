@@ -6,11 +6,24 @@ struct HistoryRootView: View {
     @Local private var selection: UUID?
     @Local private var showAsk = false
     @Local private var showInsights = false
+    @Local private var searchQuery = ""
+    @Local private var pendingDelete: SessionRecord?
+
+    private var filteredSessions: [SessionRecord] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return state.sessions.sessions }
+        return state.sessions.sessions.filter { s in
+            s.title.lowercased().contains(q)
+                || s.profileName.lowercased().contains(q)
+                || s.company.lowercased().contains(q)
+                || s.role.lowercased().contains(q)
+        }
+    }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                ForEach(state.sessions.sessions) { s in
+                ForEach(filteredSessions) { s in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.title).font(.headline).lineLimit(1).sidebarText()
                         HStack(spacing: 6) {
@@ -23,11 +36,16 @@ struct HistoryRootView: View {
                             if s.endReason == .interrupted { Text("· recovered").foregroundStyle(.orange) }
                             if let c = state.costs.cost(s.id), !c.isEmpty { Text("· \(SessionCost.format(c.total))") }
                         }
-                        .font(.caption).sidebarText(secondary: true)
+                        .font(.caption).lineLimit(1).sidebarText(secondary: true)
                     }
                     .tag(s.id)
+                    .contextMenu {
+                        Button("Delete…", role: .destructive) { pendingDelete = s }
+                            .disabled(s.inProgress)
+                    }
                 }
             }
+            .searchable(text: $searchQuery, placement: .sidebar, prompt: "Search sessions")
             .navigationSplitViewColumnWidth(min: 220, ideal: 260)
             .safeAreaInset(edge: .bottom) { CostTotal() }
             .task(id: state.sessions.sessions.map(\.id)) {
@@ -49,6 +67,8 @@ struct HistoryRootView: View {
                 if state.sessions.sessions.isEmpty {
                     ContentUnavailableView("No sessions yet", systemImage: "clock",
                                            description: Text("Sessions are saved here when you stop listening."))
+                } else if filteredSessions.isEmpty {
+                    ContentUnavailableView.search(text: searchQuery)
                 }
             }
         } detail: {
@@ -64,6 +84,19 @@ struct HistoryRootView: View {
         }
         .onChange(of: selection) { if selection != nil { showAsk = false; showInsights = false } }
         .safeAreaInset(edge: .top, spacing: 0) { WindowNoticeBanner() }
+        .confirmationDialog("Delete “\(pendingDelete?.title ?? "")”?", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete session", role: .destructive) {
+                if let s = pendingDelete {
+                    state.sessions.delete(s.id)
+                    if selection == s.id { selection = nil }
+                }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("Its transcript, answers, report, trace and any recorded audio are removed permanently.")
+        }
     }
 }
 
@@ -147,7 +180,7 @@ private struct SessionDetail: View {
                 Button(state.reportsInProgress.contains(session.id) ? "Generating…" : (session.report == nil ? "Generate report" : "Regenerate report")) {
                     state.generateReport(session.id)
                 }
-                .disabled(state.reportsInProgress.contains(session.id) || session.utterances.isEmpty)
+                .disabled(state.reportsInProgress.contains(session.id) || session.utterances.isEmpty || session.inProgress)
                 Button("Export…") { export() }
                 Button(role: .destructive) { confirmDelete = true } label: { Image(systemName: "trash") }
                     .disabled(session.inProgress)
@@ -179,15 +212,20 @@ private struct SessionDetail: View {
     private func export() {
         let panel = NSSavePanel()
         applyStealth(panel)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         let safe = session.title.replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
         panel.nameFieldStringValue = "\(safe) \(session.startedAt.formatted(.iso8601.year().month().day())).md"
         NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try session.markdown().write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            state.show(.error, "Couldn't export session: \(error.localizedDescription)")
+        let content = session.markdown()
+        Task {
+            guard await panel.begin() == .OK, let url = panel.url else { return }
+            do {
+                try content.write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                state.show(.error, "Couldn't export session: \(error.localizedDescription)")
+            }
         }
     }
 }
@@ -369,17 +407,21 @@ private struct AskPastSessions: View {
                 .foregroundStyle(.secondary)
             HStack {
                 TextField("Your question", text: $question).textFieldStyle(.roundedBorder).onSubmit(ask)
-                Button(asking ? "Thinking…" : "Ask", action: ask).disabled(asking || question.isEmpty || state.sessions.sessions.isEmpty)
+                Button(asking ? "Thinking…" : "Ask", action: ask)
+                    .disabled(asking || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || state.sessions.sessions.isEmpty)
             }
             ScrollView {
-                Text(LocalizedStringKey(answer)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                let parsed = (try? AttributedString(markdown: answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                    ?? AttributedString(answer)
+                Text(parsed).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding()
     }
 
     private func ask() {
-        let q = question
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !asking, !q.isEmpty, !state.sessions.sessions.isEmpty else { return }
         asking = true
         let sessions = state.sessions.sessions
         let llm = state.llm

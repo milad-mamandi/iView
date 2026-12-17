@@ -35,21 +35,31 @@ struct InsightsView: View {
                         .width(min: 170, ideal: 200)
                         Group {
                         TableColumn("Sessions") { (g: InsightsGroup) in Text("\(g.sessions)\(g.mockSessions > 0 ? " (\(g.mockSessions) mock)" : "")") }
+                            .width(min: 64, ideal: 82)
                         TableColumn("Answers") { (g: InsightsGroup) in Text("\(g.answers)") }
+                            .width(min: 52, ideal: 62)
                         TableColumn("Missed Q") { (g: InsightsGroup) in rate(g, g.count(.missedQuestion)) }
+                            .width(min: 58, ideal: 68)
                         TableColumn("Wrong Q") { (g: InsightsGroup) in rate(g, g.count(.wrongQuestion)) }
+                            .width(min: 56, ideal: 66)
                         TableColumn("Too slow") { (g: InsightsGroup) in rate(g, g.count(.tooSlow)) }
+                            .width(min: 58, ideal: 68)
                         TableColumn("Weak") { (g: InsightsGroup) in rate(g, g.count(.weakAnswer)) }
+                            .width(min: 46, ideal: 56)
                         }
                         Group {
                         TableColumn("👍 / 👎") { (g: InsightsGroup) in Text("\(g.good) / \(g.bad)") }
+                            .width(min: 52, ideal: 64)
                         TableColumn("Answer-now") { (g: InsightsGroup) in rate(g, g.answerNow) }
+                            .width(min: 74, ideal: 86)
                         TableColumn("First line p50/p90") { (g: InsightsGroup) in
                             Text("\(ms(Insights.percentile(g.instantTTFT, 0.5))) / \(ms(Insights.percentile(g.instantTTFT, 0.9)))")
                         }
+                        .width(min: 100, ideal: 118)
                         TableColumn("Answer p50/p90") { (g: InsightsGroup) in
                             Text("\(ms(Insights.percentile(g.fullTTFT, 0.5))) / \(ms(Insights.percentile(g.fullTTFT, 0.9)))")
                         }
+                        .width(min: 100, ideal: 118)
                         }
                     }
                     .frame(minHeight: 200)

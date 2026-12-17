@@ -262,11 +262,27 @@ enum DocumentImporter {
         }
     }
 
+    /// Opens a stealth file picker above the overlay without blocking the main thread.
+    @MainActor
+    static func pickURLs(allowsMultiple: Bool = false) async -> [URL] {
+        let panel = NSOpenPanel()
+        applyStealth(panel)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.allowedContentTypes = allowedTypes
+        panel.allowsMultipleSelection = allowsMultiple
+        NSApp.activate()
+        let response = await panel.begin()
+        return response == .OK ? panel.urls : []
+    }
+
     /// Shows an open panel and returns the chosen URL, or nil if cancelled.
     @MainActor
     static func pickURL() -> URL? {
         let panel = NSOpenPanel()
         applyStealth(panel)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.allowedContentTypes = allowedTypes
         panel.allowsMultipleSelection = false
         NSApp.activate()

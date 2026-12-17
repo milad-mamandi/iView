@@ -183,14 +183,15 @@ struct LLMService: LLMClient {
                           maxTokens: 128, minimalLatency: true)
     }
 
-    func checkAvailability(_ role: ModelRole) async throws {
-        var direct = settings
-        direct.useOtherProviders = false
-        let client = Self.client(settings: direct)
+    @discardableResult
+    func checkAvailability(_ role: ModelRole) async throws -> ModelRef {
+        let effective = model(role)
+        let client = Self.client(settings: settings)
         let reply = try await client.complete(role, Self.availabilityRequest(for: role), purpose: .other)
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw LLMError.badResponse("The model returned no text.")
         }
+        return effective
     }
 
     static func provider(for id: ProviderID, settings: AppSettings) throws -> LLMProvider {

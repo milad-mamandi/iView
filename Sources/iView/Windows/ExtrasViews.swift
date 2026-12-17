@@ -34,8 +34,12 @@ struct MockSetupView: View {
                         state.mock.start(.init(stage: stage, questionCount: count, speak: speak, showHints: hints))
                         state.windows?.closeMock()
                     }
-                    .disabled(state.isRunning)
-                    if state.isRunning { Text("Stop the current session first.").font(.caption).foregroundStyle(.secondary) }
+                    .disabled(state.isRunning || state.stopping)
+                    if state.isRunning {
+                        Text("Stop the current session first.").font(.caption).foregroundStyle(.secondary)
+                    } else if state.stopping {
+                        Text("Wait for the previous session to finish stopping.").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         }
