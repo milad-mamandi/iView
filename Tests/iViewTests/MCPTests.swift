@@ -185,6 +185,97 @@ extension DataFolderTests {
         let (_, aroundErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"get_session_trace","arguments":{"session_id":"11111111-0000-0000-0000-000000000001","around":"1:99"}}}"#))
         #expect(aroundErr)
     }
+
+    @Test func addDocumentReplaceOption() throws {
+        useFreshDataDir()
+        let s = MCPServer()
+        _ = try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_profile","arguments":{"name":"P"}}}"#)
+        let p = try #require(s.tools.profiles.profiles.first)
+
+        // Default appends without replacing.
+        var (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_document","arguments":{"name":"Project: App","text":"v1"}}}"#))
+        #expect(!isError && text.contains("Attached"))
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_document","arguments":{"name":"Project: App","text":"v2"}}}"#))
+        #expect(!isError && text.contains("Attached"))
+        #expect(ProfileStore().profile(p.id)?.extraDocs.count == 2)
+
+        // replace: true replaces existing case-insensitive matches and drops duplicates.
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"add_document","arguments":{"name":"project: app","text":"v3","replace":true}}}"#))
+        #expect(!isError && text.contains("Updated"))
+        let docs = try #require(ProfileStore().profile(p.id)?.extraDocs)
+        #expect(docs.count == 1 && docs[0].text == "v3")
+
+        // Non-boolean replace returns an error.
+        let (_, badErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"add_document","arguments":{"name":"Project: App","text":"v4","replace":"yes"}}}"#))
+        #expect(badErr)
+    }
+
+    @Test func projectLifecycleViaMCP() throws {
+        useFreshDataDir()
+        let s = MCPServer()
+        var (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}"#))
+        #expect(!isError && text.contains("No project folders attached"))
+
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("mcp-proj-\(UUID().uuidString)")
+        let repo = parent.appendingPathComponent("sample-repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        try "# Sample Repo\nArchitecture notes.".write(to: repo.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        try "struct Engine { func run() {} }".write(to: repo.appendingPathComponent("Engine.swift"), atomically: true, encoding: .utf8)
+
+        // Add project
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"add_project","arguments":{"path":"\#(repo.path)"}}}"#))
+        #expect(!isError && text.contains("Added project") && text.contains("sample-repo"))
+        let saved = ProjectContext.loadSaved()
+        #expect(saved.count == 1)
+        let projectID = try #require(saved.first?.id)
+
+        // List + resources
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}"#))
+        #expect(!isError && text.contains("sample-repo") && text.contains(projectID.uuidString))
+        let resList = try call(s, #"{"jsonrpc":"2.0","id":4,"method":"resources/list"}"#)
+        let resources = try #require((resList["result"] as? [String: Any])?["resources"] as? [[String: Any]])
+        #expect(resources.contains { ($0["uri"] as? String) == "iview://projects/\(projectID.uuidString)" })
+        let resRead = try call(s, #"{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"iview://projects/\#(projectID.uuidString)"}}"#)
+        let contents = (resRead["result"] as? [String: Any])?["contents"] as? [[String: Any]]
+        #expect((contents?.first?["text"] as? String)?.contains("sample-repo") == true)
+
+        // Re-adding refreshes in place keeping the same id
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"add_project","arguments":{"path":"\#(repo.path)"}}}"#))
+        #expect(!isError && text.contains("Refreshed project"))
+        #expect(ProjectContext.loadSaved().map(\.id) == [projectID])
+
+        // Protected / invalid paths fail
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        for badPath in [Store.root.path, home, "/", repo.appendingPathComponent("README.md").path] {
+            let (_, badErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"add_project","arguments":{"path":"\#(badPath)"}}}"#))
+            #expect(badErr, "Expected failure for \(badPath)")
+        }
+
+        // Remove by name, unknown id error, and remove all
+        let (_, missErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"remove_project","arguments":{"project_id":"missing"}}}"#))
+        #expect(missErr)
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"remove_project","arguments":{"project_id":"sample-repo"}}}"#))
+        #expect(!isError && text.contains("Removed project"))
+        #expect(ProjectContext.loadSaved().isEmpty)
+
+        _ = try call(s, #"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"add_project","arguments":{"path":"\#(repo.path)"}}}"#)
+        #expect(ProjectContext.loadSaved().count == 1)
+        (text, isError) = toolText(try call(s, #"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"remove_project","arguments":{"all":true}}}"#))
+        #expect(!isError && text.contains("Removed all 1"))
+        #expect(ProjectContext.loadSaved().isEmpty)
+    }
+
+    @Test func prepareProjectPromptRenders() throws {
+        useFreshDataDir()
+        let r1 = try call(MCPServer(), #"{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"prepare_project","arguments":{}}}"#)
+        let text1 = (((r1["result"] as? [String: Any])?["messages"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["text"] as? String
+        #expect(text1?.contains("add_document") == true && text1?.contains("replace: true") == true)
+
+        let r2 = try call(MCPServer(), #"{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"prepare_project","arguments":{"project_path":"/tmp/acme","focus":"system design"}}}"#)
+        let text2 = (((r2["result"] as? [String: Any])?["messages"] as? [[String: Any]])?.first?["content"] as? [String: Any])?["text"] as? String
+        #expect(text2?.contains("/tmp/acme") == true && text2?.contains("system design") == true)
+    }
 }
 
 }
@@ -239,6 +330,18 @@ extension DataFolderTests {
         try ConnectorInstaller.uninstallFromClaudeDesktop(configURL: valid)
         #expect(FileManager.default.fileExists(atPath: valid.path + ".bak"))
         #expect(ConnectorInstaller.claudeDesktopStatus(configURL: valid, executable: "/A/iView") == .notInstalled)
+    }
+
+    @Test func projectPrepPromptIncludesPathNameAndTools() {
+        let generic = ConnectorInstaller.projectPrepPrompt()
+        #expect(generic.contains("the project in this workspace"))
+        #expect(generic.contains("add_document (replace: true)"))
+        #expect(generic.contains("add_story") && generic.contains("add_prepared_answer"))
+
+        let specific = ConnectorInstaller.projectPrepPrompt(path: "/tmp/demo", name: "Demo")
+        #expect(specific.contains("/tmp/demo"))
+        #expect(specific.contains("“Demo”"))
+        #expect(specific.contains("name: \"Project: Demo\", replace: true"))
     }
 }
 

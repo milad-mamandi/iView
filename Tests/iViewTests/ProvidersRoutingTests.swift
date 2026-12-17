@@ -44,6 +44,36 @@ struct ProviderFlavorTests {
         #expect(OpenAIProvider(apiKey: "k", flavor: .deepseek).body(for: full, model: "deepseek-v4.1-flash")["reasoning"] == nil)
     }
 
+    @Test func openRouterCachesSystemPromptForAnthropicModels() {
+        let router = OpenAIProvider(apiKey: "k", flavor: .openrouter)
+        for model in ["anthropic/claude-sonnet-5.5", "anthropic/claude-haiku-5.5", "Anthropic/Claude-Opus-5.5"] {
+            let body = router.body(for: request, model: model)
+            let messages = body["messages"] as? [[String: Any]]
+            #expect(messages?.first?["role"] as? String == "system")
+            let blocks = messages?.first?["content"] as? [[String: Any]]
+            #expect(blocks?.count == 1, "\(model)")
+            #expect(blocks?.first?["type"] as? String == "text")
+            #expect(blocks?.first?["text"] as? String == "s")
+            #expect((blocks?.first?["cache_control"] as? [String: String]) == ["type": "ephemeral"])
+        }
+
+        // Empty system prompt stays a plain string rather than sending an empty cached block.
+        let emptySystem = LLMRequest(system: "", messages: [.user("u")], maxTokens: 123, effort: .low, minimalLatency: true)
+        let emptyBody = router.body(for: emptySystem, model: "anthropic/claude-sonnet-5.5")
+        let emptyMessages = emptyBody["messages"] as? [[String: Any]]
+        #expect(emptyMessages?.first?["content"] as? String == "")
+
+        // Non-Anthropic models on OpenRouter and non-OpenRouter flavors keep plain string system content.
+        for model in ["deepseek/deepseek-v4.1-flash", "openai/gpt-5", "google/gemini-2.5-flash"] {
+            let msgs = router.body(for: request, model: model)["messages"] as? [[String: Any]]
+            #expect(msgs?.first?["content"] as? String == "s", "\(model)")
+        }
+        for flavor in [OpenAIProvider.Flavor.openai, .mistral, .deepseek] {
+            let msgs = OpenAIProvider(apiKey: "k", flavor: flavor).body(for: request, model: "anthropic/claude-sonnet-5.5")["messages"] as? [[String: Any]]
+            #expect(msgs?.first?["content"] as? String == "s")
+        }
+    }
+
     @Test func anEmptyReplySaysSo() {
         struct Out: Decodable { var ok: Bool }
         #expect(throws: LLMError.self) { try JSONExtract.decode(Out.self, from: "") }

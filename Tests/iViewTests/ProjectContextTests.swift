@@ -305,6 +305,33 @@ extension DataFolderTests {
             #expect(cases[1].plan.user.contains("**Problem & goal**"))
             #expect(cases[1].plan.instant == nil)
         }
+
+        @Test func externalProjectFileChangesReloadIntoAppState() async throws {
+            useFreshDataDir()
+            let folder = try makeDir()
+            defer { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+
+            let app = AppState()
+            app.llmOverride = FakeLLM(delay: .zero)
+            app.transcriber.audioEnabled = false
+            app.startWatchingData()
+
+            // Simulate another process (such as the MCP server) writing projects.json directly.
+            let scanned = try ProjectImporter.scan(url: folder)
+            let data = try Store.encoder.encode([scanned])
+            try data.write(to: ProjectContext.fileURL, options: .atomic)
+            try? FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: ProjectContext.fileURL.path)
+
+            app.reloadExternalChanges()
+            #expect(app.projects.count == 1)
+            #expect(app.projects.first?.id == scanned.id)
+            #expect(app.projects.first?.name == "demo-app")
+
+            // Simulate external deletion of projects.json.
+            try FileManager.default.removeItem(at: ProjectContext.fileURL)
+            app.reloadExternalChanges()
+            #expect(app.projects.isEmpty)
+        }
     }
 }
 

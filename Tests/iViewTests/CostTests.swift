@@ -29,6 +29,11 @@ import Testing
         // GPT-5: the 1M prompt tokens include 400K cached ones.
         let o = book.cost(provider: "openai", model: "gpt-5", input: 1_000_000, output: 0, cacheRead: 400_000, cacheWrite: 0)
         #expect(abs((o ?? 0) - (0.6 * 1.25 + 0.4 * 0.125)) < 1e-9)
+        // OpenRouter Sonnet 5.5: prompt_tokens (1M) includes both cacheRead (200K) and cacheWrite (300K),
+        // leaving 500K uncached at $2/M + 200K read at $0.10/M + 300K write at 1.25 * $2/M ($2.50/M).
+        let or = book.cost(provider: "openrouter", model: "anthropic/claude-sonnet-5.5",
+                           input: 1_000_000, output: 0, cacheRead: 200_000, cacheWrite: 300_000)
+        #expect(abs((or ?? 0) - (0.5 * 2 + 0.2 * 0.10 + 0.3 * 2.5)) < 1e-9)
     }
 
     @Test func longPromptsUseTheHigherTier() {
