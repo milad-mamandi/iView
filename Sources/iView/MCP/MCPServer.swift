@@ -139,10 +139,13 @@ final class MCPServer {
 
     static let instructions = """
     iView is the user's local interview copilot. It holds interview profiles (resume, job description, company notes, \
-    STAR stories, prepared answers) and saved interview sessions with coaching reports. Use these tools to prepare the user \
-    for an interview: research the company with your own web tools, then save what matters with add_company_notes, \
-    add_story and add_prepared_answer, so the live overlay can use it during the interview. Most tools default to the \
-    active profile when profile_id is omitted. Mark any detail you invent (not from the user's resume) by wrapping it in ⟦ ⟧.
+    STAR stories, prepared answers), attached local project folders (list_projects, add_project, remove_project), and \
+    saved interview sessions with coaching reports. Use these tools to prepare the user for an interview: research the \
+    company or read a local codebase with your own tools, then save what matters with add_company_notes, \
+    add_document (use replace: true to update an existing brief), add_story, and add_prepared_answer (see the \
+    prepare_interview and prepare_project prompts), so the live overlay can use it during the interview. Most tools \
+    default to the active profile when profile_id is omitted. Mark any detail you invent (not from the user's resume) \
+    by wrapping it in ⟦ ⟧.
 
     If you are working on iView's own source code, list_flags, get_session_trace, get_copilot_qa, get_prompt, get_insights and \
     run_detection_replay show where the copilot failed in real interviews and let you check a fix; see the improve_copilot prompt.

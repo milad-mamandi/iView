@@ -304,7 +304,7 @@ final class AppState {
         }
     }
 
-    /// Picks up profiles, sessions and the active profile changed outside the app (MCP clients).
+    /// Picks up profiles, projects, sessions and the active profile changed outside the app (MCP clients).
     /// The app's own writes (autosave, edits) are ignored, so a live session doesn't reload everything.
     func reloadExternalChanges() {
         let now = Store.watchedFiles()
@@ -315,9 +315,17 @@ final class AppState {
         let sessionsDir = Store.dir("sessions").standardizedFileURL.path
         let settingsPath = AppSettings.fileURL.standardizedFileURL.path
         let usagePath = (UsageLog.shared?.url ?? Store.root.appendingPathComponent("usage.jsonl")).standardizedFileURL.path
+        let projectsPath = ProjectContext.fileURL.standardizedFileURL.path
         if changed.contains(where: { $0.hasPrefix(profilesDir) }) { profiles.reload() }
         if changed.contains(where: { $0.hasPrefix(sessionsDir) }) { sessions.reload() }
         if changed.contains(usagePath) { costs.refreshOutside() }
+        if changed.contains(projectsPath) {
+            let loaded = ProjectContext.loadSaved()
+            if loaded != projects {
+                projects = loaded
+                copilot.projectsDidChange()
+            }
+        }
         if changed.contains(settingsPath), let disk = Store.load(AppSettings.self, from: AppSettings.fileURL) {
             if disk.activeProfileID != settings.activeProfileID {
                 suppressSettingsSave = true

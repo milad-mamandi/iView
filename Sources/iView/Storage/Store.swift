@@ -121,13 +121,15 @@ extension Store {
         (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
     }
 
-    /// Modification dates of the files the app reloads on outside changes (settings, profiles, sessions).
+    /// Modification dates of the files the app reloads on outside changes (settings, usage, projects, profiles, sessions).
     static func watchedFiles() -> [String: Date] {
         var out: [String: Date] = [:]
         let settings = root.appendingPathComponent("settings.json").standardizedFileURL.path
         if let d = modificationDate(settings) { out[settings] = d }
         let usage = (UsageLog.shared?.url ?? root.appendingPathComponent("usage.jsonl")).standardizedFileURL.path
         if let d = modificationDate(usage) { out[usage] = d }
+        let projects = ProjectContext.fileURL.standardizedFileURL.path
+        if let d = modificationDate(projects) { out[projects] = d }
         for name in ["profiles", "sessions"] {
             let urls = (try? FileManager.default.contentsOfDirectory(at: dir(name), includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
             for url in urls where url.pathExtension == "json" {
