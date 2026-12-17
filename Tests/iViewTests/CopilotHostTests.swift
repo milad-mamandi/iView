@@ -583,5 +583,34 @@ extension DataFolderTests {
         try await waitUntil { sameQCopilot.answers.count == 2 && sameQCopilot.answers[1].status == .done }
         #expect(sameQCopilot.answers[1].mode == .technical && sameQCopilot.answers[1].tier == .balanced)
     }
+
+    @Test func navigateAnswerSkipsStagesWhileNavigateAdvancesStage() async throws {
+        let host = TestHost()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if role == .fast { return "Start with requirements." }
+            if req.messages.last?.text.contains("URL shortener") == true {
+                return "## Clarify\n- Clarify scale\n\n## High-Level\n- Draw boxes"
+            }
+            return "- Answer two."
+        })
+        let c = host.copilot()
+        c.startAnswer(question: "Design a URL shortener", mode: .systemDesign, isFollowUp: false)
+        try await waitUntil { c.answers.first?.status == .done }
+        c.startAnswer(question: "Second question", mode: .general, isFollowUp: false)
+        try await waitUntil { c.answers.count == 2 && c.answers[1].status == .done }
+
+        #expect(c.currentIndex == 1)
+        c.navigateAnswer(-1)
+        #expect(c.currentIndex == 0 && c.stageIndex == 0)
+
+        c.navigate(1)
+        #expect(c.currentIndex == 0 && c.stageIndex == 1)
+
+        c.navigate(-1)
+        #expect(c.currentIndex == 0 && c.stageIndex == 0)
+
+        c.navigateAnswer(1)
+        #expect(c.currentIndex == 1)
+    }
 }
 }
