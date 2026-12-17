@@ -154,7 +154,7 @@ final class MCPTools {
         ["name": "run_detection_replay", "title": "Replay question detection",
          "description": "Re-runs question detection with the current build's prompts and the user's fast model on every interviewer turn of a session (or only labeled ones), and reports fixed, regressed, still-wrong and changed decisions. Makes up to ~60 small model calls. Answer replays are CLI-only: scripts/replay.sh.",
          "inputSchema": schema(["session_id": str("Session id, or \"last\""), "labeled_only": ["type": "boolean"]], required: ["session_id"]),
-         "annotations": ["readOnlyHint": true, "openWorldHint": true]],
+         "annotations": ["readOnlyHint": false, "openWorldHint": true]],
     ]
 
     // MARK: Dispatch
@@ -181,12 +181,9 @@ final class MCPTools {
             profiles.update(p)
             return "Added \(notes.count) characters of notes to “\(p.name)”."
         case "add_document":
-            if let rawReplace = a["replace"], !(rawReplace is Bool) {
-                throw MCPToolError("“replace” must be a boolean.")
-            }
+            let replace = try strictBool(a, "replace")
             var p = try profile(a)
             let doc = ContextDoc(name: try string(a, "name"), text: try string(a, "text"))
-            let replace = a["replace"] as? Bool ?? false
             var replaced = false
             if replace {
                 if let idx = p.extraDocs.firstIndex(where: { $0.name.caseInsensitiveCompare(doc.name) == .orderedSame }) {
@@ -211,7 +208,7 @@ final class MCPTools {
             story.action = try string(a, "action")
             story.result = try string(a, "result")
             story.tags = a["tags"] as? [String] ?? []
-            story.invented = a["invented"] as? Bool ?? false
+            story.invented = try strictBool(a, "invented")
             p.stories.append(story)
             profiles.update(p)
             return "Added story “\(story.title)” to “\(p.name)” (\(p.stories.count) stories)."
@@ -226,7 +223,7 @@ final class MCPTools {
         case "list_projects": return listProjects()
         case "add_project": return try addProject(a)
         case "remove_project": return try removeProject(a)
-        case "list_sessions": return listSessions(limit: a["limit"] as? Int ?? 20)
+        case "list_sessions": return listSessions(limit: try strictInt(a, "limit", default: 20))
         case "get_session": return try sessionText(a)
         case "list_flags": return try listFlags(a)
         case "get_session_trace": return try traceText(a)
@@ -249,6 +246,26 @@ final class MCPTools {
             throw MCPToolError("Missing required argument “\(key)”.")
         }
         return v
+    }
+
+    private func strictBool(_ a: [String: Any], _ key: String, default fallback: Bool = false) throws -> Bool {
+        guard let raw = a[key], !(raw is NSNull) else { return fallback }
+        guard let n = raw as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else {
+            throw MCPToolError("“\(key)” must be a boolean.")
+        }
+        return n.boolValue
+    }
+
+    private func strictInt(_ a: [String: Any], _ key: String, default fallback: Int) throws -> Int {
+        guard let raw = a[key], !(raw is NSNull) else { return fallback }
+        guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else {
+            throw MCPToolError("“\(key)” must be an integer.")
+        }
+        let d = n.doubleValue
+        guard d.isFinite, d.rounded() == d, d >= Double(Int.min), d < Double(Int.max) else {
+            throw MCPToolError("“\(key)” must be an integer.")
+        }
+        return Int(d)
     }
 
     private func profile(_ a: [String: Any], required: Bool = false) throws -> Profile {
@@ -359,14 +376,12 @@ final class MCPTools {
     }
 
     private func createProfile(_ a: [String: Any]) throws -> String {
-        if let rawActive = a["set_active"], !(rawActive is Bool) {
-            throw MCPToolError("“set_active” must be a boolean.")
-        }
+        let setActive = try strictBool(a, "set_active", default: true)
         var p = Profile()
         try applyFields(a, to: &p, allowing: ["set_active"])
         p.name = try string(a, "name")
         profiles.add(p)
-        if a["set_active"] as? Bool ?? true {
+        if setActive {
             var s = AppSettings.load()
             s.activeProfileID = p.id
             s.save()
@@ -384,14 +399,35 @@ final class MCPTools {
 
     private static func resolveSafePath(_ rawPath: String, rejectBroadRoots: Bool = false) throws -> URL {
         let expanded = (rawPath as NSString).expandingTildeInPath
-        let resolved = URL(fileURLWithPath: expanded).standardizedFileURL.resolvingSymlinksInPath()
-        let storeRoot = Store.root.standardizedFileURL.resolvingSymlinksInPath().path
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
-        let blockedDirs = [storeRoot, "\(home)/.ssh", "\(home)/.aws", "\(home)/.gnupg", "\(home)/.config"]
+        guard expanded.hasPrefix("/") else {
+            throw MCPToolError("Path must be absolute (or start with ~).")
+        }
+        let resolved = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL
+        let storeRoot = Store.root.resolvingSymlinksInPath().standardizedFileURL.path
+        let standardRoot = Store.standardRoot.resolvingSymlinksInPath().standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().standardizedFileURL.path
+        let blockedDirs = [
+            storeRoot,
+            standardRoot,
+            "\(home)/Library",
+            "\(home)/.ssh",
+            "\(home)/.aws",
+            "\(home)/.gnupg",
+            "\(home)/.config",
+            "\(home)/.kube",
+            "\(home)/.docker",
+            "\(home)/.claude",
+            "\(home)/.gcloud",
+            "\(home)/.azure",
+            "/etc",
+            "/private/etc",
+            "/System",
+            "/Library",
+        ].map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path }
         for dir in blockedDirs where resolved.path == dir || resolved.path.hasPrefix(dir + "/") {
             throw MCPToolError("Cannot access protected directory \(dir).")
         }
-        if rejectBroadRoots, resolved.path == "/" || resolved.path == home {
+        if rejectBroadRoots, ["/", home, "/Users", "/Volumes"].contains(resolved.path) {
             throw MCPToolError("Choose a specific project subfolder rather than \(resolved.path).")
         }
         return resolved
@@ -414,6 +450,24 @@ final class MCPTools {
         let vals = try resolved.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey])
         if ext == "rtfd" {
             guard vals.isDirectory == true else { throw MCPToolError("Not a valid .rtfd package.") }
+            var totalSize = 0
+            if let children = FileManager.default.enumerator(
+                at: resolved,
+                includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey],
+                options: [],
+                errorHandler: { _, _ in true }
+            ) {
+                for case let child as URL in children {
+                    let cvals = try child.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
+                    if cvals.isSymbolicLink == true {
+                        throw MCPToolError("Cannot import .rtfd containing symbolic links.")
+                    }
+                    if cvals.isRegularFile == true {
+                        totalSize += cvals.fileSize ?? 0
+                        guard totalSize <= 25_000_000 else { throw MCPToolError("File exceeds 25 MB limit.") }
+                    }
+                }
+            }
         } else {
             guard vals.isRegularFile == true else { throw MCPToolError("Path is not a regular file.") }
             guard (vals.fileSize ?? 0) <= 25_000_000 else { throw MCPToolError("File exceeds 25 MB limit.") }
@@ -464,11 +518,9 @@ final class MCPTools {
     }
 
     private func removeProject(_ a: [String: Any]) throws -> String {
-        if let rawAll = a["all"], !(rawAll is Bool) {
-            throw MCPToolError("“all” must be a boolean.")
-        }
+        let removeAll = try strictBool(a, "all")
         var projects = ProjectContext.loadSaved()
-        if a["all"] as? Bool == true {
+        if removeAll {
             guard !projects.isEmpty else { return "No projects were attached." }
             let count = projects.count
             ProjectContext.save([])
@@ -501,8 +553,9 @@ final class MCPTools {
 
     private func sessionText(_ a: [String: Any]) throws -> String {
         let s = try session(a)
+        let includeTranscript = try strictBool(a, "include_transcript")
         var copy = s
-        if !(a["include_transcript"] as? Bool ?? false) { copy.utterances = [] }
+        if !includeTranscript { copy.utterances = [] }
         var md = copy.markdown()
         if !s.ledger.isEmpty {
             md += "## Claims made\n" + s.ledger.map { "- \($0.topic): \($0.detail)\($0.invented ? " [invented]" : "")" }.joined(separator: "\n")
@@ -541,10 +594,10 @@ final class MCPTools {
             category = parsed
         }
         let source = a["source"] as? String
-        if let source, source != "auto" && source != "user" {
-            throw MCPToolError("Unknown source “\(source)”. Use auto or user.")
+        if let source, source != "auto" && source != "manual" && source != "user" {
+            throw MCPToolError("Unknown source “\(source)”. Use manual or auto.")
         }
-        let limit = max(1, min(a["limit"] as? Int ?? 50, 500))
+        let limit = max(1, min(try strictInt(a, "limit", default: 50), 500))
         var lines: [String] = []
         var shown = 0
         for s in only.map({ [$0] }) ?? sessions.sessions {
@@ -581,11 +634,11 @@ final class MCPTools {
             throw MCPToolError("around must be mm:ss")
         }
         let center = model.start.addingTimeInterval(Double(m * 60 + sec))
-        let half = Double(max(5, min(a["window_seconds"] as? Int ?? 60, 900)))
+        let half = Double(max(5, min(try strictInt(a, "window_seconds", default: 60), 900)))
         let inWindow = model.items.filter { abs($0.at.timeIntervalSince(center)) <= half }
         var out = "Window \(around) ± \(Int(half)) s of “\(s.title)”\n\n"
         out += CopilotQA.digestItems(model, items: inWindow)
-        if a["include_prompts"] as? Bool == true {
+        if try strictBool(a, "include_prompts") {
             for c in model.timeline.calls where abs(c.started.timeIntervalSince(center)) <= half {
                 out += "\n### Model call \(c.purpose) · \(c.provider):\(c.model) · first token \(ms(c.ttftMs)) · total \(ms(c.totalMs))\n"
                 for (label, hash) in [("SYSTEM", c.systemHash), ("MESSAGES", c.messagesHash), ("RESPONSE", c.responseHash)] {
@@ -607,10 +660,11 @@ final class MCPTools {
 
     private func detectionReplay(_ a: [String: Any]) throws -> String {
         let s = try session(a)
+        let labeledOnly = try strictBool(a, "labeled_only")
         let recorded = RecordedSession.load(s)
         guard recorded.hasTrace else { throw MCPToolError("This session has no trace (recorded before tracing).") }
         var cases = Replayer.detectionCases(recorded)
-        if a["labeled_only"] as? Bool == true { cases = cases.filter { $0.expected != nil } }
+        if labeledOnly { cases = cases.filter { $0.expected != nil } }
         cases = Array(cases.prefix(60))
         guard !cases.isEmpty else { return "Nothing to replay." }
         let replayer = Replayer(llm: LLMService.client(settings: AppSettings.load()))

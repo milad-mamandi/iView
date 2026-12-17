@@ -68,9 +68,34 @@ enum ConnectorInstaller {
         return .current
     }
 
+    private static func writePrivateAtomic(_ data: Data, to target: URL) throws {
+        let dir = target.deletingLastPathComponent()
+        let tmp = dir.appendingPathComponent(".\(target.lastPathComponent)-\(UUID().uuidString).tmp")
+        let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let ok = Store.writeAllPOSIX(fd, data)
+        let writeErr = ok ? 0 : (errno != 0 ? errno : EIO)
+        let closeErr = close(fd) == 0 ? 0 : (errno != 0 ? errno : EIO)
+        if !ok || closeErr != 0 {
+            unlink(tmp.path)
+            throw POSIXError(POSIXErrorCode(rawValue: writeErr != 0 ? writeErr : closeErr) ?? .EIO)
+        }
+        guard rename(tmp.path, target.path) == 0 else {
+            let err = errno != 0 ? errno : EIO
+            unlink(tmp.path)
+            throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EIO)
+        }
+    }
+
     private static func writeBackup(data: Data, alongside target: URL) throws {
         let backup = target.appendingPathExtension("bak")
-        try data.write(to: backup, options: .atomic)
+        try writePrivateAtomic(data, to: backup)
+    }
+
+    private static func isBlank(_ data: Data) -> Bool {
+        String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// Adds or updates the iView entry, keeping every other setting. Backs up the old file first.
@@ -79,14 +104,15 @@ enum ConnectorInstaller {
         let target = configURL.resolvingSymlinksInPath()
         try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         var root: [String: Any] = [:]
+        var existingData: Data?
         if fm.fileExists(atPath: target.path) {
             let data = try Data(contentsOf: target)
-            if !data.isEmpty {
+            if !isBlank(data) {
                 guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw MCPToolError("Claude Desktop's config file isn't a JSON object; leaving it untouched.")
                 }
                 root = obj
-                try writeBackup(data: data, alongside: target)
+                existingData = data
             }
         }
         var servers: [String: Any] = [:]
@@ -96,10 +122,16 @@ enum ConnectorInstaller {
             }
             servers = existing
         }
-        servers[serverName] = ["command": executable, "args": ["--mcp"]]
+        if let existingData {
+            try writeBackup(data: existingData, alongside: target)
+        }
+        var entry = servers[serverName] as? [String: Any] ?? [:]
+        entry["command"] = executable
+        entry["args"] = ["--mcp"]
+        servers[serverName] = entry
         root["mcpServers"] = servers
         let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try out.write(to: target, options: .atomic)
+        try writePrivateAtomic(out, to: target)
     }
 
     static func uninstallFromClaudeDesktop(configURL: URL = claudeDesktopConfigURL) throws {
@@ -107,13 +139,19 @@ enum ConnectorInstaller {
         let target = configURL.resolvingSymlinksInPath()
         guard fm.fileExists(atPath: target.path) else { return }
         let data = try Data(contentsOf: target)
-        guard !data.isEmpty else { return }
-        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              var servers = root["mcpServers"] as? [String: Any] else { return }
+        guard !isBlank(data) else { return }
+        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw MCPToolError("Claude Desktop's config file isn't a JSON object; leaving it untouched.")
+        }
+        guard let rawServers = root["mcpServers"] else { return }
+        guard var servers = rawServers as? [String: Any] else {
+            throw MCPToolError("Claude Desktop's mcpServers entry isn't a JSON object; leaving it untouched.")
+        }
+        guard servers[serverName] != nil else { return }
         try writeBackup(data: data, alongside: target)
         servers[serverName] = nil
         root["mcpServers"] = servers
         let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try out.write(to: target, options: .atomic)
+        try writePrivateAtomic(out, to: target)
     }
 }

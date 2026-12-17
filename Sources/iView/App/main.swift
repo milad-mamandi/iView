@@ -5,10 +5,11 @@ import AppKit
 UsageLog.shared = UsageLog()
 
 // Keys saved by earlier versions move from the Keychain to secrets.json once, whichever mode runs first
-// (skip offline diagnostic/cost modes so they never trigger Keychain prompts).
-let offlineDiagnostic = ["--costs", "--extract", "--audio-check", "--import-transcript"]
+// (skip headless MCP, offline diagnostic/cost, and fake-LLM runs so they never trigger Keychain prompts).
+let skipKeychainImport = ["--mcp", "--costs", "--extract", "--audio-check", "--import-transcript"]
     .contains(where: CommandLine.arguments.contains)
-if !offlineDiagnostic {
+    || ProcessInfo.processInfo.environment["IVIEW_FAKE_LLM"] == "1"
+if !skipKeychainImport {
     Secrets.importFromKeychainOnce()
 }
 

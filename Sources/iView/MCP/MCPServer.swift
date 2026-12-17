@@ -60,7 +60,22 @@ final class MCPServer {
     private func respond(to message: [String: Any]) -> [String: Any]? {
         // Ignore responses sent by the client (have result/error, no method).
         if message["method"] == nil && (message["result"] != nil || message["error"] != nil) { return nil }
-        let id = message["id"]
+        let hasID = message.keys.contains("id")
+        let id: Any?
+        if hasID {
+            let rawID = message["id"]
+            if let s = rawID as? String {
+                id = s
+            } else if let n = rawID as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                      n.doubleValue.isFinite, n.doubleValue.rounded() == n.doubleValue,
+                      n.doubleValue >= Double(Int.min), n.doubleValue < Double(Int.max) {
+                id = n
+            } else {
+                return ["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32600, "message": "Invalid Request"]]
+            }
+        } else {
+            id = nil
+        }
         func error(_ code: Int, _ msg: String) -> [String: Any] {
             ["jsonrpc": "2.0", "id": id ?? NSNull(), "error": ["code": code, "message": msg]]
         }
@@ -98,7 +113,13 @@ final class MCPServer {
             return ok(["tools": MCPTools.definitions])
         case "tools/call":
             guard let name = params["name"] as? String else { return fail(-32602, "Missing tool name") }
-            let args = params["arguments"] as? [String: Any] ?? [:]
+            let args: [String: Any]
+            if let rawArgs = params["arguments"], !(rawArgs is NSNull) {
+                guard let dict = rawArgs as? [String: Any] else { return fail(-32602, "Invalid params") }
+                args = dict
+            } else {
+                args = [:]
+            }
             guard MCPTools.definitions.contains(where: { $0["name"] as? String == name }) else {
                 return fail(-32602, "Unknown tool: \(name)")
             }
@@ -113,7 +134,10 @@ final class MCPServer {
         case "resources/templates/list":
             return ok(["resourceTemplates": [] as [Any]])
         case "resources/read":
-            guard let uri = params["uri"] as? String, let text = tools.readResource(uri) else {
+            guard let uri = params["uri"] as? String, !uri.isEmpty else {
+                return fail(-32602, "Missing resource URI")
+            }
+            guard let text = tools.readResource(uri) else {
                 return fail(-32002, "Resource not found")
             }
             return ok(["contents": [["uri": uri, "mimeType": "text/markdown", "text": text]]])

@@ -6,7 +6,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="/Applications/iView.app"
 
-osascript -e 'tell application id "com.local.iview" to quit' 2>/dev/null || true
 gui_pids() {
   local pids pid args out=""
   pids=$(pgrep -x iView 2>/dev/null || true)
@@ -19,6 +18,9 @@ gui_pids() {
   done
   echo "${out# }"
 }
+if [ -n "$(gui_pids)" ]; then
+  osascript -e 'tell application id "com.local.iview" to quit' 2>/dev/null || true
+fi
 for _ in 1 2 3 4 5; do
   [ -z "$(gui_pids)" ] && break
   sleep 0.1
@@ -36,6 +38,13 @@ fi
 
 STAGE="/Applications/.iView.app.new.$$"
 BACKUP="/Applications/.iView.app.old.$$"
+cleanup_install() {
+  if [ ! -e "$DEST" ] && [ -e "$BACKUP" ]; then
+    mv "$BACKUP" "$DEST" 2>/dev/null || true
+  fi
+  rm -rf "$STAGE"
+}
+trap cleanup_install EXIT INT TERM
 rm -rf "$STAGE" "$BACKUP"
 ditto "$ROOT/build/iView.app" "$STAGE"
 if [ -e "$DEST" ]; then
