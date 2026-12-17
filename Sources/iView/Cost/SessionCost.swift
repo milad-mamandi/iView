@@ -126,7 +126,7 @@ struct SessionCost: Equatable, Sendable {
                 closeSpeech(at: e.t)
             case TraceType.sttEngine:
                 switch e["state"]?.string {
-                case "started":
+                case "started", "reconnected":
                     closeSpeech(at: e.t)
                     streams = (e["mic"]?.bool == true ? 1 : 0) + (e["systemAudio"]?.bool == true ? 1 : 0)
                     if e["engine"]?.string == "Deepgram" { deepgramSince = e.t }
