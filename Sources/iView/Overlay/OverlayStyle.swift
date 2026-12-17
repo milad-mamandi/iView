@@ -22,7 +22,21 @@ enum OV {
     static let controlHeight: CGFloat = 24
 }
 
-struct HUDBackground: NSViewRepresentable {
+/// HUD glass backdrop whose opacity scales independently of foreground text contrast.
+struct HUDBackground: View {
+    var opacity: Double = 0.92
+
+    var body: some View {
+        let clamped = min(1.0, max(0.35, opacity))
+        ZStack {
+            HUDVisualEffectView()
+                .opacity(clamped)
+            Color.black.opacity(0.18 + 0.34 * clamped)
+        }
+    }
+}
+
+private struct HUDVisualEffectView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
         v.material = .hudWindow
@@ -163,5 +177,15 @@ extension View {
     /// A small uppercase label, e.g. "SAY FIRST".
     func overlayEyebrow(_ color: Color = OV.accent) -> some View {
         font(.system(size: 9.5, weight: .bold)).kerning(0.6).foregroundStyle(color)
+    }
+
+    /// Enables text selection only when `enabled` is true (e.g., suppressed during live sessions to avoid I-beam cursor leaks).
+    @ViewBuilder
+    func textSelectionIf(_ enabled: Bool) -> some View {
+        if enabled {
+            textSelection(.enabled)
+        } else {
+            textSelection(.disabled)
+        }
     }
 }

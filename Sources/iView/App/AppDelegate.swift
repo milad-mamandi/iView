@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var windows: WindowManager!
     private var overlay: OverlayPanel!
     private var statusItem: NSStatusItem!
+    private var clickThroughMenuItem: NSMenuItem!
+    private var focusModeMenuItem: NSMenuItem!
     private var lastAppliedOverlayHidden: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -15,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state.windows = windows
 
         overlay = OverlayPanel(rootView: OverlayView().environment(state))
-        overlay.alphaValue = state.settings.overlayOpacity
+        overlay.onAdjustFontSize = { [weak self] delta in self?.state.adjustScriptFontSize(delta: delta) }
         overlay.orderFrontRegardless()
         lastAppliedOverlayHidden = state.overlayHidden
         windows.overlay = overlay
@@ -42,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         withObservationTracking {
             _ = state.overlayHidden
             _ = state.clickThrough
-            _ = state.settings.overlayOpacity
+            _ = state.focusMode
             _ = state.isRunning
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -55,7 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyOverlayState() {
         overlay.clickThrough = state.clickThrough
-        overlay.alphaValue = state.settings.overlayOpacity
+        clickThroughMenuItem?.state = state.clickThrough ? .on : .off
+        focusModeMenuItem?.state = state.focusMode ? .on : .off
         if !state.stealthChecking, state.overlayHidden != lastAppliedOverlayHidden {
             lastAppliedOverlayHidden = state.overlayHidden
             if state.overlayHidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
@@ -126,6 +129,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "text.bubble", accessibilityDescription: "iView")
         let menu = NSMenu()
         menu.addItem(item("Show / Hide Overlay", #selector(toggleOverlay), "h"))
+        clickThroughMenuItem = item("Click-Through Overlay", #selector(toggleClickThrough), "")
+        clickThroughMenuItem.state = state.clickThrough ? .on : .off
+        menu.addItem(clickThroughMenuItem)
+        focusModeMenuItem = item("Focus Mode", #selector(toggleFocusMode), "")
+        focusModeMenuItem.state = state.focusMode ? .on : .off
+        menu.addItem(focusModeMenuItem)
         menu.addItem(item("Start / Stop Session", #selector(toggleSession), ""))
         menu.addItem(.separator())
         menu.addItem(item("Profiles & Prep…", #selector(openProfiles), "p"))
@@ -148,6 +157,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.windows.forEach(applyStealth)
     }
     @objc private func toggleOverlay() { state.overlayHidden.toggle() }
+    @objc private func toggleClickThrough() {
+        state.clickThrough.toggle()
+        state.show(.info, state.clickThrough ? "Click-through on: the overlay ignores the mouse" : "Click-through off")
+    }
+    @objc private func toggleFocusMode() { state.focusMode.toggle() }
     @objc private func toggleSession() { state.toggleSession() }
     @objc private func openProfiles() { windows.showProfiles() }
     @objc private func openHistory() { windows.showHistory() }
@@ -203,8 +217,9 @@ final class WindowManager {
     }
 
     /// Creates a window once and keeps the Dock presence in step with it closing.
-    private func make(_ title: String, _ size: NSSize, _ root: some View) -> AppWindow {
+    private func make(_ title: String, _ size: NSSize, minSize: NSSize? = nil, _ root: some View) -> AppWindow {
         let window = AppWindow(title: title, size: size, rootView: root)
+        if let minSize { window.minSize = minSize }
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) {
             [weak self, weak window] _ in
             MainActor.assumeIsolated { self?.refreshDockPresence(closing: window) }
@@ -216,7 +231,7 @@ final class WindowManager {
     func showSettings(_ pane: SettingsPane? = nil) {
         if let pane { state.settingsPane = pane }
         if settingsWindow == nil {
-            settingsWindow = make("iView Settings", NSSize(width: 820, height: 600), SettingsView().environment(state))
+            settingsWindow = make("iView Settings", NSSize(width: 820, height: 600), minSize: NSSize(width: 760, height: 520), SettingsView().environment(state))
         }
         present(settingsWindow!)
     }
@@ -224,21 +239,26 @@ final class WindowManager {
     func showProfiles(_ section: ProfileSection? = nil) {
         if let section { state.requestedProfileSection = section }
         if profilesWindow == nil {
-            profilesWindow = make("Profiles & Prep", NSSize(width: 980, height: 700), ProfilesRootView().environment(state))
+            profilesWindow = make("Profiles & Prep", NSSize(width: 980, height: 700), minSize: NSSize(width: 780, height: 540), ProfilesRootView().environment(state))
         }
         present(profilesWindow!)
     }
 
+    func showProjects() {
+        state.requestedProjectsTab = true
+        showProfiles()
+    }
+
     func showHistory() {
         if historyWindow == nil {
-            historyWindow = make("Session History", NSSize(width: 980, height: 680), HistoryRootView().environment(state))
+            historyWindow = make("Session History", NSSize(width: 980, height: 680), minSize: NSSize(width: 820, height: 540), HistoryRootView().environment(state))
         }
         present(historyWindow!)
     }
 
     func showMock() {
         if mockWindow == nil {
-            mockWindow = make("Mock Interview", NSSize(width: 460, height: 420), MockSetupView().environment(state))
+            mockWindow = make("Mock Interview", NSSize(width: 460, height: 420), minSize: NSSize(width: 420, height: 380), MockSetupView().environment(state))
         }
         present(mockWindow!)
     }

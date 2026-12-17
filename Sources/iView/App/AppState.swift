@@ -51,6 +51,7 @@ final class AppState {
     // Overlay
     var overlayHidden = false
     var clickThrough = false
+    var focusMode = false
     /// Incremented to ask the answer view to scroll; sign gives direction.
     var scrollNudge = 0
     var scrollDirection = 1
@@ -135,6 +136,7 @@ final class AppState {
     private(set) var referenceDimmed: Set<Int> = []
     private(set) var referenceReadThrough: [Int: Int] = [:]
     var requestedProfileSection: ProfileSection?
+    var requestedProjectsTab = false
     var overlayPage = OverlayPage.answer {
         didSet {
             if oldValue != overlayPage { publishReferenceTracking() }
@@ -174,6 +176,11 @@ final class AppState {
         referenceReadThrough = tracker.readThrough
     }
 
+    func adjustScriptFontSize(delta: Double) {
+        let next = ((settings.scriptFontSize + delta) * 2).rounded() / 2
+        settings.scriptFontSize = min(22.0, max(12.0, next))
+    }
+
     func toggleReady() {
         overlayPage = overlayPage == .answer ? .facts : .answer
     }
@@ -181,6 +188,9 @@ final class AppState {
     var settingsPane: SettingsPane = .general
     /// Profiles whose ready answers are being generated.
     var readyInProgress: Set<UUID> = []
+    /// Profiles whose prep packs are generating (character count so far).
+    var prepInProgress: [UUID: Int] = [:]
+    var prepErrors: [UUID: String] = [:]
     /// Profiles being set up from a quick profile (job page fetch, autofill).
     var setupInProgress: Set<UUID> = []
     private(set) var copilot: Copilot!
@@ -375,6 +385,8 @@ final class AppState {
         case .toggleClickThrough:
             clickThrough.toggle()
             show(.info, clickThrough ? "Click-through on: the overlay ignores the mouse" : "Click-through off")
+        case .toggleFocusMode:
+            focusMode.toggle()
         case .scrollUp: scrollDirection = -1; scrollNudge += 1
         case .scrollDown: scrollDirection = 1; scrollNudge += 1
         default: handleCopilotAction(action)

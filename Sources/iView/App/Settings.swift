@@ -265,7 +265,7 @@ extension AnswerSettings {
 enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
     case startStop, answer, analyzeScreen, analyzeRegion, analyzeDesign, recaptureRegion
     case addScreenshot, addRegionScreenshot, analyzeQueue
-    case toggleHidden, toggleClickThrough, scrollUp, scrollDown, previous, next, recap, followUps, flag, readyAnswers
+    case toggleHidden, toggleClickThrough, toggleFocusMode, scrollUp, scrollDown, previous, next, recap, followUps, flag, readyAnswers
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -280,6 +280,7 @@ enum HotkeyAction: String, Codable, CodingKeyRepresentable, CaseIterable, Identi
         case .analyzeQueue: "Analyze queued screenshots"
         case .toggleHidden: "Hide / show overlay"
         case .toggleClickThrough: "Toggle click-through"
+        case .toggleFocusMode: "Toggle focus mode"
         case .scrollUp: "Scroll answer up"
         case .scrollDown: "Scroll answer down"
         case .previous: "Previous answer / stage"
@@ -544,6 +545,7 @@ struct AppSettings: Codable, Equatable {
     var echoCancellation: Bool = true
     var codingLanguage: String = "auto"
     var overlayOpacity: Double = 0.92
+    var scriptFontSize: Double = 13.5
     var hotkeys: [HotkeyAction: KeyCombo] = AppSettings.defaultHotkeys
     var disabledHotkeys: Set<HotkeyAction> = []
     /// Tracks default-shortcut migrations (0 = legacy ⇧⌘ defaults, 1 = clash-free ⌃⌥ defaults).
@@ -600,6 +602,7 @@ struct AppSettings: Codable, Equatable {
         .analyzeQueue: .ctrlOpt(kVK_ANSI_Q),
         .toggleHidden: .ctrlOpt(kVK_ANSI_H),
         .toggleClickThrough: .ctrlOpt(kVK_ANSI_X),
+        .toggleFocusMode: .ctrlOpt(kVK_ANSI_Z),
         .scrollUp: .ctrlOpt(kVK_UpArrow),
         .scrollDown: .ctrlOpt(kVK_DownArrow),
         .previous: .ctrlOpt(kVK_LeftArrow),
@@ -651,6 +654,8 @@ struct AppSettings: Codable, Equatable {
         codingLanguage = (try? c.decode(String.self, forKey: .codingLanguage)) ?? d.codingLanguage
         let decodedOpacity = (try? c.decode(Double.self, forKey: .overlayOpacity)) ?? d.overlayOpacity
         overlayOpacity = decodedOpacity.isFinite ? min(1.0, max(0.35, decodedOpacity)) : d.overlayOpacity
+        let decodedFontSize = (try? c.decode(Double.self, forKey: .scriptFontSize)) ?? d.scriptFontSize
+        scriptFontSize = decodedFontSize.isFinite ? min(22.0, max(12.0, decodedFontSize)) : d.scriptFontSize
         let storedVersion = (try? c.decode(Int.self, forKey: .hotkeyDefaultsVersion)) ?? 0
         // Entry by entry, so one damaged or unknown entry doesn't reset every hotkey.
         let stored = (try? c.decode([String: Lossy<KeyCombo>].self, forKey: .hotkeys)) ?? [:]
