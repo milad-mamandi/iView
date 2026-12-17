@@ -74,18 +74,24 @@ import Foundation
         #expect(s.count <= 80)
     }
 
-    @Test func utteranceEndClearsOrphanInterimAndFinishOpenTurnsDoesNotNotify() {
+    @Test func utteranceEndPromotesInterimOnlyTurnAndFinishOpenTurnsDoesNotNotify() {
         let t = Transcript()
         var ended: [Utterance] = []
         t.onTurnEnd = { ended.append($0) }
         t.apply(.interim("only interim"), from: .interviewer)
         t.apply(.utteranceEnd, from: .interviewer)
         #expect(t.interim[.interviewer] == nil)
+        #expect(ended.map(\.text) == ["only interim"])
+        #expect(t.utterances.last?.text == "only interim")
 
+        ended.removeAll()
         t.apply(.final("open turn"), from: .interviewer)
+        t.apply(.interim("open interim"), from: .me)
         t.finishOpenTurns(notify: false)
         #expect(ended.isEmpty)
         #expect(t.openUtterance(of: .interviewer) == nil)
-        #expect(t.utterances.last?.text == "open turn")
+        #expect(t.openUtterance(of: .me) == nil)
+        #expect(t.utterances.contains { $0.speaker == .interviewer && $0.text == "open turn" })
+        #expect(t.utterances.contains { $0.speaker == .me && $0.text == "open interim" })
     }
 }

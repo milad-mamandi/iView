@@ -35,10 +35,9 @@ extension AppState {
                 let listening = "Listening · \(transcriber.engineName) · \(InterviewLanguage.name(settings.language))"
                 show(warnings.contains { $0.kind == .error } ? .error : warnings.isEmpty ? .info : .warning,
                      ([listening] + warnings.map(\.text)).joined(separator: "\n"))
-                if !stealthCheckedThisLaunch {
+                if !stealthCheckedThisLaunch, !overlayHidden {
                     try? await Task.sleep(for: .seconds(2))
-                    guard !Task.isCancelled else { return }
-                    stealthCheckedThisLaunch = true
+                    guard !Task.isCancelled, !overlayHidden else { return }
                     runStealthCheck()
                 }
             } catch {
@@ -78,7 +77,7 @@ extension AppState {
     /// Resets the copilot for a new session; returns what to warn about once listening starts.
     func sessionWillStart() -> [(kind: Notice.Kind, text: String)] {
         warnedAboutMissingMicWords = false
-        queuedShots = []
+        clearQueuedShots()
         readyPhase = .opening
         overlayPage = .facts
         resetReferenceTracking()
@@ -115,7 +114,7 @@ extension AppState {
     func endSession(_ ending: InterviewSession.Ending) {
         guard let s = session else { return }
         weatherTask?.cancel()
-        queuedShots = []
+        clearQueuedShots()
         transcript.finishOpenTurns(notify: false) // finish any open/held turns cleanly without triggering copilot during teardown
         copilot.logTeleprompter()
         copilot.cancelAll()

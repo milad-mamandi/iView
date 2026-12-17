@@ -26,6 +26,18 @@ enum InterviewPhase: String, Codable, CaseIterable, Identifiable {
         default: .background
         }
     }
+
+    /// Whether ready answers in this phase are compatible with a detected interview mode.
+    func allows(_ mode: InterviewMode) -> Bool {
+        switch self {
+        case .opening: [.smallTalk, .screening, .general].contains(mode)
+        case .introduction: [.screening, .general, .smallTalk].contains(mode)
+        case .background: [.motivation, .resumeDeepDive, .behavioral, .screening, .culture, .general].contains(mode)
+        case .logistics: [.screening, .salary, .general].contains(mode)
+        case .curveballs: [.behavioral, .motivation, .culture, .screening, .resumeDeepDive, .general].contains(mode)
+        case .closing: [.reverseQuestions, .smallTalk, .screening, .general].contains(mode)
+        }
+    }
 }
 
 /// A short answer prepared in advance for a question that tends to come up (or catch you off guard).
@@ -71,16 +83,44 @@ enum ReadyAnswers {
     }
 
     /// The ready answer for a question, if one clearly matches (shown instantly, no model call).
-    static func match(_ question: String, in answers: [ReadyAnswer], threshold: Double = 0.5) -> ReadyAnswer? {
+    static func match(_ question: String, in answers: [ReadyAnswer], mode: InterviewMode? = nil, threshold: Double = 0.5) -> ReadyAnswer? {
         let q = question.lowercased()
+        let qTokens = Set(Retriever.tokens(q))
+        let qWords = rawWords(q)
         var best: (ReadyAnswer, Double)?
         for a in answers where !a.answer.isEmpty {
+            if let mode, !a.phase.allows(mode) { continue }
             // A ready prompt may list several phrasings ("Where are you based? Where are you calling from?").
             let phrasings = a.prompt.split(whereSeparator: { "?".contains($0) }).map(String.init).filter { !$0.isEmpty }
-            let score = (phrasings.isEmpty ? [a.prompt] : phrasings).map { Retriever.overlap(q, $0) }.max() ?? 0
+            let candidates = phrasings.isEmpty ? [a.prompt] : phrasings
+            let score = candidates.map { phrasing -> Double in
+                let pTokens = Set(Retriever.tokens(phrasing))
+                if pTokens.count == 1, let only = pTokens.first {
+                    guard qTokens.contains(only) else { return 0 }
+                    let pWords = rawWords(phrasing)
+                    guard !pWords.isEmpty else { return 0 }
+                    let ratio = Double(pWords.intersection(qWords).count) / Double(pWords.count)
+                    return ratio >= 0.7 ? ratio : 0
+                }
+                guard pTokens.intersection(qTokens).count >= 2 else { return 0 }
+                return Retriever.overlap(q, phrasing)
+            }.max() ?? 0
             if score >= threshold, score > (best?.1 ?? 0) { best = (a, score) }
         }
         return best?.0
+    }
+
+    private static let matchFillers: Set<String> = [
+        "there", "over", "today", "so", "actually", "currently", "just", "right", "now", "bit",
+    ]
+
+    private static func rawWords(_ text: String) -> Set<String> {
+        Set(
+            text.lowercased()
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+                .map(String.init)
+                .filter { $0.count >= 2 && !matchFillers.contains($0) }
+        )
     }
 
     // MARK: Generation

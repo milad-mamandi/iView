@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var windows: WindowManager!
     private var overlay: OverlayPanel!
     private var statusItem: NSStatusItem!
+    private var lastAppliedOverlayHidden: Bool?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         windows = WindowManager(state: state)
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay = OverlayPanel(rootView: OverlayView().environment(state))
         overlay.alphaValue = state.settings.overlayOpacity
         overlay.orderFrontRegardless()
+        lastAppliedOverlayHidden = state.overlayHidden
         windows.overlay = overlay
 
         setUpStatusItem()
@@ -54,7 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func applyOverlayState() {
         overlay.clickThrough = state.clickThrough
         overlay.alphaValue = state.settings.overlayOpacity
-        if state.overlayHidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
+        if !state.stealthChecking, state.overlayHidden != lastAppliedOverlayHidden {
+            lastAppliedOverlayHidden = state.overlayHidden
+            if state.overlayHidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
+        }
         windows.refreshDockPresence()
     }
 
@@ -64,6 +69,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { applyStealth(window) }
         }
         NotificationCenter.default.addObserver(forName: NSWindow.willBeginSheetNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { NSApp.windows.forEach(applyStealth) }
+        }
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { NSApp.windows.forEach(applyStealth) }
         }
     }

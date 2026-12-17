@@ -66,9 +66,9 @@ Other properties:
 
 **Self-test.** The first time you start a session after launch, iView checks that the overlay really is hidden. You can re-run the check any time by clicking the shield badge in the toolbar.
 
-1. It captures the overlay's screen area the way a screen-sharing app would.
+1. It samples two captures of the overlay's screen area before hiding to measure normal background motion (such as live video).
 2. It hides the overlay and captures again.
-3. It compares the two captures. If they differ, the toolbar shows a red **Visible in screen share** warning; in that case don't share that screen (share a single window instead).
+3. It compares the before/after captures against the background motion baseline. If they differ significantly, the toolbar shows a red **Visible in screen share** warning; in that case don't share that screen (share a single window instead).
 
 `IVIEW_DEBUG_VISIBLE=1` makes windows capturable, for screenshots and demos only.
 

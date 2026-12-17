@@ -244,20 +244,22 @@ struct ArchDiagram: Equatable, Sendable {
     private static func splitTrailingEdgeLabel(_ raw: String) -> (nodePart: String, label: String?)? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         var depth = DelimiterDepth()
-        var lastClose: String.Index?
 
         for idx in s.indices {
+            let ch = s[idx]
             let nextIdx = s.index(after: idx)
-            if depth.update(for: s[idx], remaining: s[nextIdx...]) { lastClose = idx }
-        }
-
-        let searchStart = (depth.sawDelimiter ? lastClose.map { s.index(after: $0) } : nil) ?? s.startIndex
-        if let colon = s[searchStart...].range(of: ":") {
-            let left = String(s[..<colon.lowerBound]).trimmingCharacters(in: .whitespaces)
-            let right = String(s[colon.upperBound...]).trimmingCharacters(in: .whitespaces)
-            if !left.isEmpty {
-                return (left, right.isEmpty ? nil : right)
+            if depth.isTopLevel && ch == ":" {
+                let left = String(s[..<idx]).trimmingCharacters(in: .whitespaces)
+                let right = String(s[nextIdx...]).trimmingCharacters(in: .whitespaces)
+                // Keep explicit leading node IDs like `api:[API Gateway]` or `db:[(Postgres)]` intact.
+                if !depth.sawDelimiter, let first = right.first, "[({<".contains(first) {
+                    continue
+                }
+                if !left.isEmpty {
+                    return (left, right.isEmpty ? nil : right)
+                }
             }
+            _ = depth.update(for: ch, remaining: s[nextIdx...])
         }
         return nil
     }

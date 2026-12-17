@@ -38,9 +38,11 @@ final class MicCapture: AudioSource {
     var onBuffer: ((AVAudioPCMBuffer) -> Void)?
     /// Posts `.AVAudioEngineConfigurationChange` when the input device changes (it then stops).
     let engine = AVAudioEngine()
-    let echoCancellation: Bool
+    private let wantsEchoCancellation: Bool
+    private(set) var echoCancellation = false
+    private var started = false
 
-    init(echoCancellation: Bool) { self.echoCancellation = echoCancellation }
+    init(echoCancellation: Bool) { self.wantsEchoCancellation = echoCancellation }
 
     /// Transport of the current system input, for diagnosing route changes from a trace.
     /// The device name and Bluetooth identifiers stay private.
@@ -71,22 +73,30 @@ final class MicCapture: AudioSource {
     }
 
     func start() throws {
+        stop()
         let input = engine.inputNode
-        if echoCancellation {
+        var vpEnabled = false
+        if wantsEchoCancellation {
             do {
                 try input.setVoiceProcessingEnabled(true)
                 // Don't turn down the call's audio while voice processing is active.
                 input.voiceProcessingOtherAudioDuckingConfiguration =
                     AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+                vpEnabled = true
             } catch {
                 Log.warning(.audio, "Voice processing unavailable: \(error.localizedDescription)")
             }
         }
+        echoCancellation = vpEnabled
         let format = input.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else { throw AudioError.micInputUnavailable }
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
+        guard format.channelCount > 0, format.sampleRate > 0 else {
+            stop()
+            throw AudioError.micInputUnavailable
+        }
+        input.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             self?.onBuffer?(buffer)
         }
+        started = true
         engine.prepare()
         do {
             try engine.start()
@@ -97,9 +107,15 @@ final class MicCapture: AudioSource {
     }
 
     func stop() {
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        if echoCancellation { try? engine.inputNode.setVoiceProcessingEnabled(false) }
+        let wasStarted = started
+        let hadVP = echoCancellation
+        started = false
+        echoCancellation = false
+        if wasStarted {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
+        if hadVP { try? engine.inputNode.setVoiceProcessingEnabled(false) }
     }
 
     deinit { stop() }
@@ -121,6 +137,16 @@ final class SystemAudioTap: AudioSource {
     private var tapFormatListener: (AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)?
     private let queue = DispatchQueue(label: "iView.systemAudio", qos: .userInteractive)
     private let dispatchQueue = DispatchQueue(label: "iView.systemAudio.process", qos: .userInteractive)
+    private let stateLock = NSLock()
+    private var stopped = true
+    private var formatDirty = false
+    private static let queueKey = DispatchSpecificKey<Bool>()
+    private static let dispatchQueueKey = DispatchSpecificKey<Bool>()
+
+    init() {
+        queue.setSpecific(key: Self.queueKey, value: true)
+        dispatchQueue.setSpecific(key: Self.dispatchQueueKey, value: true)
+    }
 
     func start() throws {
         stop()
@@ -150,6 +176,7 @@ final class SystemAudioTap: AudioSource {
         format = fmt
 
         let tapBlock: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            self?.stateLock.withLock { self?.formatDirty = true }
             self?.onFormatChange?()
         }
         var listenerAddr = addr
@@ -174,20 +201,33 @@ final class SystemAudioTap: AudioSource {
         guard status == noErr else { stop(); throw AudioError.coreAudio("create the capture device", status) }
 
         status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, queue) { [weak self] _, input, _, _, _ in
-            guard let self, let format = self.format,
+            guard let self else { return }
+            let active = self.stateLock.withLock { !self.stopped && !self.formatDirty }
+            guard active, let format = self.format else { return }
+            let expectedBuffers: UInt32 = format.isInterleaved ? 1 : format.channelCount
+            guard input.pointee.mNumberBuffers == expectedBuffers,
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input, deallocator: nil),
                   let copy = buffer.deepCopy() else { return }
             self.dispatchQueue.async { [weak self] in
-                self?.onBuffer?(copy)
+                guard let self, self.stateLock.withLock({ !self.stopped }) else { return }
+                self.onBuffer?(copy)
             }
         }
         guard status == noErr else { stop(); throw AudioError.coreAudio("attach to the capture device", status) }
 
+        stateLock.withLock {
+            stopped = false
+            formatDirty = false
+        }
         status = AudioDeviceStart(aggregateID, procID)
         guard status == noErr else { stop(); throw AudioError.coreAudio("start system audio capture", status) }
     }
 
     func stop() {
+        stateLock.withLock {
+            stopped = true
+            formatDirty = false
+        }
         if let (id, addr, block) = tapFormatListener {
             var a = addr
             AudioObjectRemovePropertyListenerBlock(id, &a, .main, block)
@@ -197,9 +237,12 @@ final class SystemAudioTap: AudioSource {
             if let procID {
                 AudioDeviceStop(aggregateID, procID)
                 AudioDeviceDestroyIOProcID(aggregateID, procID)
-                queue.sync {}
+                if DispatchQueue.getSpecific(key: Self.queueKey) == nil { queue.sync {} }
             }
+            if DispatchQueue.getSpecific(key: Self.dispatchQueueKey) == nil { dispatchQueue.sync {} }
             AudioHardwareDestroyAggregateDevice(aggregateID)
+        } else if DispatchQueue.getSpecific(key: Self.dispatchQueueKey) == nil {
+            dispatchQueue.sync {}
         }
         if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID) }
         procID = nil
@@ -327,44 +370,94 @@ extension AVAudioPCMBuffer {
 }
 
 /// Resamples arbitrary input buffers to a fixed target format (e.g. 16 kHz mono Int16).
-final class AudioResampler {
+final class AudioResampler: @unchecked Sendable {
     let target: AVAudioFormat
+    private let lock = NSLock()
     private var converter: AVAudioConverter?
     private var sourceFormat: AVAudioFormat?
+    private var loggedError = false
 
     init(target: AVAudioFormat) { self.target = target }
 
     static let speech16k = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
 
     func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-        guard buffer.format.sampleRate > 0, buffer.frameLength > 0 else { return nil }
-        if sourceFormat != buffer.format {
-            sourceFormat = buffer.format
-            converter = AVAudioConverter(from: buffer.format, to: target)
-            converter?.downmix = true
+        lock.withLock {
+            guard buffer.format.sampleRate > 0, buffer.frameLength > 0 else { return nil }
+            let inputBuffer: AVAudioPCMBuffer
+            if buffer.format.channelCount > 2,
+               AVAudioConverter(from: buffer.format, to: target) == nil,
+               let mono = Self.downmixToMonoFloat(buffer) {
+                inputBuffer = mono
+            } else {
+                inputBuffer = buffer
+            }
+            if sourceFormat != inputBuffer.format {
+                sourceFormat = inputBuffer.format
+                converter = AVAudioConverter(from: inputBuffer.format, to: target)
+                converter?.downmix = true
+                if converter == nil, !loggedError {
+                    loggedError = true
+                    Log.error(.audio, "Audio converter unavailable for \(inputBuffer.format.channelCount)ch @ \(Int(inputBuffer.format.sampleRate)) Hz")
+                }
+            }
+            guard let converter else { return nil }
+            let ratio = target.sampleRate / inputBuffer.format.sampleRate
+            let capacity = AVAudioFrameCount(Double(inputBuffer.frameLength) * ratio + 64)
+            guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+            var consumed = false
+            var error: NSError?
+            converter.convert(to: out, error: &error) { _, status in
+                if consumed { status.pointee = .noDataNow; return nil }
+                consumed = true
+                status.pointee = .haveData
+                return inputBuffer
+            }
+            if let error {
+                if !loggedError {
+                    loggedError = true
+                    Log.error(.audio, "Audio conversion failed: \(error.localizedDescription)")
+                }
+                converter.reset()
+                return nil
+            }
+            return out.frameLength > 0 ? out : nil
         }
-        guard let converter else { return nil }
-        let ratio = target.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 64)
-        guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
-        var consumed = false
-        var error: NSError?
-        converter.convert(to: out, error: &error) { _, status in
-            if consumed { status.pointee = .noDataNow; return nil }
-            consumed = true
-            status.pointee = .haveData
-            return buffer
+    }
+
+    private static func downmixToMonoFloat(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        let channels = Int(buffer.format.channelCount)
+        let frames = Int(buffer.frameLength)
+        guard channels > 0, frames > 0, buffer.format.commonFormat == .pcmFormatFloat32,
+              let monoFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: buffer.format.sampleRate, channels: 1, interleaved: false),
+              let mono = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: buffer.frameLength),
+              let dst = mono.floatChannelData?[0] else { return nil }
+        mono.frameLength = buffer.frameLength
+        let scale = 1.0 / Float(channels)
+        if let src = buffer.floatChannelData {
+            for f in 0..<frames {
+                var sum: Float = 0
+                for c in 0..<channels { sum += src[c][f] }
+                dst[f] = sum * scale
+            }
+            return mono
         }
-        if error != nil {
-            converter.reset()
-            return nil
+        if buffer.format.isInterleaved,
+           let raw = buffer.audioBufferList.pointee.mBuffers.mData?.assumingMemoryBound(to: Float.self) {
+            for f in 0..<frames {
+                var sum: Float = 0
+                let base = f * channels
+                for c in 0..<channels { sum += raw[base + c] }
+                dst[f] = sum * scale
+            }
+            return mono
         }
-        return out.frameLength > 0 ? out : nil
+        return nil
     }
 
     /// Little-endian Int16 bytes, as Deepgram's `linear16` encoding expects.
     static func int16Data(_ buffer: AVAudioPCMBuffer) -> Data? {
-        guard let ch = buffer.int16ChannelData else { return nil }
+        guard buffer.format.channelCount == 1, let ch = buffer.int16ChannelData else { return nil }
         return Data(bytes: ch[0], count: Int(buffer.frameLength) * MemoryLayout<Int16>.size)
     }
 }

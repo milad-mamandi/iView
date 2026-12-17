@@ -127,6 +127,16 @@ import Testing
         #expect(cost.calls == 3 && cost.unpricedCalls == 1)
     }
 
+    @Test func deepgramBillingResumesAfterReconnect() {
+        var b = TraceBuilder()
+        b.add(TraceType.sttEngine, at: 0, ["state": "started", "engine": "Deepgram", "mic": true, "systemAudio": true])
+        b.add(TraceType.sttEngine, at: 120, ["state": "lost", "engine": "Deepgram"])
+        b.add(TraceType.sttEngine, at: 180, ["state": "reconnected", "engine": "Deepgram", "mic": true, "systemAudio": true])
+        b.add(TraceType.sessionStop, at: 300, [:])
+        let cost = SessionCost(events: b.events, prices: PriceBook())
+        #expect(abs(cost.speechMinutes - 8) < 1e-9) // (2 + 2) minutes × 2 streams
+    }
+
     @Test func exactReportedCostWinsOverEstimatesAndReconcilesCancelledCalls() {
         var b = TraceBuilder()
         // 1. Unknown model with exact provider cost (OpenRouter): exact, never unpriced.

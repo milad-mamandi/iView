@@ -289,10 +289,7 @@ struct AnswerPlan {
     /// Writes the full answer for a finished question when an early instant line is already on screen
     /// and the full draft has not started streaming yet.
     func continueFromInstantRequest(instant: String, question: String) -> LLMRequest {
-        var r = full
-        r.usage = nil
-        r.messages.append(.user(AnswerPrompt.instantContinuationMessage(instant: instant, question: question)))
-        return r
+        continuing(instant, with: AnswerPrompt.instantContinuationMessage(instant: instant, question: question))
     }
 
     /// The full request, followed by the answer written so far and a new instruction about it.

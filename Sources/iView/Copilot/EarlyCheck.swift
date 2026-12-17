@@ -67,9 +67,9 @@ enum EarlyCheck {
 
     /// Whether a turn's speech so far, `duration` after its first words, is due a check (the time between
     /// checks aside).
-    static func isDue(_ text: String, duration: TimeInterval, after record: Record) -> Bool {
-        guard record.checks < maxPerTurn, duration >= afterSeconds, text.split(separator: " ").count >= afterWords,
-              !endsIncomplete(text), QuestionDetector.prefilter(text) == nil else { return false }
+    static func isDue(_ text: String, duration: TimeInterval, after record: Record, language: String = "en") -> Bool {
+        guard record.checks < maxPerTurn, duration >= afterSeconds, QuestionDetector.effectiveUnitCount(text) >= afterWords,
+              !endsIncomplete(text), QuestionDetector.prefilter(text, language: language) == nil else { return false }
         return record.checks == 0 || soundsLikeAQuestion(newSpeech(text, since: record.checkedText))
     }
 
@@ -84,14 +84,14 @@ enum EarlyCheck {
             cIdx = checked.index(after: cIdx)
         }
         guard idx < text.endIndex else { return "" }
-        let sentenceStart = text[..<idx].lastIndex(where: { ".?!".contains($0) }).map { text.index(after: $0) } ?? text.startIndex
+        let sentenceStart = text[..<idx].lastIndex(where: { ".?!。？！؟".contains($0) }).map { text.index(after: $0) } ?? text.startIndex
         return String(text[sentenceStart...]).trimmingCharacters(in: .whitespaces)
     }
 
     /// A "?", a question starter or phrase (`QuestionDetector.questionScore`; length alone doesn't count), or a
     /// request for more.
     static func soundsLikeAQuestion(_ speech: String) -> Bool {
-        speech.contains("?") || QuestionDetector.heuristicScore(speech) >= QuestionDetector.questionScore
+        QuestionDetector.hasQuestionMark(speech) || QuestionDetector.heuristicScore(speech) >= QuestionDetector.questionScore
             || QuestionDetector.asksForMore(speech)
     }
 }

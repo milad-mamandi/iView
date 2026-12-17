@@ -14,9 +14,12 @@ final class EngineSlot: @unchecked Sendable {
     private var buffering = false
     private var pending: [AVAudioPCMBuffer] = []
     private var seconds = 0.0
+    private var generation: UInt64 = 0
     private let limit: TimeInterval
 
     init(limit: TimeInterval = 10) { self.limit = limit }
+
+    func currentGeneration() -> UInt64 { lock.withLock { generation } }
 
     func append(_ buffer: AVAudioPCMBuffer) {
         let live: STTEngine? = lock.withLock {
@@ -37,30 +40,37 @@ final class EngineSlot: @unchecked Sendable {
     }
 
     /// The session actor owns engine changes. Capture keeps queuing until replay catches up.
-    func install(_ replacement: STTEngine) {
+    @discardableResult
+    func install(_ replacement: STTEngine, expectedGeneration: UInt64? = nil) -> Bool {
         while true {
-            let batch: [AVAudioPCMBuffer] = lock.withLock {
+            enum Action { case cancelled, installed, replay([AVAudioPCMBuffer]) }
+            let action: Action = lock.withLock {
+                if let expectedGeneration, generation != expectedGeneration { return .cancelled }
                 guard !pending.isEmpty else {
                     engine = replacement
                     buffering = false
-                    return []
+                    return .installed
                 }
                 let batch = pending
                 pending = []
                 seconds = 0
-                return batch
+                return .replay(batch)
             }
-            guard !batch.isEmpty else { return }
-            for buffer in batch { replacement.append(buffer) }
+            switch action {
+            case .cancelled: return false
+            case .installed: return true
+            case .replay(let batch):
+                for buffer in batch { replacement.append(buffer) }
+            }
         }
     }
 
-    func installAsync(_ replacement: STTEngine) async {
+    @discardableResult
+    func installAsync(_ replacement: STTEngine, expectedGeneration: UInt64? = nil) async -> Bool {
         let box = UncheckedBox(replacement)
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+        return await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
             DispatchQueue.global(qos: .userInitiated).async {
-                self.install(box.value)
-                c.resume()
+                c.resume(returning: self.install(box.value, expectedGeneration: expectedGeneration))
             }
         }
     }
@@ -70,8 +80,18 @@ final class EngineSlot: @unchecked Sendable {
             let previous = engine
             engine = nil
             buffering = bufferDuringHandoff
+            if !bufferDuringHandoff { generation &+= 1 }
             pending = []
             seconds = 0
+            return previous
+        }
+    }
+
+    func detachPreservingBuffer() -> STTEngine? {
+        lock.withLock {
+            let previous = engine
+            engine = nil
+            buffering = true
             return previous
         }
     }
@@ -524,6 +544,7 @@ final class LiveTranscriber {
         await stopEngines(bufferDuringHandoff: true)
         do {
             try await startEngines(useDeepgram: keepDeepgram, id: id)
+            guard id == captureID else { return }
             Trace.log(TraceType.sttEngine, ["state": "languageChanged", "engine": .string(engineName), "language": .string(settings.language)])
             Log.info(.stt, "Transcription language changed to \(settings.language)")
         } catch {
@@ -558,6 +579,15 @@ final class LiveTranscriber {
 
     private func stopEngines(bufferDuringHandoff: Bool = false) async {
         let previous = slots.values.compactMap { $0.detach(bufferDuringHandoff: bufferDuringHandoff) }
+        await stopEngineInstances(previous)
+    }
+
+    private func stopEnginesPreservingBuffer() async {
+        let previous = slots.values.compactMap { $0.detachPreservingBuffer() }
+        await stopEngineInstances(previous)
+    }
+
+    private func stopEngineInstances(_ previous: [STTEngine]) async {
         await withTaskGroup(of: Void.self) { group in
             for engine in previous {
                 let box = UncheckedBox(engine)
@@ -574,6 +604,7 @@ final class LiveTranscriber {
         let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0, keyterms: keyterms) } ?? .onDevice : .onDevice
         var startedSpeakers: [Speaker] = []
         for speaker in [Speaker.me, .interviewer] where captures(speaker) {
+            let slotGen = slots[speaker]!.currentGeneration()
             let engine = engines.make(kind, settings.language)
             engine.onEvent = { [weak self] event in
                 DispatchQueue.main.async {
@@ -608,7 +639,16 @@ final class LiveTranscriber {
                 try await fallBackToOnDevice(after: error, id: id)
                 return
             }
-            await slots[speaker]!.installAsync(engine)
+            let installed = await slots[speaker]!.installAsync(engine, expectedGeneration: slotGen)
+            guard installed, captureID == id else {
+                await engine.stop()
+                for s in startedSpeakers {
+                    if let prior = slots[s]?.detach(bufferDuringHandoff: false) {
+                        await prior.stop()
+                    }
+                }
+                throw CancellationError()
+            }
             startedSpeakers.append(speaker)
             engineName = engine.name
         }
@@ -640,14 +680,18 @@ final class LiveTranscriber {
             onNotice?(.warning, "Lost Deepgram connection. Reconnecting…")
             Task {
                 defer { if id == captureID { switchingToLocal = false } }
+                await stopEngines(bufferDuringHandoff: true)
                 var lastError: Error = error
                 for attempt in 1...3 {
                     guard id == captureID, running else { await finishSwitching(for: id); return }
                     try? await Task.sleep(for: .milliseconds(500 * attempt))
                     guard id == captureID, running else { await finishSwitching(for: id); return }
-                    await stopEngines(bufferDuringHandoff: true)
+                    await stopEnginesPreservingBuffer()
                     do {
                         try await startEngines(useDeepgram: true, id: id)
+                        guard id == captureID else { return }
+                        Trace.log(TraceType.sttEngine, ["state": "reconnected", "engine": .string(engineName),
+                                                        "mic": .bool(micOK), "systemAudio": .bool(systemAudioOK)])
                         onNotice?(.info, "Reconnected to Deepgram.")
                         await finishSwitching(for: id)
                         return
