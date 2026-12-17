@@ -43,7 +43,7 @@ Speed matters most, so a long question doesn't wait for the interviewer to finis
    - an early answer that's gone (cut off by something newer, or failed): the turn is decided as usual.
 3. **Answer now** during a turn answered early takes the turn over: the early answer is left as it is, and the turn's end is decided as usual.
 
-Consecutive automatic turn ends within 15 s can update the same answer when detection identifies a continuation before the candidate has substantively replied. The classifier distinguishes an expanded question from a separate follow-up, and older classifier responses use textual overlap as a fallback. The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`EarlyOutcome`). When a rewrite finishes, the Story Ledger is rebuilt from finished answers, so the draft's claims are replaced by the rewrite's, as replay rebuilds it.
+While a recent automatic answer still awaits a candidate reply, a newly opened turn waits for its end before detection to avoid a premature second card. Consecutive automatic turn ends within 15 s can update the same answer when detection identifies a continuation before the candidate has substantively replied. The classifier distinguishes an expanded question from a separate follow-up, and older classifier responses use textual overlap as a fallback. The turn-end decision is traced with `earlyAnswer` and `earlyOutcome` (`EarlyOutcome`). When a rewrite finishes, the Story Ledger is rebuilt from finished answers, so the draft's claims are replaced by the rewrite's, as replay rebuilds it.
 
 ## Interview modes
 

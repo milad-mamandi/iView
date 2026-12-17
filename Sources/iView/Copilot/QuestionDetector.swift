@@ -245,13 +245,10 @@ struct QuestionDetector {
     /// is the most recent *answer's*: a recap or other response in between doesn't count.
     static func input(turn: Utterance?, conversation: [Utterance], answers: [CopilotAnswer], language: String = "en", isEarlyCheck: Bool = false, candidateInterim: String = "") -> Input {
         let lastAnswer = answers.last { $0.kind == .answer }
-        var candidateResponded = false
-        if let lastAnswer {
-            let words = conversation
-                .filter { $0.speaker == .me && $0.end > lastAnswer.createdAt && (turn == nil || $0.start < turn!.start) }
-                .reduce(0) { $0 + $1.text.split(whereSeparator: { $0.isWhitespace }).count }
-            candidateResponded = words >= minCandidateWordsForReask
-        }
+        let candidateResponded = lastAnswer.map {
+            candidateWords(after: $0.createdAt, conversation: conversation, before: turn?.start, interim: candidateInterim)
+                >= minCandidateWordsForReask
+        } ?? false
         return Input(
             turn: turn?.text ?? "",
             transcript: Transcript.format(conversation, interim: candidateInterim.isEmpty ? [:] : [.me: candidateInterim], maxChars: transcriptChars),
@@ -259,6 +256,24 @@ struct QuestionDetector {
             candidateRespondedSinceLastAnswer: candidateResponded,
             language: language, isEarlyCheck: isEarlyCheck
         )
+    }
+
+    static func candidateWords(after date: Date, conversation: [Utterance], before: Date? = nil, interim: String = "") -> Int {
+        conversation.filter { utterance in
+            utterance.speaker == .me && utterance.end > date && (before.map { utterance.start < $0 } ?? true)
+        }
+            .reduce(0) { $0 + $1.text.split(whereSeparator: { $0.isWhitespace }).count }
+            + interim.split(whereSeparator: { $0.isWhitespace }).count
+    }
+
+    /// Whether a non-forced classifier request will actually reach a model.
+    static func automaticDecisionWithoutModel(_ input: Input) -> Detection? {
+        if let skip = prefilter(input.turn, language: input.language) { return .skipped(skip) }
+        if input.transcript.isEmpty { return .skipped(.emptyTranscript) }
+        if input.isEarlyCheck && (EarlyCheck.endsIncomplete(input.turn) || !EarlyCheck.soundsLikeAQuestion(input.turn)) {
+            return .noQuestion
+        }
+        return nil
     }
 
     /// The free check before any model call: why the turn is skipped, or nil when it's worth classifying.
@@ -298,11 +313,8 @@ struct QuestionDetector {
     /// Decides one turn. `answerNow` is the candidate asking for an answer: no pre-check, no repeat
     /// check, and a failed model still answers the turn.
     func decide(_ input: Input, answerNow: Bool) async -> Detection {
-        if !answerNow, let skip = Self.prefilter(input.turn, language: input.language) { return .skipped(skip) }
+        if !answerNow, let decision = Self.automaticDecisionWithoutModel(input) { return decision }
         guard !input.transcript.isEmpty else { return .skipped(.emptyTranscript) }
-        if input.isEarlyCheck && (EarlyCheck.endsIncomplete(input.turn) || !EarlyCheck.soundsLikeAQuestion(input.turn)) {
-            return .noQuestion
-        }
         do {
             let r = try await classify(turn: input.turn, transcript: input.transcript, lastQuestion: input.lastQuestion, answerNow: answerNow, isEarlyCheck: input.isEarlyCheck)
             let q = r.question.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -81,7 +81,7 @@ final class Copilot {
     private(set) var detecting = false
     var modeLock: InterviewMode?
     private(set) var sessionDirective = ""
-    @ObservationIgnored private var protectedAnswerID: UUID?
+    @ObservationIgnored private var protectedAnswerIDs: Set<UUID> = []
     @ObservationIgnored private var lastAutomatic: (answer: UUID, turn: Utterance, at: Date)?
 
     func setSessionDirective(_ text: String) {
@@ -92,7 +92,7 @@ final class Copilot {
     }
 
     private var userStreamActive: Bool {
-        answers.contains { $0.id == protectedAnswerID && $0.isActive }
+        answers.contains { protectedAnswerIDs.contains($0.id) && $0.isActive }
     }
     private(set) var ledger: [LedgerFact] = []
     private(set) var covered: Set<Int> = []
@@ -161,7 +161,7 @@ final class Copilot {
         detectionNote = nil
         answers = []
         sessionDirective = ""
-        protectedAnswerID = nil
+        protectedAnswerIDs = []
         lastAutomatic = nil
         plans = [:]
         early = nil
@@ -243,6 +243,9 @@ final class Copilot {
         let s = host.copilotSettings
         guard s.autoAnswer, s.earlyAnswers, !userStreamActive, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id
         else { return }
+        // A newly opened turn may be the rest of the last automatic question. Wait for
+        // its end instead of starting another early card before continuation is clear.
+        guard recentUnansweredAutomatic(for: u) == nil else { return }
         var checks = turnChecks?.turn == u.id ? turnChecks! : TurnChecks(turn: u.id)
         guard EarlyCheck.isDue(u.text, duration: u.duration(until: now), after: checks.record, language: s.language) else { return }
         guard !detecting, askTask == nil else { earlyCheckWanted = true; return }
@@ -307,6 +310,11 @@ final class Copilot {
             case .earlyCheck:
                 // Mid-turn, only a question starts something; anything else waits for more speech, silently.
                 if case .answered(let question, let mode, let isFollowUp, _) = detection, let turn {
+                    guard recentUnansweredAutomatic(for: turn) == nil else {
+                        logDetection(.noQuestion, turn: turn, trigger: trigger, extra)
+                        detecting = false
+                        return
+                    }
                     let id = startDetectedAnswer(question, mode, isFollowUp, trigger: .early)
                     early = EarlyAnswer(turn: turn.id, answer: id, question: question)
                     extra["answer"] = .id(id)
@@ -337,18 +345,22 @@ final class Copilot {
         }
     }
 
+    /// The latest automatic answer may still be awaiting the rest of its question.
+    private func recentUnansweredAutomatic(for turn: Utterance) -> CopilotAnswer? {
+        guard let previous = lastAutomatic, previous.turn.id != turn.id,
+              Date().timeIntervalSince(previous.at) <= 15,
+              let answer = answers.last, answer.id == previous.answer,
+              answer.status != .cancelled, answer.status != .failed else { return nil }
+        let words = QuestionDetector.candidateWords(after: answer.createdAt, conversation: host.transcript.utterances,
+                                                     interim: host.transcript.interim[.me] ?? "")
+        return words < QuestionDetector.minCandidateWordsForReask ? answer : nil
+    }
+
     /// A pause can split one question across consecutive turn ends. Only merge before
     /// the candidate starts answering, and when the new question carries the earlier content.
     private func updateSplitTurn(_ turn: Utterance, detection: Detection) -> UUID? {
         guard case .answered(let question, let mode, let isFollowUp, let continuation) = detection,
-              let previous = lastAutomatic, previous.turn.id != turn.id,
-              Date().timeIntervalSince(previous.at) <= 15,
-              let answer = answers.last, answer.id == previous.answer,
-              answer.status != .cancelled, answer.status != .failed else { return nil }
-        let words = host.transcript.utterances.filter { $0.speaker == .me && $0.end > answer.createdAt }
-            .reduce(0) { $0 + $1.text.split(whereSeparator: { $0.isWhitespace }).count }
-            + (host.transcript.interim[.me] ?? "").split(whereSeparator: { $0.isWhitespace }).count
-        guard words < QuestionDetector.minCandidateWordsForReask,
+              let answer = recentUnansweredAutomatic(for: turn), let previous = lastAutomatic,
               !QuestionDetector.asksForMore(turn.text) else { return nil }
         let earlier = Set(Retriever.tokens(answer.question))
         let updated = Set(Retriever.tokens(question))
@@ -482,7 +494,7 @@ final class Copilot {
         }
         if !trigger.isAutomatic { lastAutomatic = nil }
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
-        protectedAnswerID = trigger == .screen || trigger == .typed ? answer.id : nil
+        protectedAnswerIDs = trigger == .screen || trigger == .typed ? [answer.id] : []
         cancelActiveAnswers(supersededBy: answer.id)
         logTeleprompter()
         let context = host.sessionContext
@@ -540,7 +552,14 @@ final class Copilot {
         let previous = answers[i].full
         guard !previous.isEmpty else { return }
         if early?.answer == id { early = nil }
-        protectedAnswerID = id
+        classifyTask?.cancel()
+        askTask?.cancel()
+        askTask = nil
+        earlyRecheck?.cancel()
+        earlyRecheck = nil
+        earlyCheckWanted = false
+        detecting = false
+        protectedAnswerIDs.insert(id)
         lastAutomatic = nil
         Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(instruction), "previous": Trace.blob(previous)])
         logTeleprompter()
@@ -558,6 +577,8 @@ final class Copilot {
         let draft = answers[i].full
         let effectiveMode = modeLock ?? mode
         let modeChanged = modeLock == nil && effectiveMode != answers[i].mode
+        let priorTier = modeChanged ? nil : plan.tier
+        var rebuiltPlan = false
         if modeChanged || isFollowUp || splitTurn {
             var prompt = answerPrompt(host.copilotSettings)
             prompt.ledger = LedgerBuilder.ledger(before: .distantFuture,
@@ -565,9 +586,10 @@ final class Copilot {
                 profile: host.sessionContext.profile)
             let upgraded = prompt.plan(
                 question: question, mode: effectiveMode, kind: .answer,
-                isFollowUp: isFollowUp, previousTier: modeChanged ? nil : plan.tier
+                isFollowUp: isFollowUp, previousTier: priorTier
             )
             if modeChanged || upgraded.tier > plan.tier || splitTurn {
+                rebuiltPlan = true
                 plan = upgraded
                 plans[id] = plan
                 answers[i].mode = effectiveMode
@@ -583,6 +605,10 @@ final class Copilot {
         ]
         if draft.isEmpty && !opening.isEmpty { fields["fromInstant"] = .bool(true) }
         if splitTurn { fields["splitTurn"] = .bool(true) }
+        if rebuiltPlan {
+            fields["planRebuilt"] = .bool(true)
+            fields["previousTier"] = .s(priorTier?.rawValue)
+        }
         fields["mode"] = .string(answers[i].mode.rawValue)
         fields["tier"] = .s(answers[i].tier?.rawValue)
         fields["model"] = .s(answers[i].model)

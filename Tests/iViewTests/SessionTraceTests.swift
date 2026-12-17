@@ -122,6 +122,17 @@ struct SignalDetectorTests {
         #expect(b.signals().isEmpty)
     }
 
+    @Test func splitTurnUpdateCountsAsAnAnswer() {
+        var b = TraceBuilder()
+        let id = b.answer(at: 1)
+        let turn = UUID()
+        b.utterance(.interviewer, "And how would you scale that when traffic doubles?", from: 6, to: 12, id: turn)
+        b.add(TraceType.answerUpdate, at: 13, answer: id, ["question": "How would you scale that?"])
+        b.add(TraceType.detectResult, at: 13, ["utterance": .id(turn), "action": "answered", "answer": .id(id),
+                                            "splitTurnUpdate": true, "needsAnswer": true])
+        #expect(!b.signals().contains("unansweredQuestion"))
+    }
+
     @Test func unansweredQuestion() {
         var b = TraceBuilder()
         b.utterance(.interviewer, "Can you walk me through your last project?", from: 1, to: 4)

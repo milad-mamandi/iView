@@ -106,7 +106,7 @@ struct Replayer {
         }
         return interviewerTurns.compactMap { u, at in
             let original = originalDecision(s, utterance: u.id)
-            if original == .skipped(.autoAnswerOff) || original == .skipped(.userStreamActive) { return nil }
+            if original == .skipped(.autoAnswerOff) { return nil }
             // Like live: a turn answered early is decided as if that answer weren't there yet.
             let early = tl.earlyAnswer(forTurn: u.id)
             let call = tl.events.first { $0.type == TraceType.detectCall && $0["utterance"]?.uuid == u.id
@@ -166,7 +166,7 @@ struct Replayer {
 
     /// Model calls a detection replay would make (turns that pass the free pre-check).
     static func detectionCalls(_ cases: [DetectionCase]) -> Int {
-        cases.filter { QuestionDetector.prefilter($0.input.turn, language: $0.input.language) == nil && !$0.input.transcript.isEmpty }.count
+        cases.filter { QuestionDetector.automaticDecisionWithoutModel($0.input) == nil }.count
     }
 
     // MARK: Answers
@@ -235,7 +235,7 @@ struct Replayer {
             retrievers[key] = r
             return r
         }
-        let ledgerInputs = s.timeline.completedAnswersAtStart()
+        let ledgerInputs = s.timeline.completedAnswersAtPlan()
         let recordOnly = answers.filter { ledgerInputs[$0.id] == nil }
         return answers.compactMap { a in
             // Cut-off answers aren't a fair "original" to judge a new answer against.
@@ -243,26 +243,29 @@ struct Replayer {
             let flags = s.flags.filter { $0.answerID == a.id }
             let rating = s.rating(for: a.id)
             if flaggedOnly && flags.isEmpty && rating?.good != false { return nil }
-            let updateEvent = s.timeline.events.last { $0.type == TraceType.answerUpdate && $0.answerID == a.id }
-            let splitTurn = updateEvent?["splitTurn"]?.bool == true
-            let moment = splitTurn ? (updateEvent?.t ?? a.createdAt) : a.createdAt
-            // An early answer rewritten when the question was finished replays both steps live took: the
-            // prompt for the question as first heard, then the rewrite of the same draft.
+            let rebuilt = s.timeline.events.last {
+                $0.type == TraceType.answerUpdate && $0.answerID == a.id
+                    && ($0["planRebuilt"]?.bool == true || $0["splitTurn"]?.bool == true)
+            }
+            let moment = rebuilt?.t ?? a.createdAt
             let update = s.timeline.answerUpdate(of: a.id)
             let profile = s.profile(at: moment)
             let projects = s.projects(at: moment)
             let upTo = s.utterances(asOf: moment)
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
-            let promptEvent = splitTurn ? updateEvent : s.timeline.events.first { $0.type == TraceType.answerStart && $0.answerID == a.id }
+            let promptEvent = rebuilt ?? s.timeline.events.first { $0.type == TraceType.answerStart && $0.answerID == a.id }
             let interim = (promptEvent?["candidateInterim"]?.string).map { [Speaker.me: $0] } ?? [:]
             let detection = s.detection(for: a.id)
-            let isFollowUp = (splitTurn ? updateEvent?["isFollowUp"]?.bool : nil) ?? detection?["isFollowUp"]?.bool ?? false
-            let previousTier = answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
+            let isFollowUp = rebuilt?["isFollowUp"]?.bool ?? detection?["isFollowUp"]?.bool ?? false
+            let previousTier = rebuilt != nil
+                ? rebuilt?["previousTier"]?.string.flatMap(AnswerTier.init(rawValue:))
+                : answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
+            let planQuestion = rebuilt?["question"]?.string ?? update?.askedFirst ?? a.question
             let builder = AnswerPrompt(profile: profile, settings: settings,
                                        ledger: LedgerBuilder.ledger(before: .distantFuture,
                                            answers: ledgerInputs[a.id].map { completed in
                                                recordOnly.filter { $0.createdAt < moment } + completed
-                                           } ?? answers.filter { $0.createdAt < moment }, profile: profile),
+                                           } ?? answers.filter { $0.createdAt < moment && $0.id != a.id }, profile: profile),
                                        conversation: Transcript.format(upTo, interim: interim, maxChars: AnswerPrompt.conversationChars),
                                        lastInterviewerLine: interviewerLines.last ?? "",
                                        retriever: retriever(for: profile, projects: projects),
@@ -271,7 +274,7 @@ struct Replayer {
             let baseline = !a.refinements.isEmpty ? s.timeline.firstRefinePrevious(of: a.id) : nil
             return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,
-                              plan: builder.plan(question: splitTurn ? a.question : (update?.askedFirst ?? a.question), mode: a.mode, isFollowUp: isFollowUp,
+                              plan: builder.plan(question: planQuestion, mode: a.mode, isFollowUp: isFollowUp,
                                                  previousTier: previousTier,
                                                  extra: a.walkthroughProject.map(AnswerPrompt.projectWalkthroughTask)),
                               update: update,

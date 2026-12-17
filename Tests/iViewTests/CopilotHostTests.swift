@@ -214,12 +214,15 @@ extension DataFolderTests {
 
     @Test func splitTurnExpansionsUpdateTheSameAnswerButNewQuestionsRemainSeparate() async throws {
         let host = TestHost()
-        host.copilotSettings.earlyAnswers = false
         let copilot = host.copilot()
         host.interviewer("How would you scale the payments API?")
         try await waitUntil { copilot.current?.status == .done }
         let id = copilot.current!.id
-        host.interviewer("How would you scale the payments API and what would you change for retries?")
+        host.transcript.apply(.final("How would you scale the payments API and what would you change for retries?"),
+                              from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(copilot.answers.count == 1 && !copilot.detecting)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
         try await waitUntil { copilot.current?.status == .done && copilot.current?.question.contains("retries") == true }
         #expect(copilot.answers.count == 1 && copilot.current?.id == id)
         host.transcript.apply(.final("I would start by defining our throughput and latency goals."), from: .me)
@@ -227,6 +230,44 @@ extension DataFolderTests {
         try await waitUntil { copilot.answers.count == 2 && copilot.current?.status == .done }
         host.interviewer("What is your preferred programming language?")
         try await waitUntil { copilot.answers.count == 3 && copilot.current?.status == .done }
+    }
+
+    @Test func splitTurnReplayRebuildsTheSameSteeredRequest() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil; tracer.close() }
+        let host = TestHost()
+        host.copilotSettings.earlyAnswers = false
+        let requests = Recorder<LLMRequest>()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            requests.add(req)
+            return FakeLLM.defaultResponse(role, req)
+        })
+        Trace.log(TraceType.sessionStart, ["settings": .string(String(decoding: try Store.encoder.encode(host.copilotSettings), as: UTF8.self))])
+        let copilot = host.copilot()
+        host.interviewer("How would you scale the payments API?")
+        try await waitUntil { copilot.current?.status == .done }
+        copilot.setSessionDirective("Use bullet points")
+        host.transcript.apply(.interim("I prefer Redis"), from: .me)
+        host.interviewer("How would you scale the payments API, and how would you handle retries?")
+        try await waitUntil { copilot.current?.status == .done && copilot.current?.question.contains("retries") == true }
+        #expect(copilot.answers.count == 1)
+        let live = try #require(requests.all.last { $0.messages.last?.text.hasPrefix("THE FULL QUESTION") == true })
+        tracer.flush()
+        let events = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
+        let timeline = TraceTimeline(sessionID: tracer.sessionID, events: events, blob: {
+            try? String(contentsOf: tracer.dir.appendingPathComponent("blobs/\($0).txt"), encoding: .utf8)
+        })
+        let recorded = RecordedSession(record: nil, timeline: timeline)
+        let replay = try #require(Replayer.answerCases(recorded, flaggedOnly: false).first)
+        #expect(replay.request.system == live.system)
+        #expect(replay.request.messages.map(\.text) == live.messages.map(\.text))
+        #expect(replay.request.maxTokens == live.maxTokens)
+        #expect(replay.request.effort == live.effort)
+        #expect(replay.prompt.sessionDirective == "Use bullet points")
+        #expect(replay.prompt.conversation.contains("I prefer Redis"))
+        let detectionCases = Replayer.turnEndCases(recorded)
+        #expect(detectionCases.last?.input.lastQuestion == "How would you scale the payments API?")
     }
 
     @Test func aReadyAnswerNeverComesBeforeAQuizAnswer() async throws {

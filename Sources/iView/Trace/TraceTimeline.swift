@@ -118,8 +118,9 @@ struct TraceTimeline {
 
     // MARK: Answers
 
-    /// Completed versions available when each answer began. Event order disambiguates equal timestamps.
-    func completedAnswersAtStart() -> [UUID: [CopilotAnswer]] {
+    /// Completed versions available when each answer's latest full plan was built.
+    /// Event order disambiguates equal timestamps; an in-place plan rebuild excludes its own draft.
+    func completedAnswersAtPlan() -> [UUID: [CopilotAnswer]] {
         var snapshots: [UUID: [CopilotAnswer]] = [:]
         var started: [UUID: CopilotAnswer] = [:]
         var completed: [CopilotAnswer] = []
@@ -135,6 +136,9 @@ struct TraceTimeline {
                 answer.createdAt = event.t
                 started[id] = answer
             case TraceType.answerUpdate:
+                if event["planRebuilt"]?.bool == true || event["splitTurn"]?.bool == true {
+                    snapshots[id] = completed.filter { $0.id != id }
+                }
                 if let question = event["question"]?.string { started[id]?.question = question }
             case TraceType.answerDone:
                 guard var answer = started[id], let full = text(event["full"]) else { continue }
