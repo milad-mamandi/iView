@@ -109,6 +109,14 @@ struct QuestionDetector {
         isRepeat(question, of: earlier) && parts(question) <= parts(earlier)
     }
 
+    /// True when the finished question shifted away from what an early check answered (rather than
+    /// keeping that question and adding a second part).
+    static func earlyDrift(early: String, full: String) -> Bool {
+        let e = Set(Retriever.tokens(early)), f = Set(Retriever.tokens(full))
+        guard !e.isEmpty, !f.isEmpty else { return false }
+        return Double(e.intersection(f).count) / Double(e.count) < 0.5
+    }
+
     static func isTrivial(_ text: String) -> Bool {
         if isShortQuestion(text) { return false }
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
