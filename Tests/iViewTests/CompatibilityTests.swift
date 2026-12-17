@@ -220,4 +220,22 @@ struct CompatibilityTests {
             #"{"customModels":{"fast":{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash"},"main":{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash"},"vision":{"provider":"openrouter","model":"deepseek/deepseek-v4.1-flash"}}}"#)
         #expect(matchesIntro.customModels == nil)
     }
+
+    @Test func projectContextAndLegacyEvalCaseDecodeTolerantly() throws {
+        let file = try decode(ProjectFile.self, #"{"path":"src/main.swift"}"#)
+        #expect(file.path == "src/main.swift" && file.text == "" && !file.truncated)
+
+        let project = try decode(
+            ProjectContext.self,
+            #"{"name":"api","files":[null,{"path":"README.md","text":"Hi"},42]}"#
+        )
+        #expect(project.name == "api" && project.files.count == 1 && project.files[0].path == "README.md")
+        #expect(project.totalFilesScanned == 1 && project.skippedFiles == 0)
+
+        let eval = try decode(EvalCase.self, #"{"kind":"answer","question":"Explain the service"}"#)
+        #expect(eval.projects.isEmpty && eval.walkthroughProject == nil)
+
+        let answer = try decode(CopilotAnswer.self, #"{"question":"Walk through","walkthroughProject":"api"}"#)
+        #expect(answer.walkthroughProject == "api")
+    }
 }

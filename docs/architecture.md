@@ -23,11 +23,11 @@ All modes read and write the same data folder ([data-and-privacy.md](data-and-pr
 
 | Folder | Responsibility | Key types |
 |---|---|---|
-| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState` (core in `AppState.swift`, session lifecycle in `AppState+Session.swift`, stealth and screen analysis in `AppState+Extras.swift`, background profile work in `AppState+Profiles.swift`), `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
+| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState` (core in `AppState.swift`, session lifecycle in `AppState+Session.swift`, stealth and screen analysis in `AppState+Extras.swift`, background profile work in `AppState+Profiles.swift`, attached project folders in `AppState+Projects.swift`), `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
 | `Audio/` | Mic and system-audio capture, resampling, optional recording | `MicCapture`, `SystemAudioTap`, `AudioResampler`, `SessionAudioRecorder` |
 | `STT/` | Speech-to-text engines and the transcript | `STTEngine`, `DeepgramEngine`, `AppleSpeechEngine`, `LiveTranscriber`, `Transcript`, `Utterance` |
 | `LLM/` | Model providers and the traced client | `LLMProvider`, `AnthropicProvider`, `OpenAIProvider` (+ `Flavor` for xAI, Mistral, DeepSeek, OpenRouter, Ollama), `GeminiProvider`, `LLMClient`, `LLMService`, `FakeLLM`, `LLMUsage` |
-| `Context/` | Profiles, document import, prep, ready answers, location | `Profile`, `ProfileStore`, `Story`, `PrepPack`, `LedgerFact`, `DocumentImporter`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswer`/`ReadyAnswers`, `LocalFacts`/`WeatherService` |
+| `Context/` | Profiles, document import, project folders, prep, ready answers, location | `Profile`, `ProfileStore`, `Story`, `PrepPack`, `LedgerFact`, `DocumentImporter`, `ProjectContext`/`ProjectImporter`, `PrepGenerator`, `ProfileAutofill`, `ReadyAnswer`/`ReadyAnswers`, `LocalFacts`/`WeatherService` |
 | `Copilot/` | The live answer engine | `Copilot`, `QuestionDetector`, `InterviewMode`, `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `LedgerBuilder`, `Retriever`, `ScriptParser`, `TeleprompterTracker`, `ArchDiagram` |
 | `Screen/` | Screenshots and partial region selection for the vision model | `ScreenCapture`, `ScreenRegion`, `ScreenTask`, `RegionSelector` |
 | `Overlay/` | The floating panel and its views | `OverlayPanel`, `OverlayView`, `AnswerCard`, `DiagramBlock`, `TranscriptStrip`, `MarkedTextView`, `StealthCheck` |

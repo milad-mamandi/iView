@@ -118,6 +118,9 @@ final class AppState {
     }
 
     var activeProfile: Profile? { profiles.profile(settings.activeProfileID) }
+    /// Attached local project codebases for project walkthrough interviews.
+    var projects: [ProjectContext] = []
+    var projectLoading = false
     /// Place, time zone and today's weather for small talk; refreshed when a session starts.
     @ObservationIgnored var weatherTask: Task<Void, Never>?
     var localFacts: LocalFacts?
@@ -183,6 +186,7 @@ final class AppState {
     init() {
         let loaded = AppSettings.load()
         settings = loaded
+        projects = ProjectContext.loadSaved()
         costs = SessionCosts(prices: loaded.priceBook)
         transcriber = LiveTranscriber(transcript: transcript)
         copilot = Copilot(host: self)
@@ -401,6 +405,8 @@ final class AppState {
         lastCaptureRegion = nil
         priorRounds = []
         localFacts = nil
+        projects = []
+        copilot.projectsDidChange()
         profiles.reload()
         sessions.reload()
         startWatchingData() // the old watches point at the deleted folders

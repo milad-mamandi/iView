@@ -92,6 +92,21 @@ enum PromptLibrary {
         return out
     }
 
+    static func projectsBlock(_ projects: [ProjectContext], maxChars: Int = 10_000) -> String {
+        guard !projects.isEmpty else { return "" }
+        var out = ""
+        let perProject = max(1_500, maxChars / projects.count)
+        for p in projects {
+            guard out.count < maxChars else { break }
+            let header = "## ATTACHED PROJECT: \(p.name) (\(p.files.count) files indexed)\n"
+            let remaining = maxChars - out.count
+            guard remaining > header.count else { break }
+            let budget = min(perProject, remaining - header.count)
+            out += header + p.overview.prefix(budget) + "\n\n"
+        }
+        return out.trimmingCharacters(in: .newlines)
+    }
+
     static func languageRule(_ code: String) -> String {
         code.hasPrefix("en") ? "" : "Answer in \(InterviewLanguage.name(code)), the language of the interview."
     }

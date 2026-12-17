@@ -9,16 +9,10 @@ struct CopilotPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ActionBar()
-            HStack(spacing: 3) {
-                pageButton("Local facts", .facts, tip: "Local facts and ready answers")
-                pageButton("Introduction", .introduction, tip: "Prepared self-introduction and walkthrough")
-                answerPageButton
-                Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                tabsRow(compactProject: false)
+                tabsRow(compactProject: true)
             }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
-            .animation(.easeOut(duration: 0.15), value: state.overlayPage)
             Group {
                 switch state.overlayPage {
                 case .facts:
@@ -38,6 +32,22 @@ struct CopilotPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+    private func tabsRow(compactProject: Bool) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 3) {
+                pageButton("Local facts", .facts, tip: "Local facts and ready answers")
+                pageButton("Introduction", .introduction, tip: "Prepared self-introduction and walkthrough")
+                answerPageButton
+            }
+            .padding(3)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(OV.well))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(OV.hairline))
+            .animation(.easeOut(duration: 0.15), value: state.overlayPage)
+            Spacer(minLength: 4)
+            ProjectContextButton(compact: compactProject)
+        }
+    }
+
     private func pageButton(_ title: String, _ page: AppState.OverlayPage, tip: String) -> some View {
         Button(title) { state.overlayPage = page }
             .segmentTab(selected: state.overlayPage == page)
@@ -121,6 +131,66 @@ private struct ActionBar: View {
             .toggleStyle(.switch).controlSize(.mini)
             .fixedSize()
             .tip("Answer automatically when the interviewer asks a question")
+        }
+    }
+}
+
+/// Attach a local project folder as context for project walkthrough interviews.
+private struct ProjectContextButton: View {
+    var compact = false
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        if state.projectLoading {
+            Button {} label: {
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.mini)
+                    if !compact { Text("Indexing…") }
+                }
+            }
+            .chip()
+            .disabled(true)
+            .fixedSize()
+        } else if state.projects.isEmpty {
+            Button { state.pickProjectFolder() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "folder.badge.plus")
+                    if !compact { Text("Project") }
+                }
+            }
+            .chip()
+            .fixedSize()
+            .accessibilityLabel("Add project context")
+            .tip("Add a local project folder as context for walkthrough interviews")
+        } else {
+            let first = state.projects[0]
+            let maxName = compact ? 8 : 14
+            let label = state.projects.count == 1
+                ? ModelName.truncate(first.name, max: maxName)
+                : "\(ModelName.truncate(first.name, max: compact ? 6 : 10)) +\(state.projects.count - 1)"
+            Menu {
+                ForEach(state.projects) { p in
+                    Section("\(p.name) · \(p.files.count) files · \(p.formattedSize)") {
+                        Button("Walk through \(p.name)") { state.walkThroughProject(p) }
+                        Button("Reload from Disk") { state.reloadProject(p.id) }
+                        Button("Remove \(p.name)", role: .destructive) { state.removeProject(p.id) }
+                    }
+                }
+                Divider()
+                Button("Add Project Folder…") { state.pickProjectFolder() }
+                if state.projects.count > 1 {
+                    Button("Clear All Projects", role: .destructive) { state.clearProjects() }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "folder.fill")
+                    Text(label)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(OV.dim)
+                }
+            }
+            .chipMenu(OV.sourced)
+            .accessibilityLabel("Project context: \(state.projects.map(\.name).joined(separator: ", "))")
+            .tip("Active project context for walkthrough interviews")
         }
     }
 }

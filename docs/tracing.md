@@ -47,7 +47,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 
 | Type | Fields | Written by |
 |---|---|---|
-| `session.start` | `version`, `commit`, `settings` (JSON string), `language`, `mock`, `promptVersion`, `prompts` (name → hash), `profileID`, `profileName`, `role`, `company`, `profile` (blob) | `InterviewSession.init` |
+| `session.start` | `version`, `commit`, `settings` (JSON string), `language`, `mock`, `promptVersion`, `prompts` (name → hash), `profileID`, `profileName`, `role`, `company`, `profile` (blob), optional `projectNames` and `projects` (blob) | `InterviewSession.init` |
 | `session.stop` | `reason` (`completed`, `startFailed`, `interrupted`), `utterances`, `answers`, `flags`, `error`, `recovered` | Stop, start failure, recovery |
 | `stt.final` | `utterance`, `speaker` (`me` or `interviewer`), `text` (the new chunk) | `Transcript.apply` |
 | `stt.turnEnd` | `utterance`, `speaker`, `text` (full), `start`, `end`, `manual` | `Transcript.apply`, `addManual` |
@@ -64,7 +64,7 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `llm.done` | `call`, `purpose`, `model`, `ttftMs`, `totalMs`, `chars`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `stopReason`, `servedModel`, optional `cost` (provider-reported USD) and `generationID`, `response` (blob) | `LLMClient.stream` |
 | `llm.error` / `llm.cancelled` | As `llm.done`, plus `error`; no `response` | `LLMClient.stream` |
 | `llm.cost` | `call`, `generationID`, `cost`, optional `inputTokens`, `outputTokens`, `cacheReadTokens` (post-cancel OpenRouter generation cost lookup) | `LLMClient.stream` |
-| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `early`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model` | `Copilot.startAnswer` |
+| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `early`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model`, optional `walkthroughProject` | `Copilot.startAnswer` |
 | `answer.ready` | `prompt`, `live` | `Copilot.startAnswer`, when a prepared Ready Answer matches the question |
 | `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
 | `answer.failed` | `error` | Full-answer stream |
@@ -72,9 +72,10 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
 | `answer.update` | `question` (as finished), `previous` (blob: the early draft or instant opening), `partial` (the draft was still streaming), optional `fromInstant` (`true` when `full` hadn't started and the rewrite continued from `instant`) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft/opening and rewrite |
-| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `previous`, `next`, `profileChanged` + `profile`, `modelPreset` + `preset` including `"custom"`, `queueScreenshot` + `region` + `bytes`, `analyzeScreen` + `task` + `captureMode` + `images` + `bytes`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, `applyCustomModels`, `queueScreenshot`, `analyzeScreen`, profile change) |
+| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `projectWalkthrough` + `project`, `addProject` + `name` + `files` + `chars`, `removeProject` + `name`, `clearProjects`, `previous`, `next`, `profileChanged` + `profile`, `modelPreset` + `preset` including `"custom"`, `queueScreenshot` + `region` + `bytes`, `analyzeScreen` + `task` + `captureMode` + `images` + `bytes`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, `applyCustomModels`, `queueScreenshot`, `analyzeScreen`, project context actions, profile change) |
 | `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
 | `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |
+| `context.project` | `count`, `names`, `projects` (blob) | `Copilot`, when attached `ProjectContext` folders change mid-session; `TraceTimeline.projects(at:)` reads it so replay uses the same project context |
 | `teleprompter` | `covered`, `referenced`, `total` | When leaving an answer and at Stop. Total counts text points. Referenced counts covered points plus any others with a confirmed four-word match. Older events use covered for both measures. |
 | `notice` | `kind`, `text` | `AppState.show` |
 | `flag` | `flag`, `at`, `source`, `category`, `signal`, `note`, `answer`, `utterance` | `AppState.flag` |

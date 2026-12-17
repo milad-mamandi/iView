@@ -74,6 +74,7 @@ struct RecordedSession {
             if let s = savedByID[a.id] {
                 a.tier = a.tier ?? s.tier
                 a.model = a.model ?? s.model
+                a.walkthroughProject = a.walkthroughProject ?? s.walkthroughProject
             }
             return a
         }
@@ -91,6 +92,9 @@ struct RecordedSession {
 
     /// The profile answers were written for at `date`.
     func profile(at date: Date) -> Profile? { timeline.profile(at: date) }
+
+    /// Attached project contexts in effect at `date`.
+    func projects(at date: Date) -> [ProjectContext] { timeline.projects(at: date) }
 
     func localFacts(at date: Date) -> LocalFacts? { timeline.localFacts(at: date) }
 

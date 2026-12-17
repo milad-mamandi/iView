@@ -34,6 +34,7 @@ final class InterviewSession {
         var answers: [CopilotAnswer] = []
         var ledger: [LedgerFact] = []
         var profile: Profile?
+        var projects: [ProjectContext] = []
         /// The settings in effect (overrides applied).
         var settings = AppSettings()
     }
@@ -80,6 +81,10 @@ final class InterviewSession {
             "company": .s(c.profile?.company),
         ]
         if let json = c.profile?.json { data["profile"] = .string(tracer.blob(json)) }
+        if !c.projects.isEmpty {
+            data["projectNames"] = .array(c.projects.map { .string($0.name) })
+            if let json = ProjectContext.json(c.projects) { data["projects"] = .string(tracer.blob(json)) }
+        }
         tracer.log(TraceType.sessionStart, at: start, data)
         Log.info(.session, "Session \(id) started")
         if recordAudio {

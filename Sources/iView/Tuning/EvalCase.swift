@@ -33,9 +33,11 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var isFollowUp = false
     /// The tier of the answer this one followed up on.
     var previousTier: AnswerTier?
+    var walkthroughProject: String?
     var interviewer: String = ""
     var conversation: String = ""
     var profile: Profile?
+    var projects: [ProjectContext] = []
     var settings: AppSettings?
     var ledger: [LedgerFact] = []
     var wanted: String = ""
@@ -47,7 +49,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
 
     fileprivate enum CodingKeys: String, CodingKey {
         case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, suite, transcript, utteranceText, lastQuestion
-        case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, interviewer, conversation, profile, settings
+        case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, walkthroughProject, interviewer, conversation, profile, projects, settings
         case ledger, wanted, mustInclude, mustAvoid, rightNow, baseline
     }
 
@@ -104,9 +106,11 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.mode = c.mode.rawValue
         e.isFollowUp = c.isFollowUp
         e.previousTier = c.previousTier
+        e.walkthroughProject = c.answer.walkthroughProject
         e.interviewer = c.interviewer
         e.conversation = c.prompt.conversation
         e.profile = c.prompt.profile
+        e.projects = c.prompt.projects
         e.settings = c.prompt.settings
         e.ledger = c.prompt.ledger
         e.rightNow = c.prompt.rightNow
@@ -122,14 +126,16 @@ struct EvalCase: Codable, Identifiable, Equatable {
 
     /// How the current code would answer this case.
     var answerPlan: AnswerPlan {
-        answerPrompt.plan(question: question, mode: InterviewMode.from(mode), isFollowUp: isFollowUp, previousTier: previousTier)
+        answerPrompt.plan(question: question, mode: InterviewMode.from(mode), isFollowUp: isFollowUp,
+                          previousTier: previousTier, extra: walkthroughProject.map(AnswerPrompt.projectWalkthroughTask))
     }
 
     /// The prompt context to answer with the current prompt code.
     var answerPrompt: AnswerPrompt {
         AnswerPrompt(profile: profile, settings: settings ?? AppSettings(), ledger: ledger, conversation: conversation,
-                     lastInterviewerLine: interviewer.components(separatedBy: "\n").last ?? "", retriever: Retriever(profile: profile),
-                     rightNow: rightNow)
+                     lastInterviewerLine: interviewer.components(separatedBy: "\n").last ?? "",
+                     retriever: Retriever(profile: profile, projects: projects),
+                     rightNow: rightNow, projects: projects)
     }
 }
 
@@ -156,9 +162,11 @@ extension EvalCase {
         mode = (try? c.decode(String.self, forKey: .mode)) ?? ""
         isFollowUp = (try? c.decode(Bool.self, forKey: .isFollowUp)) ?? false
         previousTier = try? c.decode(AnswerTier.self, forKey: .previousTier)
+        walkthroughProject = try? c.decode(String.self, forKey: .walkthroughProject)
         interviewer = (try? c.decode(String.self, forKey: .interviewer)) ?? ""
         conversation = (try? c.decode(String.self, forKey: .conversation)) ?? ""
         profile = try? c.decode(Profile.self, forKey: .profile)
+        projects = (try? c.decodeIfPresent([Lossy<ProjectContext>].self, forKey: .projects))?.compactMap(\.value) ?? []
         settings = try? c.decode(AppSettings.self, forKey: .settings)
         ledger = (try? c.decodeIfPresent([Lossy<LedgerFact>].self, forKey: .ledger))?.compactMap(\.value) ?? []
         wanted = (try? c.decode(String.self, forKey: .wanted)) ?? ""
