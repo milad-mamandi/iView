@@ -30,11 +30,30 @@ enum EarlyCheck {
         }
     }
 
+    private static let trailingIncompleteWords: Set<String> = [
+        "and", "or", "but", "so", "if", "when", "while", "because", "since", "that", "which", "who",
+        "of", "to", "for", "with", "in", "on", "at", "by", "from", "about", "into", "as",
+        "the", "a", "an", "your", "our", "my", "this", "these", "those",
+        "want", "trying", "going", "like",
+    ]
+
+    /// True when the speech in progress clearly cuts off mid-clause (trailing ellipsis, comma, dash, or
+    /// conjunction/preposition/article), so an early check should wait for the interviewer to finish.
+    static func endsIncomplete(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        if ["...", "…", ",", ":", ";", "—", "–", "-"].contains(where: { trimmed.hasSuffix($0) }) { return true }
+        if let last = trimmed.last, ".?!。？！؟".contains(last) { return false }
+        let lastWord = trimmed.split(whereSeparator: { $0.isWhitespace }).last
+            .map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
+        return trailingIncompleteWords.contains(lastWord)
+    }
+
     /// Whether a turn's speech so far, `duration` after its first words, is due a check (the time between
     /// checks aside).
     static func isDue(_ text: String, duration: TimeInterval, after record: Record) -> Bool {
         guard record.checks < maxPerTurn, duration >= afterSeconds, text.split(separator: " ").count >= afterWords,
-              QuestionDetector.prefilter(text) == nil else { return false }
+              !endsIncomplete(text), QuestionDetector.prefilter(text) == nil else { return false }
         return record.checks == 0 || soundsLikeAQuestion(newSpeech(text, since: record.checkedText))
     }
 
