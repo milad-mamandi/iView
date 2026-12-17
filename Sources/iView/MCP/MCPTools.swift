@@ -684,6 +684,12 @@ enum MCPPrompts {
             ["name": "role", "description": "Role title", "required": false],
             ["name": "job_url", "description": "Link to the job posting", "required": false],
          ]],
+        ["name": "prepare_project", "title": "Prepare a project for interviews",
+         "description": "Read a local codebase on your subscription and save a concise interview brief, STAR stories, and walkthrough Q&As into iView.",
+         "arguments": [
+            ["name": "project_path", "description": "Path to the local project folder (optional if already open in your workspace)", "required": false],
+            ["name": "focus", "description": "Optional angle, e.g. system design, scaling, reliability, or a target role", "required": false],
+         ]],
         ["name": "improve_copilot", "title": "Improve the copilot from my interviews",
          "description": "For an assistant working on iView's source: find where the copilot failed in real sessions, fix the cause, and prove it with replays and evals.",
          "arguments": [["name": "focus", "description": "Optional area, e.g. detection, latency, system design answers", "required": false]]],
@@ -704,6 +710,20 @@ enum MCPPrompts {
             3. Read my profile with get_profile and compare my resume to the job. For the 6–10 questions I'm most likely to get, call add_prepared_answer with a first-person answer in my voice.
             4. Where the job needs a story my resume lacks, add_story with a plausible example, marking invented details with ⟦ ⟧ and setting invented: true.
             Finish with a short summary of what you saved and what I should still practice.
+            """
+        case "prepare_project":
+            let target = args["project_path"].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                ?? "the current workspace"
+            let focus = args["focus"].flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : " Focus angle: \($0)." } ?? ""
+            text = """
+            Prepare my project (\(target)) for upcoming interviews using your own codebase-reading tools so this prep spends zero live iView API tokens.\(focus)
+            1. Read the local project directly using your own file-reading and search tools (architecture, entry points, data flow, tests, manifests, key trade-offs).
+            2. Call list_profiles and get_profile so you tailor everything to my active profile, role, and company.
+            3. Write a concise, high-signal, first-person interview brief (1,500–2,500 characters) covering: Problem & goal, Architecture & data flow (concrete modules/APIs), Key engineering decisions & trade-offs, Reliability/metrics/edge cases, and What I'd improve next. Save it with add_document using name: "Project: <project name>" and replace: true.
+            4. Save 1–2 concrete STAR stories drawn from real challenges in the codebase with add_story (wrap any placeholder metrics not found in the code in ⟦ ⟧ and set invented: true if needed).
+            5. Save 5 likely walkthrough / deep-dive questions with crisp first-person spoken answers via add_prepared_answer (stage: "technical").
+            6. Note: add_project is optional and only needed if I also want live BM25 file-level retrieval during a screen-shared codebase walkthrough — leaving raw folders unattached keeps live system prompts lean.
+            Finish with a short summary of what you saved into my profile.
             """
         case "improve_copilot":
             let focus = args["focus"].map { " Focus on: \($0)." } ?? ""

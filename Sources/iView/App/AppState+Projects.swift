@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Local project folders attached as live interview context for codebase walkthroughs.
@@ -76,5 +77,12 @@ extension AppState {
 
     func walkThroughProject(_ project: ProjectContext) {
         copilot.walkThroughProject(project)
+    }
+
+    func copyProjectPrepPrompt(_ project: ProjectContext) {
+        let prompt = ConnectorInstaller.projectPrepPrompt(path: project.rootPath, name: project.name)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(prompt, forType: .string)
+        show(.info, "Copied MCP prep prompt for “\(project.name)” — paste in Claude Code, Claude Desktop, or Antigravity.")
     }
 }
