@@ -25,8 +25,8 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var walkthroughProject: String?
 
     var isActive: Bool { status == .thinking || status == .streaming }
-    var canRefine: Bool { (kind == .answer || kind == .screen) && status == .done }
-    var canCopy: Bool { (kind == .answer || kind == .screen) && (status == .done || (status == .cancelled && !full.isEmpty)) }
+    var canRefine: Bool { (kind == .answer || kind == .screen) && (status == .done || (status == .failed && !full.isEmpty)) }
+    var canCopy: Bool { (kind == .answer || kind == .screen) && (status == .done || ((status == .cancelled || status == .failed) && !full.isEmpty)) }
     var supportsStages: Bool { mode == .systemDesign || kind == .screen }
 
     /// The verification note when the verifier found nothing to flag.
@@ -101,6 +101,7 @@ final class Copilot {
     @ObservationIgnored private var retrieverProfile: Profile?
     @ObservationIgnored private var retrieverProjects: [ProjectContext] = []
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
+    @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
     @ObservationIgnored private var early: EarlyAnswer?
@@ -134,6 +135,9 @@ final class Copilot {
 
     func reset(context: SessionContext) {
         cancelAll()
+        noteTask?.cancel()
+        noteTask = nil
+        detectionNote = nil
         answers = []
         plans = [:]
         early = nil
@@ -194,7 +198,7 @@ final class Copilot {
         earlyRecheck = nil
         guard host.copilotSettings.autoAnswer else { return logDetection(.skipped(.autoAnswerOff), turn: u, trigger: .turnEnd) }
         // The free pre-check runs before superseding a classification in flight, so an "okay" can't cancel a real question.
-        if let skip = QuestionDetector.prefilter(u.text) { return logDetection(.skipped(skip), turn: u, trigger: .turnEnd) }
+        if let skip = QuestionDetector.prefilter(u.text, language: host.copilotSettings.language) { return logDetection(.skipped(skip), turn: u, trigger: .turnEnd) }
         detect(.turnEnd, turn: u)
     }
 
@@ -215,8 +219,8 @@ final class Copilot {
         guard s.autoAnswer, s.earlyAnswers, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id
         else { return }
         var checks = turnChecks?.turn == u.id ? turnChecks! : TurnChecks(turn: u.id)
-        guard EarlyCheck.isDue(u.text, duration: u.duration(until: now), after: checks.record) else { return }
-        guard !detecting else { earlyCheckWanted = true; return }
+        guard EarlyCheck.isDue(u.text, duration: u.duration(until: now), after: checks.record, language: s.language) else { return }
+        guard !detecting, askTask == nil else { earlyCheckWanted = true; return }
         if let last = checks.lastAt {
             let wait = earlyRecheckSeconds - now.timeIntervalSince(last)
             if wait > 0 { return scheduleEarlyCheck(after: wait) }
@@ -240,6 +244,7 @@ final class Copilot {
     }
 
     private func detect(_ trigger: DetectionTrigger, turn: Utterance?) {
+        if trigger == .earlyCheck, askTask != nil { return }
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
@@ -248,7 +253,8 @@ final class Copilot {
         // weren't there (replay does the same); `settle` then keeps or rewrites that answer.
         let answeredEarly = trigger == .turnEnd ? early.flatMap { $0.turn == turn?.id ? $0 : nil } : nil
         let input = QuestionDetector.input(turn: turn, conversation: host.transcript.utterances,
-                                           answers: answers.filter { $0.id != answeredEarly?.answer })
+                                           answers: answers.filter { $0.id != answeredEarly?.answer },
+                                           language: host.copilotSettings.language)
         let detector = QuestionDetector(llm: host.llm)
         let started = Date()
         Trace.log(TraceType.detectCall, trigger.traceFields.merging(["utterance": .id(turn?.id)]) { a, _ in a })
@@ -328,7 +334,7 @@ final class Copilot {
         }
         guard case .answered(let question, let mode, let isFollowUp) = detection else { return (e.answer, .kept) }
         let effectiveMode = modeLock ?? mode
-        let hasSpoken = a.id == current?.id && (!covered.isEmpty || !dimmed.isEmpty)
+        let hasSpoken = a.id == current?.id && (!covered.isEmpty || !readThrough.isEmpty || spokenPhrase != nil)
         let modeChanged = modeLock == nil && effectiveMode != a.mode
         if !hasSpoken && (modeChanged || QuestionDetector.earlyDrift(early: e.question, full: question)) {
             return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
@@ -351,23 +357,25 @@ final class Copilot {
         guard !q.isEmpty else { return }
         Trace.log(TraceType.uiAction, ["action": "ask", "text": .string(q)])
         classifyTask?.cancel()
+        askTask?.cancel()
+        askTask = nil
         earlyRecheck?.cancel()
         earlyRecheck = nil
         early = nil
+        earlyCheckWanted = false
         detecting = false
         if let lock = modeLock {
             startAnswer(question: q, mode: lock, isFollowUp: false, trigger: .typed)
-            if earlyCheckWanted { earlyCheckWanted = false; interviewerSpoke() }
             return
         }
         detecting = true
         let detector = QuestionDetector(llm: host.llm)
-        classifyTask = Task {
+        askTask = Task {
             let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, answerNow: true)
             guard !Task.isCancelled else { return }
+            askTask = nil
             detecting = false
             startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: .typed)
-            if earlyCheckWanted { earlyCheckWanted = false; interviewerSpoke() }
         }
     }
 
@@ -381,9 +389,12 @@ final class Copilot {
                      screenWasRegion: Bool = false, walkthroughProject: String? = nil) -> UUID {
         if trigger == .manual || trigger == .screen {
             classifyTask?.cancel()
+            askTask?.cancel()
+            askTask = nil
             earlyRecheck?.cancel()
             earlyRecheck = nil
             early = nil
+            earlyCheckWanted = false
             detecting = false
         }
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
@@ -395,7 +406,8 @@ final class Copilot {
         answer.screenWasRegion = screenWasRegion
         answer.walkthroughProject = walkthroughProject
         // A prepared answer that matches the question shows instantly as the first line (not before a quiz or task answer).
-        let ready = kind == .answer && extra == nil && mode.getsInstantLine ? ReadyAnswers.match(question, in: readyAnswers) : nil
+        let ready = kind == .answer && extra == nil && mode.getsInstantLine
+            ? ReadyAnswers.match(question, in: readyAnswers, mode: mode) : nil
         let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
                                                    images: images, hasReadyAnswer: ready != nil,
@@ -419,7 +431,9 @@ final class Copilot {
 
         var started: [(purpose: LLMPurpose, task: Task<Void, Never>)] = []
         if let ready {
-            mutate(answer.id) { $0.instant = ready.answer }
+            let opener = ready.answer.components(separatedBy: "\n\n")
+                .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ready.answer
+            mutate(answer.id) { $0.instant = opener }
             Trace.log(TraceType.answerReady, answerID: answer.id, ["prompt": .string(ready.prompt), "live": .bool(ready.live)])
         }
         if let instant = plan.instant {
@@ -433,11 +447,14 @@ final class Copilot {
     /// Rewrites the current answer following an instruction ("shorter", "add a metric"…).
     func refine(_ instruction: String) {
         // Every answer of this session was started by `startAnswer`, which stored its plan.
-        guard let i = currentIndex, answers.indices.contains(i), let plan = plans[answers[i].id] else { return }
+        guard let i = currentIndex, answers.indices.contains(i), answers[i].canRefine,
+              let plan = plans[answers[i].id] else { return }
         let id = answers[i].id
         let previous = answers[i].full
         guard !previous.isEmpty else { return }
+        if early?.answer == id { early = nil }
         Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(instruction), "previous": Trace.blob(previous)])
+        logTeleprompter()
         answers[i].refinements.append(instruction)
         resetTracking()
         rewrite(id, request: plan.refineRequest(previous: previous, instruction: instruction), purpose: .refine, keepingDraft: nil)
@@ -561,14 +578,23 @@ final class Copilot {
             } catch {
                 guard !Task.isCancelled else { return }
                 if finishesAnswer {
+                    if let entries = tasks[id] {
+                        for entry in entries where entry.purpose == .instant { entry.task.cancel() }
+                    }
+                    tasks[id] = nil
                     if let previous, !previous.isEmpty {
                         mutate(id) {
                             $0[keyPath: key] = previous
                             $0.status = .failed
                             $0.error = error.localizedDescription
+                            if purpose == .refine, !$0.refinements.isEmpty { $0.refinements.removeLast() }
                         }
                     } else {
-                        mutate(id) { $0.status = .failed; $0.error = error.localizedDescription }
+                        mutate(id) {
+                            $0.status = .failed
+                            $0.error = error.localizedDescription
+                            if purpose == .refine, !$0.refinements.isEmpty { $0.refinements.removeLast() }
+                        }
                     }
                     Trace.log(TraceType.answerFailed, answerID: id, ["error": .string(error.localizedDescription)])
                 } else {
@@ -601,11 +627,18 @@ final class Copilot {
         let llm = host.llm
         let id = a.id
         let verification = Task {
+            defer {
+                tasks[id] = tasks[id]?.filter { $0.purpose != .verify }
+                if tasks[id]?.isEmpty == true { tasks[id] = nil }
+            }
             if let text = try? await llm.complete(.fast, request, purpose: .verify, answerID: id) {
                 guard !Task.isCancelled else { return }
                 let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                Trace.log(TraceType.answerVerify, answerID: id, ["ok": .bool(t.uppercased().hasPrefix("OK")), "text": .string(t)])
-                mutate(id) { $0.verification = t.uppercased().hasPrefix("OK") ? CopilotAnswer.consistent : t }
+                guard !t.isEmpty else { return }
+                let upper = t.uppercased()
+                let isOK = upper == "OK" || upper == "OK." || upper == "OK!"
+                Trace.log(TraceType.answerVerify, answerID: id, ["ok": .bool(isOK), "text": .string(t)])
+                mutate(id) { $0.verification = isOK ? CopilotAnswer.consistent : t }
             }
         }
         tasks[id, default: []].append((.verify, verification))
@@ -653,8 +686,17 @@ final class Copilot {
 
     func cancelAll() {
         classifyTask?.cancel()
+        classifyTask = nil
+        askTask?.cancel()
+        askTask = nil
         earlyRecheck?.cancel()
         earlyRecheck = nil
+        noteTask?.cancel()
+        noteTask = nil
+        detectionNote = nil
+        early = nil
+        turnChecks = nil
+        earlyCheckWanted = false
         detecting = false
         for id in tasks.keys { cancel(id) }
     }

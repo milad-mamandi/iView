@@ -11,6 +11,25 @@ struct QuestionDetector {
         var isFollowUp: Bool?
 
         var interviewMode: InterviewMode { InterviewMode.from(mode) }
+
+        init(needsAnswer: Bool, question: String, mode: String? = nil, isFollowUp: Bool? = nil) {
+            self.needsAnswer = needsAnswer
+            self.question = question
+            self.mode = mode
+            self.isFollowUp = isFollowUp
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case needsAnswer, question, mode, isFollowUp
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            needsAnswer = try c.decode(Bool.self, forKey: .needsAnswer)
+            question = (try? c.decode(String.self, forKey: .question)) ?? ""
+            mode = try? c.decode(String.self, forKey: .mode)
+            isFollowUp = try? c.decode(Bool.self, forKey: .isFollowUp)
+        }
     }
 
     // MARK: Heuristic pre-filter (free, instant)
@@ -24,7 +43,7 @@ struct QuestionDetector {
         "draw", "sketch", "diagram", "architect", "trace", "fix", "estimate", "calculate", "run through", "walk through",
     ]
 
-    private static func hasQuestionMark(_ text: String) -> Bool {
+    static func hasQuestionMark(_ text: String) -> Bool {
         text.contains("?") || text.contains("？") || text.contains("؟")
     }
 
@@ -33,13 +52,15 @@ struct QuestionDetector {
             (0x4E00...0x9FFF).contains(scalar.value)
                 || (0x3040...0x30FF).contains(scalar.value)
                 || (0xAC00...0xD7AF).contains(scalar.value)
+                || (0x0E00...0x0E7F).contains(scalar.value)
+                || (0x0590...0x05FF).contains(scalar.value)
                 || (0x0600...0x06FF).contains(scalar.value)
                 || (0x0400...0x04FF).contains(scalar.value)
                 || (0x0900...0x097F).contains(scalar.value)
         }
     }
 
-    private static func effectiveUnitCount(_ text: String) -> Int {
+    static func effectiveUnitCount(_ text: String) -> Int {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if hasNonLatinScript(trimmed) {
             let spaces = trimmed.split(whereSeparator: { $0.isWhitespace }).count
@@ -190,6 +211,8 @@ struct QuestionDetector {
         /// True when the candidate already took a substantive turn since `lastQuestion` was generated, so
         /// a re-ask from the interviewer should not be suppressed as a repeat.
         var candidateRespondedSinceLastAnswer: Bool = false
+        /// BCP-47 interview language (used by `prefilter` to avoid English-only heuristics on other languages).
+        var language: String = "en"
     }
 
     static let transcriptChars = 3_500
@@ -203,7 +226,7 @@ struct QuestionDetector {
     /// Builds the input the same way live and in replay. The transcript holds finished lines only (no
     /// "still speaking" text), so a past moment can be rebuilt exactly from its trace. The last question
     /// is the most recent *answer's*: a recap or other response in between doesn't count.
-    static func input(turn: Utterance?, conversation: [Utterance], answers: [CopilotAnswer]) -> Input {
+    static func input(turn: Utterance?, conversation: [Utterance], answers: [CopilotAnswer], language: String = "en") -> Input {
         let lastAnswer = answers.last { $0.kind == .answer }
         var candidateResponded = false
         if let lastAnswer {
@@ -216,16 +239,24 @@ struct QuestionDetector {
             turn: turn?.text ?? "",
             transcript: Transcript.format(conversation, maxChars: transcriptChars),
             lastQuestion: lastAnswer?.question,
-            candidateRespondedSinceLastAnswer: candidateResponded
+            candidateRespondedSinceLastAnswer: candidateResponded,
+            language: language
         )
     }
 
     /// The free check before any model call: why the turn is skipped, or nil when it's worth classifying.
-    static func prefilter(_ text: String) -> Detection.SkipReason? {
+    static func prefilter(_ text: String, language: String = "en") -> Detection.SkipReason? {
         if isShortQuestion(text) { return nil } // short, but a question: classify it
+        let isEnglish = language.isEmpty || language.lowercased().hasPrefix("en")
+        if !isEnglish, hasQuestionMark(text),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).isEmpty {
+            return nil
+        }
         if isTrivial(text) { return .trivial }
         // Short non-questions don't earn a model call.
-        if !hasNonLatinScript(text), heuristicScore(text) < questionScore && text.split(separator: " ").count < 8 { return .lowScore }
+        if isEnglish, !hasNonLatinScript(text), heuristicScore(text) < questionScore && text.split(separator: " ").count < 8 {
+            return .lowScore
+        }
         return nil
     }
 
@@ -246,17 +277,18 @@ struct QuestionDetector {
     /// Decides one turn. `answerNow` is the candidate asking for an answer: no pre-check, no repeat
     /// check, and a failed model still answers the turn.
     func decide(_ input: Input, answerNow: Bool) async -> Detection {
-        if !answerNow, let skip = Self.prefilter(input.turn) { return .skipped(skip) }
+        if !answerNow, let skip = Self.prefilter(input.turn, language: input.language) { return .skipped(skip) }
         guard !input.transcript.isEmpty else { return .skipped(.emptyTranscript) }
         do {
             let r = try await classify(transcript: input.transcript, lastQuestion: input.lastQuestion, answerNow: answerNow)
-            guard r.needsAnswer, !r.question.isEmpty else { return .noQuestion }
-            if !answerNow && Self.isIncompleteStub(r.question) { return .noQuestion }
+            let q = r.question.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard r.needsAnswer, !q.isEmpty else { return .noQuestion }
+            if !answerNow && Self.isIncompleteStub(q) { return .noQuestion }
             if !answerNow, let last = input.lastQuestion, !input.candidateRespondedSinceLastAnswer,
-               !Self.asksForMore(input.turn), Self.isRepeat(r.question, of: last) {
-                return .repeatQuestion(question: r.question)
+               !Self.asksForMore(input.turn), Self.isRepeat(q, of: last) {
+                return .repeatQuestion(question: q)
             }
-            return .answered(question: r.question, mode: r.interviewMode, isFollowUp: r.isFollowUp ?? false)
+            return .answered(question: q, mode: r.interviewMode, isFollowUp: r.isFollowUp ?? false)
         } catch {
             let turn = input.turn.trimmingCharacters(in: .whitespacesAndNewlines)
             if !turn.isEmpty, answerNow || Self.heuristicScore(turn) >= Self.fallbackScore {
