@@ -288,6 +288,7 @@ enum TranscriptImport {
         var stats = Stats(minutes: ((words.last?.end ?? 0) - (words.first?.start ?? 0)) / 60)
         var cases: [EvalCase] = []
         var lastAnswered: String?
+        var lastAnsweredAt: TimeInterval?
         for (i, turn) in turns.enumerated() where turn.speaker == .interviewer {
             stats.interviewerTurns += 1
             let text = turn.text
@@ -295,12 +296,25 @@ enum TranscriptImport {
             if let last = text.last, !".?!".contains(last) { stats.unfinished += 1 }
             stats.earlyChecks += earlyChecks(turn)
             let label = label(i, in: turns)
-            defer { if label.shouldAnswer == true { lastAnswered = text } }
+            defer {
+                if label.shouldAnswer == true {
+                    lastAnswered = text
+                    lastAnsweredAt = turn.end
+                }
+            }
             guard let shouldAnswer = label.shouldAnswer else { stats.unclear += 1; continue }
             if shouldAnswer { stats.answer += 1 } else { stats.dontAnswer += 1 }
             let utterance = Utterance(speaker: .interviewer, text: text, start: date(turn.start), end: date(turn.end))
             var input = QuestionDetector.input(turn: utterance, conversation: conversation(turns, asOf: decidedAt(turn)), answers: [])
             input.lastQuestion = lastAnswered
+            var candidateResponded = false
+            if let lastAnsweredAt {
+                let wordsSpoken = turns
+                    .filter { $0.speaker == .me && $0.end > lastAnsweredAt && $0.start < turn.start }
+                    .reduce(0) { $0 + $1.words.count }
+                candidateResponded = wordsSpoken >= QuestionDetector.minCandidateWordsForReask
+            }
+            input.candidateRespondedSinceLastAnswer = candidateResponded
             var c = EvalCase(kind: .detection, title: "\(shouldAnswer ? "Answer" : "Don't answer"): “\(text.prefix(80))”")
             c.id = caseID(name: name, start: turn.start)
             c.suite = suite(name)
@@ -309,6 +323,7 @@ enum TranscriptImport {
             c.transcript = input.transcript
             c.utteranceText = input.turn
             c.lastQuestion = input.lastQuestion
+            c.candidateRespondedSinceLastAnswer = input.candidateRespondedSinceLastAnswer
             c.shouldAnswer = shouldAnswer
             cases.append(c)
         }

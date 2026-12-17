@@ -281,8 +281,12 @@ struct Profile: Codable, Hashable, Identifiable {
 
     var isEmpty: Bool { resumeText.isEmpty && jobDescription.isEmpty }
 
+    static let maxResumeBriefChars = 24_000
+    static let maxJDBriefChars = 12_000
+    static let maxCompanyNotesBriefChars = 6_000
+
     /// The candidate/job brief placed (and cached) at the top of every system prompt.
-    func brief(maxResumeChars: Int = 24_000, maxJDChars: Int = 12_000) -> String {
+    func brief(maxResumeChars: Int = maxResumeBriefChars, maxJDChars: Int = maxJDBriefChars) -> String {
         var s = "## CANDIDATE PROFILE\n"
         if !candidateName.isEmpty { s += "Name: \(candidateName)\n" }
         if !targetRole.isEmpty { s += "Target role: \(targetRole)\n" }
@@ -298,7 +302,7 @@ struct Profile: Codable, Hashable, Identifiable {
         if !whyLeaving.isEmpty { s += "Why looking / leaving: \(whyLeaving)\n" }
         s += "\n### RESUME\n\(resumeText.isEmpty ? "(not provided)" : String(resumeText.prefix(maxResumeChars)))\n"
         s += "\n### JOB DESCRIPTION\n\(jobDescription.isEmpty ? "(not provided)" : String(jobDescription.prefix(maxJDChars)))\n"
-        if !companyNotes.isEmpty { s += "\n### ABOUT THE COMPANY\n\(companyNotes.prefix(6000))\n" }
+        if !companyNotes.isEmpty { s += "\n### ABOUT THE COMPANY\n\(companyNotes.prefix(Self.maxCompanyNotesBriefChars))\n" }
         if !customInstructions.isEmpty { s += "\n### CANDIDATE'S OWN INSTRUCTIONS\n\(customInstructions)\n" }
         return s
     }

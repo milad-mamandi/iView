@@ -3,19 +3,36 @@ import Foundation
 /// Plain Codable JSON files under ~/Library/Application Support/iView.
 /// Audio and screenshots are never written here.
 enum Store {
+    private static let rootLock = NSLock()
+    nonisolated(unsafe) private static var _root: URL?
+
     /// Data folder. `IVIEW_DATA_DIR` overrides it (tests, or a separate sandbox of profiles).
-    static var root: URL = {
-        let url: URL
-        if let custom = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"], !custom.isEmpty {
-            url = URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
-        } else {
-            url = standardRoot
+    static var root: URL {
+        get {
+            rootLock.withLock {
+                if let existing = _root { return existing }
+                let url: URL
+                if let custom = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"], !custom.isEmpty {
+                    url = URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
+                } else {
+                    url = standardRoot
+                }
+                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                         attributes: [.posixPermissions: 0o700])
+                try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+                _root = url
+                return url
+            }
         }
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
-        return url
-    }()
+        set {
+            rootLock.withLock {
+                try? FileManager.default.createDirectory(at: newValue, withIntermediateDirectories: true,
+                                                         attributes: [.posixPermissions: 0o700])
+                try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: newValue.path)
+                _root = newValue
+            }
+        }
+    }
 
     /// ~/Library/Application Support/iView, the data folder when nothing overrides it.
     static let standardRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -165,6 +182,28 @@ extension Store {
                 offset += n
             }
             return true
+        }
+    }
+
+    /// Atomically writes `data` to `target` via a new `0o600` temp file (no world-readable window).
+    static func writePrivateAtomic(_ data: Data, to target: URL, tempPrefix: String? = nil) throws {
+        let dir = target.deletingLastPathComponent()
+        let tmp = dir.appendingPathComponent(".\(tempPrefix ?? target.lastPathComponent)-\(UUID().uuidString).tmp")
+        let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let ok = writeAllPOSIX(fd, data)
+        let writeErr = ok ? 0 : (errno != 0 ? errno : EIO)
+        let closeErr = close(fd) == 0 ? 0 : (errno != 0 ? errno : EIO)
+        if !ok || closeErr != 0 {
+            unlink(tmp.path)
+            throw POSIXError(POSIXErrorCode(rawValue: writeErr != 0 ? writeErr : closeErr) ?? .EIO)
+        }
+        guard rename(tmp.path, target.path) == 0 else {
+            let err = errno != 0 ? errno : EIO
+            unlink(tmp.path)
+            throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EIO)
         }
     }
 }

@@ -23,13 +23,14 @@ extension AppState {
             return .init(utterances: transcript.utterances, answers: copilot.answers, ledger: copilot.ledger,
                          profile: sessionContext.profile, projects: projects, settings: effectiveSettings)
         }
+        let sessionID = session?.id
         var warnings = sessionWillStart()
         let keyterms = STTKeyterms.extract(profile: sessionContext.profile, projects: projects)
         startupTask = Task {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, session?.id == sessionID else { return }
             do {
                 try await transcriber.start(settings: effectiveSettings, captureInterviewer: !mock, keyterms: keyterms)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, session?.id == sessionID else { return }
                 warnings = transcriber.takeStartWarnings() + warnings
                 // One notice, so start-up problems aren't replaced by "Listening" a moment later.
                 let listening = "Listening · \(transcriber.engineName) · \(InterviewLanguage.name(settings.language))"
@@ -37,15 +38,15 @@ extension AppState {
                      ([listening] + warnings.map(\.text)).joined(separator: "\n"))
                 if !stealthCheckedThisLaunch, !overlayHidden {
                     try? await Task.sleep(for: .seconds(2))
-                    guard !Task.isCancelled, !overlayHidden else { return }
+                    guard !Task.isCancelled, !overlayHidden, session?.id == sessionID else { return }
                     runStealthCheck()
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, session?.id == sessionID else { return }
                 isRunning = false
                 stopping = true
                 await transcriber.stop()
-                if !Task.isCancelled {
+                if !Task.isCancelled, session?.id == sessionID {
                     show(.error, error.localizedDescription)
                     endSession(.startFailed(error.localizedDescription))
                     stopping = false
@@ -71,7 +72,6 @@ extension AppState {
         starting?.cancel()
         copilot.cancelAll()
         Task {
-            await starting?.value
             await transcriber.stop()
             endSession(.completed)
             stopping = false

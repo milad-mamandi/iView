@@ -16,16 +16,49 @@ struct Retriever {
     init(profile: Profile?, projects: [ProjectContext] = []) {
         var c: [Chunk] = []
         if let profile {
-            c += Self.split(profile.resumeText, source: "Resume")
-            c += Self.split(profile.jobDescription, source: "Job description")
-            c += Self.split(profile.companyNotes, source: "Company notes")
-            for d in profile.extraDocs { c += Self.split(d.text, source: d.name) }
+            // `AnswerPrompt.system()` already includes the leading brief and story/doc budgets;
+            // only index overflow tails plus unincluded material.
+            if profile.resumeText.count > Profile.maxResumeBriefChars {
+                c += Self.split(String(profile.resumeText.dropFirst(Profile.maxResumeBriefChars)), source: "Resume (continued)")
+            }
+            if profile.jobDescription.count > Profile.maxJDBriefChars {
+                c += Self.split(String(profile.jobDescription.dropFirst(Profile.maxJDBriefChars)), source: "Job description (continued)")
+            }
+            if profile.companyNotes.count > Profile.maxCompanyNotesBriefChars {
+                c += Self.split(String(profile.companyNotes.dropFirst(Profile.maxCompanyNotesBriefChars)), source: "Company notes (continued)")
+            }
+            var docChars = "## EXTRA DOCUMENTS\n".count
+            for d in profile.extraDocs {
+                let headerLen = "### \(d.name)\n".count
+                if docChars >= PromptLibrary.maxAnswerExtraDocsChars {
+                    c += Self.split(d.text, source: d.name)
+                } else {
+                    let prefixBudget = max(0, PromptLibrary.maxAnswerExtraDocsChars - docChars)
+                    if d.text.count > prefixBudget {
+                        c += Self.split(String(d.text.dropFirst(prefixBudget)), source: "\(d.name) (continued)")
+                    }
+                }
+                docChars += headerLen + d.text.count + 1
+            }
             for round in profile.priorRounds ?? [] { c += Self.exchangeChunks(round) }
-            for s in profile.stories { c.append(Chunk(source: "Story: \(s.title)", text: s.asText)) }
+            var storyChars = "## STORY BANK\n".count
+            for s in profile.stories {
+                let line = "- " + s.asText + "\n"
+                if storyChars + line.count > PromptLibrary.maxStoriesChars {
+                    c.append(Chunk(source: "Story: \(s.title)", text: s.asText))
+                }
+                storyChars += line.count
+            }
             for r in profile.readyAnswers { c.append(Chunk(source: "Ready answer", text: "Q: \(r.prompt)\nA: \(r.answer)")) }
             if let prep = profile.prep {
                 for qa in prep.questions { c.append(Chunk(source: "Prepared answer", text: "Q: \(qa.question)\nA: \(qa.answer)")) }
                 for g in prep.gapAnalysis { c.append(Chunk(source: "Gap analysis", text: "\(g.requirement): \(g.bridge)")) }
+                if !prep.questionsToAsk.isEmpty {
+                    c.append(Chunk(source: "Questions to ask", text: prep.questionsToAsk.joined(separator: "\n")))
+                }
+                if !prep.salaryTalkingPoints.isEmpty {
+                    c.append(Chunk(source: "Salary talking points", text: prep.salaryTalkingPoints.joined(separator: "\n")))
+                }
             }
         }
         for project in projects {

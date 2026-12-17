@@ -68,11 +68,11 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `answer.ready` | `prompt`, `live` | `Copilot.startAnswer`, when a prepared Ready Answer matches the question |
 | `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
 | `answer.failed` | `error` | Full-answer stream |
-| `answer.cancelled` | `supersededBy` or `reason` (`user`), `chars`, `instantChars`, `full` (blob) | `Copilot.cancelStreaming`, `Copilot.stopStreaming` |
+| `answer.cancelled` | `supersededBy` or `reason` (`user`, `sessionStop`), `chars`, `instantChars`, `full` (blob) | `Copilot.cancelActiveAnswers`, `Copilot.stopStreaming` |
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
 | `answer.update` | `question` (as finished), `previous` (blob: the early draft or instant opening), `partial` (the draft was still streaming), optional `fromInstant` (`true` when `full` hadn't started and the rewrite continued from `instant`) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft/opening and rewrite |
-| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `projectWalkthrough` + `project`, `addProject` + `name` + `files` + `chars`, `removeProject` + `name`, `clearProjects`, `previous`, `next`, `profileChanged` + `profile`, `modelPreset` + `preset` including `"custom"`, `queueScreenshot` + `region` + `bytes`, `analyzeScreen` + `task` + `captureMode` + `images` + `bytes`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, `applyCustomModels`, `queueScreenshot`, `analyzeScreen`, project context actions, profile change) |
+| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `projectWalkthrough` + `project`, `addProject` + `name` + `files` + `chars`, `removeProject` + `name`, `clearProjects`, `previous`, `next`, `previousAnswer`, `nextAnswer`, `profileChanged` + `profile`, `modelPreset` + `preset` including `"custom"`, `queueScreenshot` + `region` + `bytes`, `analyzeScreen` + `task` + `captureMode` + `images` + `bytes`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, `applyCustomModels`, `queueScreenshot`, `analyzeScreen`, project context actions, profile change) |
 | `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
 | `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |
 | `context.project` | `count`, `names`, `projects` (blob) | `Copilot`, when attached `ProjectContext` folders change mid-session; `TraceTimeline.projects(at:)` reads it so replay uses the same project context |
@@ -99,7 +99,7 @@ The type names are constants in `TraceType`. Use them instead of string literals
 - a finished record is authoritative for everything else: profile, settings, flags (review adds and deletes them there), ratings, notes, report and QA;
 - an unfinished record (running, or a crash) takes its metadata from `session.start` and adds the trace's manual flags to its own.
 
-`TraceTimeline.record(base:)` is shorthand for the merged record.
+`RecordedSession(record:timeline:).record` holds the merged record.
 
 ```bash
 # quick looks with jq

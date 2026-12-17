@@ -208,7 +208,7 @@ final class AppleSpeechEngine: STTEngine {
         if let tail, tail.frameLength > 0 { builder?.yield(AnalyzerInput(buffer: tail)) }
         builder?.finish()
         if let analyzer {
-            nonisolated(unsafe) let target = analyzer
+            let target = analyzer
             let finalizeTask = Task {
                 try? await target.finalizeAndFinishThroughEndOfInput()
             }

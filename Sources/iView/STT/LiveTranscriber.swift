@@ -596,14 +596,14 @@ final class LiveTranscriber {
         }
     }
 
-    /// Starts one engine per speaker. With Auto, a Deepgram engine that can't start falls back to on-device.
+    /// Starts one engine per speaker concurrently. With Auto, a Deepgram engine that can't start falls back to on-device.
     private func startEngines(useDeepgram: Bool, id: UUID) async throws {
         try checkCapture(id)
         let key = engines.deepgramKey()
         if settings.stt == .deepgram && key == nil { throw STTError.deepgramKeyMissing }
         let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0, keyterms: keyterms) } ?? .onDevice : .onDevice
-        var startedSpeakers: [Speaker] = []
-        for speaker in [Speaker.me, .interviewer] where captures(speaker) {
+        let speakers = [Speaker.me, .interviewer].filter { captures($0) }
+        let prepared: [(speaker: Speaker, slotGen: UInt64, engine: STTEngine)] = speakers.map { speaker in
             let slotGen = slots[speaker]!.currentGeneration()
             let engine = engines.make(kind, settings.language)
             engine.onEvent = { [weak self] event in
@@ -622,26 +622,31 @@ final class LiveTranscriber {
                     }
                 }
             }
-            do {
-                try await engine.start()
-                try checkCapture(id)
-            } catch {
-                await engine.stop()
-                for s in startedSpeakers {
-                    if let installed = slots[s]?.detach(bufferDuringHandoff: false) {
-                        await installed.stop()
-                    }
+            return (speaker, slotGen, engine)
+        }
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for entry in prepared {
+                    let box = UncheckedBox(entry.engine)
+                    group.addTask { try await box.value.start() }
                 }
-                try checkCapture(id)
-                guard kind != .onDevice, settings.stt == .auto else { throw error }
-                notify(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
-                Log.warning(.stt, "Deepgram unavailable, falling back to on-device: \(error.localizedDescription)")
-                try await fallBackToOnDevice(after: error, id: id)
-                return
+                try await group.waitForAll()
             }
-            let installed = await slots[speaker]!.installAsync(engine, expectedGeneration: slotGen)
+            try checkCapture(id)
+        } catch {
+            await stopEngineInstances(prepared.map(\.engine))
+            try checkCapture(id)
+            guard kind != .onDevice, settings.stt == .auto else { throw error }
+            notify(.warning, "Deepgram unavailable (\(error.localizedDescription)). Using on-device speech.")
+            Log.warning(.stt, "Deepgram unavailable, falling back to on-device: \(error.localizedDescription)")
+            try await fallBackToOnDevice(after: error, id: id)
+            return
+        }
+        var startedSpeakers: [Speaker] = []
+        for entry in prepared {
+            let installed = await slots[entry.speaker]!.installAsync(entry.engine, expectedGeneration: entry.slotGen)
             guard installed, captureID == id else {
-                await engine.stop()
+                await stopEngineInstances(prepared.filter { !startedSpeakers.contains($0.speaker) }.map(\.engine))
                 for s in startedSpeakers {
                     if let prior = slots[s]?.detach(bufferDuringHandoff: false) {
                         await prior.stop()
@@ -649,8 +654,8 @@ final class LiveTranscriber {
                 }
                 throw CancellationError()
             }
-            startedSpeakers.append(speaker)
-            engineName = engine.name
+            startedSpeakers.append(entry.speaker)
+            engineName = entry.engine.name
         }
         onDeepgram = kind != .onDevice
     }

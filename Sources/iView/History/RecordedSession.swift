@@ -19,6 +19,7 @@ struct RecordedSession {
     let utterances: [Utterance]
     /// Every answer, including ones cut off or failed before any text.
     let answers: [CopilotAnswer]
+    private let hasTracedUtterances: Bool
     var flags: [SessionFlag] { record.flags }
     var id: UUID { record.id }
     var hasTrace: Bool { !timeline.events.isEmpty }
@@ -42,7 +43,9 @@ struct RecordedSession {
             r.settingsSnapshot = p["settings"]?.string ?? r.settingsSnapshot
             r.promptVersion = p["promptVersion"]?.string ?? r.promptVersion
         }
-        utterances = Self.utterances(in: tl, fallback: r.utterances)
+        let tracedUtterances = tl.utterances
+        hasTracedUtterances = !tracedUtterances.isEmpty
+        utterances = tracedUtterances.isEmpty ? r.utterances : tracedUtterances
         answers = Self.merge(traced: tl.answers, saved: r.answers)
         if !finished {
             let manual = tl.flags
@@ -110,7 +113,7 @@ struct RecordedSession {
     /// The conversation as the live copilot saw it at `date` (see `TraceTimeline.utterances(asOf:)`);
     /// without a trace, the record's lines that had started by then.
     func utterances(asOf date: Date) -> [Utterance] {
-        hasTrace && !timeline.utterances.isEmpty ? timeline.utterances(asOf: date) : utterances.filter { $0.start <= date }
+        hasTrace && hasTracedUtterances ? timeline.utterances(asOf: date) : utterances.filter { $0.start <= date }
     }
 
     /// The detection that led to an answer.

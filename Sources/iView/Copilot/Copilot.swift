@@ -99,7 +99,14 @@ final class Copilot {
     @ObservationIgnored private var trackedPoints: [ScriptPoint] = []
     @ObservationIgnored private var retriever = Retriever(profile: nil)
     @ObservationIgnored private var retrieverProfile: Profile?
-    @ObservationIgnored private var retrieverProjects: [ProjectContext] = []
+    private struct ProjectFingerprint: Equatable {
+        var id: UUID
+        var loadedAt: Date
+        var fileCount: Int
+        var totalChars: Int
+    }
+    @ObservationIgnored private var retrieverProjectFingerprints: [ProjectFingerprint] = []
+    @ObservationIgnored private var lastRetrackAt: Date = .distantPast
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
     @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var noteTask: Task<Void, Never>?
@@ -170,11 +177,12 @@ final class Copilot {
     /// trace so replay rebuilds later answers from the same context.
     private func adopt(_ p: Profile?, projects: [ProjectContext], forceProfile: Bool = false, forceProjects: Bool = false, trace: Bool = true) {
         let profileChanged = forceProfile || p != retrieverProfile
-        let projectsChanged = forceProjects || projects != retrieverProjects
+        let projectPrints = projects.map { ProjectFingerprint(id: $0.id, loadedAt: $0.loadedAt, fileCount: $0.files.count, totalChars: $0.totalChars) }
+        let projectsChanged = forceProjects || projectPrints != retrieverProjectFingerprints
         guard profileChanged || projectsChanged else { return }
         retriever = Retriever(profile: p, projects: projects)
         retrieverProfile = p
-        retrieverProjects = projects
+        retrieverProjectFingerprints = projectPrints
         guard trace else { return }
         if profileChanged {
             Trace.log(TraceType.contextProfile, ["profileID": .id(p?.id), "profileName": .s(p?.name),
@@ -244,11 +252,15 @@ final class Copilot {
     }
 
     private func detect(_ trigger: DetectionTrigger, turn: Utterance?) {
-        if trigger == .earlyCheck, askTask != nil { return }
+        if trigger != .answerNow, askTask != nil { return }
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
-        if trigger == .answerNow { early = nil } // Answer now takes the turn over from an early answer
+        if trigger == .answerNow {
+            askTask?.cancel()
+            askTask = nil
+            early = nil
+        } // Answer now takes the turn over from a pending typed question or early answer
         // At the end of a turn answered early, detection decides the whole turn as if the early answer
         // weren't there (replay does the same); `settle` then keeps or rewrites that answer.
         let answeredEarly = trigger == .turnEnd ? early.flatMap { $0.turn == turn?.id ? $0 : nil } : nil
@@ -431,8 +443,7 @@ final class Copilot {
 
         var started: [(purpose: LLMPurpose, task: Task<Void, Never>)] = []
         if let ready {
-            let opener = ready.answer.components(separatedBy: "\n\n")
-                .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ready.answer
+            let opener = Self.conciseOpener(from: ready.answer)
             mutate(answer.id) { $0.instant = opener }
             Trace.log(TraceType.answerReady, answerID: answer.id, ["prompt": .string(ready.prompt), "live": .bool(ready.live)])
         }
@@ -566,8 +577,9 @@ final class Copilot {
                         }
                         if finishesAnswer { a.status = .streaming }
                     }
-                    if id == current?.id { retrack() }
+                    if id == current?.id { retrackStreaming(chunk) }
                 }
+                if !finishesAnswer && !Task.isCancelled && id == current?.id { retrack() }
                 guard !Task.isCancelled, finishesAnswer else { return }
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw LLMError.badResponse("an empty reply")
@@ -767,10 +779,10 @@ final class Copilot {
         if tracker == nil { retrack() }
         let advanced = tracker?.hear(text, interim: interim) == true
         if let phrase = tracker?.phrase, phrase != spokenPhrase { lastProgressAt = Date() }
-        spokenPhrase = tracker?.phrase
+        if tracker?.phrase != spokenPhrase { spokenPhrase = tracker?.phrase }
         if let tracker {
-            dimmed = tracker.dimmed
-            readThrough = tracker.readThrough
+            if tracker.dimmed != dimmed { dimmed = tracker.dimmed }
+            if tracker.readThrough != readThrough { readThrough = tracker.readThrough }
         }
         if advanced {
             lastProgressAt = Date()
@@ -824,8 +836,16 @@ final class Copilot {
         nextPoint = nil
     }
 
+    /// Coalesces streaming teleprompter re-parses to newlines or ~120ms intervals.
+    private func retrackStreaming(_ chunk: String) {
+        if tracker == nil || chunk.contains("\n") || Date().timeIntervalSince(lastRetrackAt) >= 0.12 {
+            retrack()
+        }
+    }
+
     /// Re-parses the current script while it streams, keeping coverage already earned.
     private func retrack() {
+        lastRetrackAt = Date()
         guard let a = current else { return }
         var points = ScriptParser.points(trackedText(a))
         if !a.instant.isEmpty { points.append(.init(id: ScriptPoint.openerID, kind: .text, text: a.instant)) }
@@ -845,13 +865,41 @@ final class Copilot {
 
     private func publishTracking() {
         guard let t = tracker else { return }
-        covered = t.covered
-        dimmed = t.dimmed
-        readThrough = t.readThrough
-        nextPoint = t.next(in: trackedPoints.filter { $0.id != ScriptPoint.openerID })
+        if t.covered != covered { covered = t.covered }
+        if t.dimmed != dimmed { dimmed = t.dimmed }
+        if t.readThrough != readThrough { readThrough = t.readThrough }
+        let next = t.next(in: trackedPoints.filter { $0.id != ScriptPoint.openerID })
+        if next != nextPoint { nextPoint = next }
     }
 
     // MARK: Helpers
+
+    private static func conciseOpener(from text: String) -> String {
+        let para = text.components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard para.count > 260 else { return para }
+        let cap = para.index(para.startIndex, offsetBy: 260)
+        var sentences = 0
+        var i = para.startIndex
+        while i < cap {
+            let ch = para[i]
+            let next = para.index(after: i)
+            if (ch == "." || ch == "!" || ch == "?"), (next == para.endIndex || para[next].isWhitespace) {
+                sentences += 1
+                let len = para.distance(from: para.startIndex, to: next)
+                if sentences >= 2 || len >= 140 {
+                    if len >= 60 { return String(para[..<next]) }
+                }
+            }
+            i = next
+        }
+        let fallbackCap = para.index(para.startIndex, offsetBy: 240)
+        if let space = para[..<fallbackCap].lastIndex(where: \.isWhitespace) {
+            return String(para[..<space]) + "…"
+        }
+        return String(para[..<fallbackCap]) + "…"
+    }
 
     nonisolated static func sentence(containing fragment: String, in text: String) -> String? {
         guard let r = text.range(of: fragment) else { return nil }

@@ -67,7 +67,7 @@ enum SignalDetector {
         var out: [SessionFlag] = []
 
         func add(_ signal: String, _ category: SessionFlag.Category, at: Date, answer: UUID? = nil, utterance: UUID? = nil, note: String? = nil) {
-            if out.contains(where: { $0.category == category && abs($0.at.timeIntervalSince(at)) < th.dedupeWindow
+            if out.contains(where: { $0.signal == signal && abs($0.at.timeIntervalSince(at)) < th.dedupeWindow
                 && ($0.answerID == answer || answer == nil || $0.answerID == nil) }) { return }
             out.append(SessionFlag(at: at, source: .auto, category: category, signal: signal,
                                    note: note ?? descriptions[signal] ?? "", answerID: answer, utteranceID: utterance))
@@ -85,9 +85,15 @@ enum SignalDetector {
                       d["force"]?.bool != true, let decision = Detection(event: d) else { return nil }
                 return (d, decision)
             }.first
+            let recentError = events.lazy.reversed().first { d in
+                d.type == TraceType.detectError && d.t <= e.t && e.t.timeIntervalSince(d.t) <= th.answerNowWindow
+            }
             let answer = answerTriggered(after: e.t)
             let utterance = recent?.event["utterance"]?.uuid
             guard autoAnswer else { continue }
+            if let recentError, recentError.t > (recent?.event.t ?? .distantPast) {
+                continue
+            }
             switch recent?.decision {
             case .skipped(.emptyTranscript)?, nil:
                 add("answerNowNoDetection", .missedQuestion, at: e.t, answer: answer)
@@ -105,9 +111,11 @@ enum SignalDetector {
         }
 
         // 2. Interviewer questions that got no answer at all.
+        let language = tl.settings?.language ?? "en"
         if autoAnswer {
             for e in events where e.type == TraceType.sttTurnEnd && e["speaker"]?.string == "interviewer" && e["manual"]?.bool != true {
                 let text = e["text"]?.string ?? ""
+                guard QuestionDetector.prefilter(text, language: language) == nil else { continue }
                 guard QuestionDetector.heuristicScore(text) >= th.unansweredScore else { continue }
                 // An answer started early, while the question was still being asked, counts too.
                 let asked = e["start"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t

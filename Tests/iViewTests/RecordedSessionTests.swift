@@ -157,4 +157,39 @@ struct RecordedSessionTests {
         #expect(s.answers.first?.full == "Saved full script")
         #expect(s.answers.first?.status == .done)
     }
+
+    @Test func signalDetectorKeepsDistinctSignalsInSameCategoryAndSkipsRhetoricalTags() {
+        var b = TraceBuilder()
+        let a = UUID()
+        let uTag = UUID()
+
+        // Same-category audio signals 1s apart must both be preserved.
+        b.add(TraceType.sttEngine, at: 2, ["state": "lost", "engine": "Deepgram", "error": "timeout"])
+        b.add(TraceType.sttEngine, at: 3, ["state": "fallback", "from": "Deepgram", "engine": "Apple Speech", "error": "timeout"])
+
+        // Same-category latency signals for instant + full on the same answer must both be preserved.
+        b.add(TraceType.answerStart, at: 10, answer: a, ["kind": "answer", "question": "Explain MVCC", "trigger": "turnEnd"])
+        b.add(TraceType.llmCall, at: 10, answer: a, ["call": "c-inst", "purpose": "instant", "provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low"])
+        b.add(TraceType.llmFirst, at: 13, answer: a, ["call": "c-inst", "ttftMs": 3000])
+        b.add(TraceType.llmDone, at: 13.5, answer: a, ["call": "c-inst"])
+        b.add(TraceType.llmCall, at: 10, answer: a, ["call": "c-full", "purpose": "full", "provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "low"])
+        b.add(TraceType.llmFirst, at: 15, answer: a, ["call": "c-full", "ttftMs": 5000])
+        b.add(TraceType.llmDone, at: 16, answer: a, ["call": "c-full"])
+
+        // Rhetorical tag skipped by prefilter should not trigger unansweredQuestion.
+        b.add(TraceType.sttTurnEnd, at: 25, ["utterance": .id(uTag), "speaker": "interviewer", "text": "Right?"])
+
+        // Failed detection followed by Answer now must emit detectFailed, not bogus answerNowNoDetection.
+        b.add(TraceType.detectError, at: 40, ["error": "rate limit"])
+        b.add(TraceType.uiAction, at: 42, ["action": "answerNow"])
+
+        let flags = SignalDetector.flags(in: b.timeline)
+        #expect(flags.contains { $0.signal == "sttLost" })
+        #expect(flags.contains { $0.signal == "sttFallback" })
+        #expect(flags.contains { $0.signal == "slowInstant" && $0.answerID == a })
+        #expect(flags.contains { $0.signal == "slowAnswer" && $0.answerID == a })
+        #expect(!flags.contains { $0.signal == "unansweredQuestion" && $0.utteranceID == uTag })
+        #expect(flags.contains { $0.signal == "detectFailed" })
+        #expect(!flags.contains { $0.signal == "answerNowNoDetection" })
+    }
 }

@@ -71,7 +71,10 @@ enum PromptLibrary {
         return "## STORY LEDGER (facts already claimed; stay consistent with them)\n" + lines.joined(separator: "\n")
     }
 
-    static func storiesBlock(_ stories: [Story], maxChars: Int = 6_000) -> String {
+    static let maxStoriesChars = 6_000
+    static let maxAnswerExtraDocsChars = 8_000
+
+    static func storiesBlock(_ stories: [Story], maxChars: Int = maxStoriesChars) -> String {
         guard !stories.isEmpty else { return "" }
         var out = "## STORY BANK\n"
         for s in stories {

@@ -272,5 +272,13 @@ struct CompatibilityTests {
         #expect(try decode(AppSettings.self, #"{"scriptFontSize":16.5}"#).scriptFontSize == 16.5)
         let defaults = try decode(AppSettings.self, "{}")
         #expect(defaults.hotkeys[.toggleFocusMode] == AppSettings.defaultHotkeys[.toggleFocusMode])
+
+        let legacyEval = try decode(EvalCase.self, #"{"kind":"detection","utteranceText":"Why?"}"#)
+        #expect(!legacyEval.candidateRespondedSinceLastAnswer && legacyEval.language == "en")
+        var modernEval = EvalCase(kind: .detection, title: "Follow-up")
+        modernEval.candidateRespondedSinceLastAnswer = true
+        modernEval.language = "de-DE"
+        let roundTripped = try Store.decoder.decode(EvalCase.self, from: Store.encoder.encode(modernEval))
+        #expect(roundTripped.candidateRespondedSinceLastAnswer && roundTripped.language == "de-DE")
     }
 }

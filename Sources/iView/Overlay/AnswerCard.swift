@@ -3,6 +3,40 @@ import AppKit
 
 private final class ScrollOffsetBox { var y: CGFloat = 0 }
 
+private struct OverlayScrollNudge: ViewModifier {
+    @Environment(AppState.self) private var state
+    var scrollToID: Int? = nil
+    var resetKeys: [AnyHashable] = []
+    @Local private var position = ScrollPosition(edge: .top)
+    @Local private var scrollBox = ScrollOffsetBox()
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrollBox.y = y }
+            .onChange(of: state.scrollNudge) {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    position.scrollTo(y: max(0, scrollBox.y + CGFloat(state.scrollDirection) * 140))
+                }
+            }
+            .onChange(of: scrollToID) { _, id in
+                guard let id else { return }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    position.scrollTo(id: id)
+                }
+            }
+            .onChange(of: resetKeys) {
+                position.scrollTo(edge: .top)
+            }
+    }
+}
+
+private extension View {
+    func overlayScrollNudge(scrollToID: Int? = nil, resetWhen keys: [AnyHashable] = []) -> some View {
+        modifier(OverlayScrollNudge(scrollToID: scrollToID, resetKeys: keys))
+    }
+}
+
 /// Everything below the transcript: actions, the current answer and the input box.
 struct CopilotPanel: View {
     var compact = false
@@ -336,8 +370,7 @@ struct AnswerCard: View {
     let answer: CopilotAnswer
     var compact = false
     var focusMode = false
-    @Local private var position = ScrollPosition(edge: .top)
-    @Local private var scrollBox = ScrollOffsetBox()
+    @Local private var targetPointID: Int? = nil
 
     var body: some View {
         let copilot = state.copilot!
@@ -364,21 +397,11 @@ struct AnswerCard: View {
             }
             .scrollIndicators(.automatic)
             .frame(minHeight: 90) // never squeezed out by the bars around it
-            .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrollBox.y = y }
-            .onChange(of: state.scrollNudge) {
-                withAnimation(.easeOut(duration: 0.15)) {
-                    position.scrollTo(y: max(0, scrollBox.y + CGFloat(state.scrollDirection) * 140))
-                }
-            }
+            .overlayScrollNudge(scrollToID: targetPointID, resetWhen: [AnyHashable(answer.id), AnyHashable(copilot.stageIndex)])
             .onChange(of: copilot.nextPoint) { old, next in
                 guard let old, let next, next > old, copilot.covered.contains(old) else { return }
-                withAnimation(.easeOut(duration: 0.25)) {
-                    position.scrollTo(id: next)
-                }
+                targetPointID = next
             }
-            .onChange(of: copilot.stageIndex) { position.scrollTo(edge: .top) }
-            .onChange(of: answer.id) { position.scrollTo(edge: .top) }
             SayNextNudge()
             if !focusMode && (!compact || answer.kind != .answer) { RefineChips(answer: answer) }
         }
@@ -867,8 +890,6 @@ private struct GenerateReadyButton: View {
 /// Prepared self-introductions for the Introduction section, with quick generation when none exist yet.
 private struct IntroductionPanel: View {
     @Environment(AppState.self) private var state
-    @Local private var position = ScrollPosition(edge: .top)
-    @Local private var scrollBox = ScrollOffsetBox()
 
     var body: some View {
         let context = state.sessionContext
@@ -963,13 +984,7 @@ private struct IntroductionPanel: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollPosition($position)
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrollBox.y = y }
-        .onChange(of: state.scrollNudge) {
-            withAnimation(.easeOut(duration: 0.15)) {
-                position.scrollTo(y: max(0, scrollBox.y + CGFloat(state.scrollDirection) * 140))
-            }
-        }
+        .overlayScrollNudge()
     }
 }
 
@@ -977,8 +992,6 @@ private struct IntroductionPanel: View {
 /// your place, local time and today's weather for small talk.
 struct ReadyPanel: View {
     @Environment(AppState.self) private var state
-    @Local private var position = ScrollPosition(edge: .top)
-    @Local private var scrollBox = ScrollOffsetBox()
 
     var body: some View {
         let copilot = state.copilot!
@@ -1038,14 +1051,7 @@ struct ReadyPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .scrollPosition($position)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrollBox.y = y }
-                .onChange(of: state.scrollNudge) {
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        position.scrollTo(y: max(0, scrollBox.y + CGFloat(state.scrollDirection) * 140))
-                    }
-                }
-                .onChange(of: phase) { position.scrollTo(edge: .top) }
+                .overlayScrollNudge(resetWhen: [AnyHashable(phase)])
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

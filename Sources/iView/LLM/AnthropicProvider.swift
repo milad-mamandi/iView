@@ -13,13 +13,22 @@ struct AnthropicProvider: LLMProvider {
     }
 
     func body(for request: LLMRequest, model: String) -> (body: [String: Any], betas: [String]) {
+        var encodedMessages = request.messages.map(Self.encode)
+        // On multi-turn requests (refine, update, instant continuation), cache the prior prefix
+        // (including any screenshots in earlier turns) so turns aren't re-processed uncached.
+        if encodedMessages.count >= 2,
+           var content = encodedMessages[encodedMessages.count - 2]["content"] as? [[String: Any]],
+           !content.isEmpty {
+            content[content.count - 1]["cache_control"] = ["type": "ephemeral"]
+            encodedMessages[encodedMessages.count - 2]["content"] = content
+        }
         var body: [String: Any] = [
             "model": model,
             "max_tokens": request.maxTokens,
             "stream": true,
             // The system prompt (profile + documents) is stable across a session, so cache it.
             "system": [["type": "text", "text": request.system, "cache_control": ["type": "ephemeral"]]],
-            "messages": request.messages.map(Self.encode),
+            "messages": encodedMessages,
         ]
         var betas: [String] = []
         let isHaiku = model.contains("haiku")

@@ -207,31 +207,31 @@ enum DocumentImporter {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static let backgroundSafeExtensions: Set<String> = ["pdf", "txt", "md", "markdown", "text", "html", "htm"]
+
     /// Reads a document off the main thread when safe, keeping AppKit's `NSAttributedString` importer on `@MainActor`.
     static func textAsync(from url: URL) async throws -> String {
         let ext = url.pathExtension.lowercased()
         let name = url.lastPathComponent
-        if ["doc", "odt", "rtf", "rtfd"].contains(ext) {
-            return try await MainActor.run {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return try text(from: url)
-            }
-        }
         if ext == "docx" {
             let task = Task.detached(priority: .userInitiated) { () -> String? in
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    return try DocxReader.extract(from: url)
-                } catch {
-                    throw ImportError.unreadable(name)
-                }
+                return try DocxReader.extract(from: url)
             }
-            let extracted = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                task.cancel()
+            let extracted: String?
+            do {
+                extracted = try await withTaskCancellationHandler {
+                    try await task.value
+                } onCancel: {
+                    task.cancel()
+                }
+            } catch DocxReader.DocxError.tooLarge {
+                throw ImportError.unreadable(name)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                extracted = nil
             }
             if let extracted {
                 let cleaned = clean(extracted)
@@ -250,15 +250,22 @@ enum DocumentImporter {
                 return cleaned
             }
         }
-        let task = Task.detached(priority: .userInitiated) {
+        if backgroundSafeExtensions.contains(ext) {
+            let task = Task.detached(priority: .userInitiated) {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try text(from: url)
+            }
+            return try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+        }
+        return try await MainActor.run {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             return try text(from: url)
-        }
-        return try await withTaskCancellationHandler {
-            try await task.value
-        } onCancel: {
-            task.cancel()
         }
     }
 
@@ -274,19 +281,5 @@ enum DocumentImporter {
         NSApp.activate()
         let response = await panel.begin()
         return response == .OK ? panel.urls : []
-    }
-
-    /// Shows an open panel and returns the chosen URL, or nil if cancelled.
-    @MainActor
-    static func pickURL() -> URL? {
-        let panel = NSOpenPanel()
-        applyStealth(panel)
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.allowedContentTypes = allowedTypes
-        panel.allowsMultipleSelection = false
-        NSApp.activate()
-        guard panel.runModal() == .OK else { return nil }
-        return panel.url
     }
 }
