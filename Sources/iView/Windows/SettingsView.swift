@@ -91,7 +91,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shortcuts: "hotkeys keyboard keys mouse button click side back forward"
         case .privacy: "data audio record weather delete folder"
         case .flags: "slow silent channel debrief threshold"
-        case .connectors: "mcp claude desktop code cursor json"
+        case .connectors: "mcp claude desktop code antigravity cursor json project"
         }
     }
 

@@ -70,6 +70,26 @@ struct ProjectContext: Codable, Hashable, Identifiable, Sendable {
         return n >= 1_000 ? "\(max(1, (n + 500) / 1_000))k chars" : "\(n) chars"
     }
 
+    var fileSummary: String {
+        let noun = files.count == 1 ? "file" : "files"
+        return totalFilesScanned > files.count
+            ? "\(files.count) of \(totalFilesScanned) \(noun)"
+            : "\(files.count) \(noun)"
+    }
+
+    /// Inserts `scanned` or replaces the matching `rootPath` entry in place (preserving its id).
+    /// Returns `true` when an existing project was refreshed.
+    @discardableResult
+    static func upsert(_ scanned: inout ProjectContext, into projects: inout [ProjectContext]) -> Bool {
+        if let idx = projects.firstIndex(where: { $0.rootPath == scanned.rootPath }) {
+            scanned.id = projects[idx].id
+            projects[idx] = scanned
+            return true
+        }
+        projects.append(scanned)
+        return false
+    }
+
     static func json(_ projects: [ProjectContext]) -> String? {
         (try? Store.encoder.encode(projects)).map { String(decoding: $0, as: UTF8.self) }
     }

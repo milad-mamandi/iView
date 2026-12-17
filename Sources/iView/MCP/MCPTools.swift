@@ -457,21 +457,10 @@ final class MCPTools {
         }
         var scanned = try ProjectImporter.scan(url: resolved)
         var projects = ProjectContext.loadSaved()
-        let refreshed: Bool
-        if let idx = projects.firstIndex(where: { $0.rootPath == scanned.rootPath }) {
-            scanned.id = projects[idx].id
-            projects[idx] = scanned
-            refreshed = true
-        } else {
-            projects.append(scanned)
-            refreshed = false
-        }
+        let refreshed = ProjectContext.upsert(&scanned, into: &projects)
         ProjectContext.save(projects)
         let verb = refreshed ? "Refreshed" : "Added"
-        let fileSummary = scanned.totalFilesScanned > scanned.files.count
-            ? "\(scanned.files.count) of \(scanned.totalFilesScanned) files"
-            : "\(scanned.files.count) \(scanned.files.count == 1 ? "file" : "files")"
-        return "\(verb) project “\(scanned.name)” (id \(scanned.id.uuidString) · \(fileSummary) · \(scanned.formattedSize) · overview \(scanned.overview.count) chars)."
+        return "\(verb) project “\(scanned.name)” (id \(scanned.id.uuidString) · \(scanned.fileSummary) · \(scanned.formattedSize) · overview \(scanned.overview.count) chars)."
     }
 
     private func removeProject(_ a: [String: Any]) throws -> String {
