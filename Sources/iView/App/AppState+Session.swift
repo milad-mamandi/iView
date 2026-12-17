@@ -21,7 +21,7 @@ extension AppState {
                                    sessions: sessions, transcriber: transcriber) { [weak self] in
             guard let self else { return .init() }
             return .init(utterances: transcript.utterances, answers: copilot.answers, ledger: copilot.ledger,
-                         profile: sessionContext.profile, settings: effectiveSettings)
+                         profile: sessionContext.profile, projects: projects, settings: effectiveSettings)
         }
         var warnings = sessionWillStart()
         startupTask = Task {

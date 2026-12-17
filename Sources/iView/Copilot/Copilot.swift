@@ -96,6 +96,7 @@ final class Copilot {
     @ObservationIgnored private var trackedPoints: [ScriptPoint] = []
     @ObservationIgnored private var retriever = Retriever(profile: nil)
     @ObservationIgnored private var retrieverProfile: Profile?
+    @ObservationIgnored private var retrieverProjects: [ProjectContext] = []
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     /// The answer started early for an interviewer turn still in progress (see `interviewerSpoke`).
@@ -138,28 +139,47 @@ final class Copilot {
         revisedAnswers = []
         currentIndex = nil
         ledger = context.profile?.prep?.ledger ?? []
-        adopt(context.profile, force: true, trace: false) // the session start already records the profile
+        adopt(context.profile, projects: context.projects, forceProfile: true, forceProjects: true, trace: false) // the session start already records the profile
     }
 
     /// The active profile changed during a session: search its documents, and keep the claims
     /// already made in this interview while swapping the old profile's prep facts for the new one's.
     func profileDidChange() {
-        let profile = host.sessionContext.profile
+        let context = host.sessionContext
+        let profile = context.profile
         ledger = LedgerBuilder.ledger(before: .distantFuture,
                                       answers: answers.filter { $0.status == .done || ($0.status == .failed && !$0.full.isEmpty) },
                                       profile: profile)
-        adopt(profile, force: true)
+        adopt(profile, projects: context.projects, forceProfile: true)
     }
 
-    /// Starts using a profile (or a newer edit of it) for retrieval, and records it in the trace so
-    /// replay rebuilds later answers from the same profile.
-    private func adopt(_ p: Profile?, force: Bool = false, trace: Bool = true) {
-        guard force || p != retrieverProfile else { return }
-        retriever = Retriever(profile: p)
+    /// Attached project contexts changed during a session: rebuild retrieval and record the snapshot.
+    func projectsDidChange() {
+        let context = host.sessionContext
+        adopt(context.profile, projects: context.projects, forceProjects: true)
+    }
+
+    /// Starts using a profile and projects (or a newer edit) for retrieval, and records changes in the
+    /// trace so replay rebuilds later answers from the same context.
+    private func adopt(_ p: Profile?, projects: [ProjectContext], forceProfile: Bool = false, forceProjects: Bool = false, trace: Bool = true) {
+        let profileChanged = forceProfile || p != retrieverProfile
+        let projectsChanged = forceProjects || projects != retrieverProjects
+        guard profileChanged || projectsChanged else { return }
+        retriever = Retriever(profile: p, projects: projects)
         retrieverProfile = p
+        retrieverProjects = projects
         guard trace else { return }
-        Trace.log(TraceType.contextProfile, ["profileID": .id(p?.id), "profileName": .s(p?.name),
-                                             "profile": p?.json.map { Trace.blob($0) } ?? .null])
+        if profileChanged {
+            Trace.log(TraceType.contextProfile, ["profileID": .id(p?.id), "profileName": .s(p?.name),
+                                                 "profile": p?.json.map { Trace.blob($0) } ?? .null])
+        }
+        if projectsChanged {
+            Trace.log(TraceType.contextProject, [
+                "count": .n(projects.count),
+                "names": .array(projects.map { .string($0.name) }),
+                "projects": ProjectContext.json(projects).map { Trace.blob($0) } ?? .null,
+            ])
+        }
     }
 
     // MARK: Triggers
@@ -358,7 +378,8 @@ final class Copilot {
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
         cancelActiveAnswers(supersededBy: answer.id)
         logTeleprompter()
-        adopt(host.sessionContext.profile)
+        let context = host.sessionContext
+        adopt(context.profile, projects: context.projects)
         answer.screenshotCount = images.count
         answer.screenWasRegion = screenWasRegion
         // A prepared answer that matches the question shows instantly as the first line (not before a quiz answer).
@@ -475,6 +496,18 @@ final class Copilot {
     func questionsToAsk() {
         Trace.log(TraceType.uiAction, ["action": "askThem"])
         startAnswer(question: "Questions to ask the interviewer", mode: .reverseQuestions, isFollowUp: false, kind: .askThem)
+    }
+
+    func walkThroughProject(_ project: ProjectContext) {
+        Trace.log(TraceType.uiAction, ["action": "projectWalkthrough", "project": .string(project.name)])
+        startAnswer(
+            question: "Walk me through \(project.name)",
+            mode: modeLock ?? .resumeDeepDive,
+            isFollowUp: false,
+            kind: .answer,
+            extra: AnswerPrompt.projectWalkthroughTask(project.name),
+            trigger: .manual
+        )
     }
 
     // MARK: Streaming
@@ -619,7 +652,7 @@ final class Copilot {
         let context = host.sessionContext
         return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: host.transcript.formatted(maxChars: AnswerPrompt.conversationChars, includeInterim: false),
                      lastInterviewerLine: host.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever,
-                     rightNow: context.localFacts?.promptBlock() ?? "")
+                     rightNow: context.localFacts?.promptBlock() ?? "", projects: context.projects)
     }
 
     // MARK: Navigation & teleprompter

@@ -19,6 +19,7 @@ protocol CopilotHost: AnyObject {
 struct SessionContext {
     var profile: Profile?
     var localFacts: LocalFacts?
+    var projects: [ProjectContext] = []
 
     /// Live local facts (with weather) during a session, or place and time zone derived directly from the profile.
     var effectiveLocalFacts: LocalFacts? {
@@ -85,7 +86,7 @@ extension AppState: CopilotHost {
     var sessionContext: SessionContext {
         var profile = activeProfile
         profile?.priorRounds = priorRounds.isEmpty ? nil : priorRounds
-        return SessionContext(profile: profile, localFacts: localFacts)
+        return SessionContext(profile: profile, localFacts: localFacts, projects: projects)
     }
     func answerWillShow() { overlayPage = .answer }
 }

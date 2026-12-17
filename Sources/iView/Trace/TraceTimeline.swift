@@ -67,6 +67,21 @@ struct TraceTimeline {
         return try? Store.decoder.decode(Profile.self, from: data)
     }
 
+    /// Attached project contexts when the session started.
+    var projects: [ProjectContext] { decodeProjects(startEvent?["projects"]) }
+
+    /// The attached projects in effect at `date`: the start snapshot, or the latest `context.project` update.
+    func projects(at date: Date) -> [ProjectContext] {
+        guard let e = events.last(where: { $0.type == TraceType.contextProject && $0.t <= date }) else { return projects }
+        return decodeProjects(e["projects"])
+    }
+
+    private func decodeProjects(_ value: TraceValue?) -> [ProjectContext] {
+        guard let json = text(value), let data = json.data(using: .utf8),
+              let decoded = try? Store.decoder.decode([Lossy<ProjectContext>].self, from: data) else { return [] }
+        return decoded.compactMap(\.value)
+    }
+
     // MARK: Utterances
 
     /// Utterances rebuilt from final text and turn ends (turn ends are authoritative).

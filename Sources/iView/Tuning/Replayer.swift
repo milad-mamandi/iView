@@ -198,12 +198,17 @@ struct Replayer {
         var settings = s.settings ?? AppSettings()
         adjust(&settings)
         let answers = s.answers
-        // One retriever per profile version the session used.
-        var retrievers: [Profile?: Retriever] = [:]
-        func retriever(for p: Profile?) -> Retriever {
-            if let r = retrievers[p] { return r }
-            let r = Retriever(profile: p)
-            retrievers[p] = r
+        // One retriever per profile + project set the session used.
+        struct RetrieverKey: Hashable {
+            var profile: Profile?
+            var projects: [ProjectContext]
+        }
+        var retrievers: [RetrieverKey: Retriever] = [:]
+        func retriever(for p: Profile?, projects: [ProjectContext]) -> Retriever {
+            let key = RetrieverKey(profile: p, projects: projects)
+            if let r = retrievers[key] { return r }
+            let r = Retriever(profile: p, projects: projects)
+            retrievers[key] = r
             return r
         }
         let ledgerInputs = s.timeline.completedAnswersAtStart()
@@ -219,6 +224,7 @@ struct Replayer {
             // prompt for the question as first heard, then the rewrite of the same draft.
             let update = s.timeline.answerUpdate(of: a.id)
             let profile = s.profile(at: moment)
+            let projects = s.projects(at: moment)
             let upTo = s.utterances(asOf: moment)
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
             let detection = s.detection(for: a.id)
@@ -230,8 +236,10 @@ struct Replayer {
                                                recordOnly.filter { $0.createdAt < moment } + completed
                                            } ?? answers.filter { $0.createdAt < moment }, profile: profile),
                                        conversation: Transcript.format(upTo, maxChars: AnswerPrompt.conversationChars),
-                                       lastInterviewerLine: interviewerLines.last ?? "", retriever: retriever(for: profile),
-                                       rightNow: s.localFacts(at: moment)?.promptBlock(moment) ?? "")
+                                       lastInterviewerLine: interviewerLines.last ?? "",
+                                       retriever: retriever(for: profile, projects: projects),
+                                       rightNow: s.localFacts(at: moment)?.promptBlock(moment) ?? "",
+                                       projects: projects)
             let baseline = !a.refinements.isEmpty ? s.timeline.firstRefinePrevious(of: a.id) : nil
             return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,

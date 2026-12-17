@@ -13,19 +13,28 @@ struct Retriever {
     private var docFreq: [String: Int] = [:]
     private var avgLen: Double = 1
 
-    init(profile: Profile?) {
-        guard let profile else { return }
+    init(profile: Profile?, projects: [ProjectContext] = []) {
         var c: [Chunk] = []
-        c += Self.split(profile.resumeText, source: "Resume")
-        c += Self.split(profile.jobDescription, source: "Job description")
-        c += Self.split(profile.companyNotes, source: "Company notes")
-        for d in profile.extraDocs { c += Self.split(d.text, source: d.name) }
-        for round in profile.priorRounds ?? [] { c += Self.exchangeChunks(round) }
-        for s in profile.stories { c.append(Chunk(source: "Story: \(s.title)", text: s.asText)) }
-        for r in profile.readyAnswers { c.append(Chunk(source: "Ready answer", text: "Q: \(r.prompt)\nA: \(r.answer)")) }
-        if let prep = profile.prep {
-            for qa in prep.questions { c.append(Chunk(source: "Prepared answer", text: "Q: \(qa.question)\nA: \(qa.answer)")) }
-            for g in prep.gapAnalysis { c.append(Chunk(source: "Gap analysis", text: "\(g.requirement): \(g.bridge)")) }
+        if let profile {
+            c += Self.split(profile.resumeText, source: "Resume")
+            c += Self.split(profile.jobDescription, source: "Job description")
+            c += Self.split(profile.companyNotes, source: "Company notes")
+            for d in profile.extraDocs { c += Self.split(d.text, source: d.name) }
+            for round in profile.priorRounds ?? [] { c += Self.exchangeChunks(round) }
+            for s in profile.stories { c.append(Chunk(source: "Story: \(s.title)", text: s.asText)) }
+            for r in profile.readyAnswers { c.append(Chunk(source: "Ready answer", text: "Q: \(r.prompt)\nA: \(r.answer)")) }
+            if let prep = profile.prep {
+                for qa in prep.questions { c.append(Chunk(source: "Prepared answer", text: "Q: \(qa.question)\nA: \(qa.answer)")) }
+                for g in prep.gapAnalysis { c.append(Chunk(source: "Gap analysis", text: "\(g.requirement): \(g.bridge)")) }
+            }
+        }
+        for project in projects {
+            if !project.tree.isEmpty {
+                c.append(Chunk(source: "Project \(project.name): structure", text: project.tree))
+            }
+            for file in project.files {
+                c += Self.split(file.text, source: "Project \(project.name): \(file.path)", target: 900)
+            }
         }
         index(c)
     }
@@ -36,7 +45,7 @@ struct Retriever {
         chunks = c
         termFreqs = c.map { chunk in
             var tf: [String: Int] = [:]
-            for t in Self.tokens(chunk.text) { tf[t, default: 0] += 1 }
+            for t in Self.indexTokens(chunk.source + "\n" + chunk.text) { tf[t, default: 0] += 1 }
             return tf
         }
         docFreq = [:]
@@ -135,8 +144,52 @@ struct Retriever {
             .filter { ($0.count >= 2 || $0.contains("#") || $0.contains("+")) && !stop.contains($0) }
     }
 
+    /// Emits standard tokens plus camelCase / PascalCase split parts for code symbol & path matching.
+    static func indexTokens(_ text: String) -> [String] {
+        let rawParts = text.split(whereSeparator: { !($0.isLetter || $0.isNumber || $0 == "+" || $0 == "#") })
+        var out: [String] = []
+        out.reserveCapacity(rawParts.count)
+        for part in rawParts {
+            let s = String(part)
+            let lower = s.lowercased()
+            if (lower.count >= 2 || lower.contains("#") || lower.contains("+")) && !stop.contains(lower) {
+                out.append(lower)
+            }
+            let subwords = splitCamelCase(s)
+            if subwords.count > 1 {
+                for sub in subwords {
+                    let subLower = sub.lowercased()
+                    if (subLower.count >= 2 || subLower.contains("#") || subLower.contains("+")) && !stop.contains(subLower) {
+                        out.append(subLower)
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private static func splitCamelCase(_ s: String) -> [String] {
+        let chars = Array(s)
+        guard chars.count > 1 else { return [s] }
+        var out: [String] = []
+        var start = 0
+        for i in 1..<chars.count {
+            let prev = chars[i - 1]
+            let cur = chars[i]
+            let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+            let isLowerOrDigitToUpper = (prev.isLowercase || prev.isNumber) && cur.isUppercase
+            let isAcronymBoundary = prev.isUppercase && cur.isUppercase && (next?.isLowercase == true)
+            if isLowerOrDigitToUpper || isAcronymBoundary {
+                out.append(String(chars[start..<i]))
+                start = i
+            }
+        }
+        out.append(String(chars[start..<chars.count]))
+        return out
+    }
+
     func search(_ query: String, k: Int = 6) -> [Chunk] {
-        let q = Set(Self.tokens(query))
+        let q = Set(Self.indexTokens(query))
         guard !q.isEmpty, !chunks.isEmpty else { return [] }
         let n = Double(chunks.count), k1 = 1.4, b = 0.75
         var scored: [(Int, Double)] = []
