@@ -521,6 +521,24 @@ extension DataFolderTests {
         try await waitUntil { spokenCopilot.answers[0].question.contains("how with Maven") && spokenCopilot.answers[0].status == .done }
         #expect(spokenCopilot.answers.count == 1)
         #expect(spokenCopilot.answers[0].mode == .technical && spokenCopilot.answers[0].tier == .balanced)
+
+        // 3. Same question text, unspoken, but mode corrected (.debugging -> .technical) replaces instead of keeping .debugging.
+        let sameQHost = TestHost()
+        let turnEnd = Recorder<Bool>()
+        sameQHost.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if req.system == QuestionDetector.systemPrompt {
+                return #"{"needsAnswer": true, "question": "What IDE are you using?", "mode": "\#(turnEnd.all.isEmpty ? "debugging" : "technical")", "isFollowUp": false}"#
+            }
+            return role == .fast ? "IntelliJ." : "IntelliJ IDEA."
+        })
+        let sameQCopilot = sameQHost.copilot()
+        sameQHost.transcript.apply(.final("So we were talking about Maven and what IDE are you using"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await waitUntil { sameQCopilot.answers.first?.status == .done }
+        #expect(sameQCopilot.answers[0].mode == .debugging)
+        turnEnd.add(true)
+        sameQHost.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { sameQCopilot.answers.count == 2 && sameQCopilot.answers[1].status == .done }
+        #expect(sameQCopilot.answers[1].mode == .technical && sameQCopilot.answers[1].tier == .balanced)
     }
 }
 }

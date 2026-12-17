@@ -259,6 +259,7 @@ struct EarlyCheckTests {
             "So, yeah, let me rephrase my question. While trying to process",
             "How do you know what version of the",
             "Okay. So if you want to guarantee that your Kafka message is",
+            "If you want to guarantee Kafka message delivery",
             "Can you tell me which Spring dependency you are using or",
         ] {
             #expect(EarlyCheck.endsIncomplete(partial), "\(partial)")
@@ -267,6 +268,7 @@ struct EarlyCheckTests {
         for complete in [
             "So we run a payments platform that handles a lot of traffic at peak times",
             "How do you make sure pods don't consume the same message?",
+            "Tell me what that system architecture looks like",
         ] {
             #expect(!EarlyCheck.endsIncomplete(complete), "\(complete)")
             #expect(EarlyCheck.isDue(complete, duration: 8, after: .init()), "\(complete)")

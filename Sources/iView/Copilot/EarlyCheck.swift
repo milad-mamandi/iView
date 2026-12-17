@@ -35,14 +35,14 @@ enum EarlyCheck {
         "of", "to", "for", "with", "in", "on", "at", "by", "from", "about", "into", "as",
         "the", "a", "an", "your", "our", "my", "this", "these", "those",
         "is", "are", "was", "were", "be", "will", "would", "could", "should",
-        "want", "trying", "going", "like",
+        "want", "trying", "going",
     ]
 
     private static let subordinateOpeners = ["while ", "although ", "unless ", "because ", "since "]
 
     /// True when the speech in progress clearly cuts off mid-clause (trailing ellipsis, comma, dash,
-    /// conjunction/preposition/article, or an unclosed subordinate clause), so an early check should
-    /// wait for the interviewer to finish.
+    /// conjunction/preposition/article/auxiliary, or an unclosed subordinate clause), so an early check
+    /// should wait for the interviewer to finish.
     static func endsIncomplete(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
@@ -54,10 +54,13 @@ enum EarlyCheck {
         let trailingClause = trimmed.lastIndex(where: { ".?!。？！؟".contains($0) })
             .map { String(trimmed[trimmed.index(after: $0)...]) } ?? trimmed
         let lowerClause = trailingClause.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !lowerClause.contains(","),
-           subordinateOpeners.contains(where: { lowerClause.hasPrefix($0) })
-           || (lowerClause.hasPrefix("if ") && QuestionDetector.heuristicScore(lowerClause) < QuestionDetector.questionScore) {
-            return true
+        if !lowerClause.contains(",") {
+            if subordinateOpeners.contains(where: { lowerClause.hasPrefix($0) }) { return true }
+            if lowerClause.hasPrefix("if "),
+               lowerClause.range(of: #"\b(what|how|why|which|where|who|would|could|can|do|does|did|is|are)\b"#,
+                                 options: .regularExpression) == nil {
+                return true
+            }
         }
         return false
     }

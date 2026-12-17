@@ -326,13 +326,14 @@ final class Copilot {
         guard let a = answers.first(where: { $0.id == e.answer }), a.status != .cancelled, a.status != .failed else {
             return (act(on: detection, answerNow: false), nil)
         }
-        guard case .answered(let question, let mode, let isFollowUp) = detection,
-              !QuestionDetector.isSameQuestion(question, as: e.question) else { return (e.answer, .kept) }
+        guard case .answered(let question, let mode, let isFollowUp) = detection else { return (e.answer, .kept) }
         let effectiveMode = modeLock ?? mode
         let hasSpoken = a.id == current?.id && (!covered.isEmpty || !dimmed.isEmpty)
-        if !hasSpoken && (effectiveMode != a.mode || QuestionDetector.earlyDrift(early: e.question, full: question)) {
+        let modeChanged = modeLock == nil && effectiveMode != a.mode
+        if !hasSpoken && (modeChanged || QuestionDetector.earlyDrift(early: e.question, full: question)) {
             return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
         }
+        guard !QuestionDetector.isSameQuestion(question, as: e.question) else { return (e.answer, .kept) }
         if rewriteFromDraft(e.answer, for: question, mode: mode, isFollowUp: isFollowUp) { return (e.answer, .updated) }
         return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
     }

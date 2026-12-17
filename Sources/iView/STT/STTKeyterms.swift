@@ -15,6 +15,8 @@ enum STTKeyterms {
         "OK", "ID", "NO", "OR", "IN", "ON", "AT", "TO", "OF", "BY", "AS", "IS", "IT", "IF",
         "DO", "SO", "WE", "HE", "ME", "MY", "UP", "AN", "BE", "VS", "EG", "IE", "ET", "AL",
         "QA", "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII",
+        "SUMMARY", "REQUIRED", "PREFERRED", "OVERVIEW", "ABOUT", "SKILLS", "BENEFITS",
+        "REMOTE", "HYBRID", "ONSITE", "SENIOR", "STAFF", "FULL", "TIME", "PART", "PLUS", "ROLE", "TEAM", "WORK",
         "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN",
         "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
     ]
@@ -50,49 +52,48 @@ enum STTKeyterms {
         }
         guard !sources.isEmpty else { return [] }
 
-        var result: [String] = []
-        var seen: Set<String> = []
-        var totalChars = 0
-
-        func add(_ raw: String) -> Bool {
-            guard result.count < cap else { return false }
-            guard let clean = sanitize(raw) else { return true }
-            let key = clean.lowercased()
-            guard !seen.contains(key) else { return true }
-            guard totalChars + clean.count <= maxTotalChars else { return false }
-            seen.insert(key)
-            result.append(clean)
-            totalChars += clean.count
-            return result.count < cap
-        }
-
+        var accumulator = TermAccumulator(maxCount: cap, maxChars: maxTotalChars)
         for source in sources {
             let lowerSource = source.lowercased()
             for term in curatedTerms where containsWholeTerm(term.lowercased(), in: lowerSource) {
-                if !add(term) { return result }
+                accumulator.add(term)
+                if accumulator.isFull { return accumulator.terms }
             }
             for token in extractTechnicalTokens(from: source) {
-                if !add(token) { return result }
+                accumulator.add(token)
+                if accumulator.isFull { return accumulator.terms }
             }
         }
-        return result
+        return accumulator.terms
     }
 
     static func bounded(_ terms: [String], maxCount: Int = maxTerms, maxChars: Int = maxTotalChars) -> [String] {
-        var out: [String] = []
-        var seen: Set<String> = []
-        var chars = 0
+        var accumulator = TermAccumulator(maxCount: maxCount, maxChars: maxChars)
         for raw in terms {
-            guard out.count < maxCount else { break }
-            guard let clean = sanitize(raw) else { continue }
+            accumulator.add(raw)
+            if accumulator.isFull { break }
+        }
+        return accumulator.terms
+    }
+
+    private struct TermAccumulator {
+        let maxCount: Int
+        let maxChars: Int
+        private(set) var terms: [String] = []
+        private var seen: Set<String> = []
+        private var chars = 0
+
+        var isFull: Bool { terms.count >= maxCount || chars >= maxChars }
+
+        mutating func add(_ raw: String) {
+            guard terms.count < maxCount else { return }
+            guard let clean = sanitize(raw) else { return }
             let key = clean.lowercased()
-            guard !seen.contains(key) else { continue }
-            guard chars + clean.count <= maxChars else { break }
+            guard !seen.contains(key), chars + clean.count <= maxChars else { return }
             seen.insert(key)
-            out.append(clean)
+            terms.append(clean)
             chars += clean.count
         }
-        return out
     }
 
     private static func containsWholeTerm(_ lowerTerm: String, in lowerText: String) -> Bool {
