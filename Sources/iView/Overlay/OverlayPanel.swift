@@ -61,6 +61,11 @@ final class OverlayPanel: NSPanel {
         applyStealth(sheetWindow)
         super.beginSheet(sheetWindow, completionHandler: handler)
     }
+
+    override func addChildWindow(_ childWin: NSWindow, ordered place: NSWindow.OrderingMode) {
+        applyStealth(childWin)
+        super.addChildWindow(childWin, ordered: place)
+    }
 }
 
 /// Regular windows (settings, profiles, history) are also hidden from screen sharing.
@@ -81,5 +86,10 @@ final class AppWindow: NSWindow {
     override func beginSheet(_ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {
         applyStealth(sheetWindow)
         super.beginSheet(sheetWindow, completionHandler: handler)
+    }
+
+    override func addChildWindow(_ childWin: NSWindow, ordered place: NSWindow.OrderingMode) {
+        applyStealth(childWin)
+        super.addChildWindow(childWin, ordered: place)
     }
 }

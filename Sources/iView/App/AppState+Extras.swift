@@ -14,6 +14,7 @@ extension AppState {
         Task {
             let result = await StealthCheck.run(overlay: overlay) { !self.overlayHidden }
             stealth = result
+            if result == .hidden || result == .visible { stealthCheckedThisLaunch = true }
             stealthChecking = false
             if result == .visible {
                 show(.error, "Warning: the overlay is visible to screen capture on this Mac. Don't share this screen, or share a single window instead.")
@@ -137,9 +138,8 @@ extension AppState {
                     "images": .n(images.count),
                     "bytes": .n(totalBytes),
                 ])
-                let usedRegion = captureMode == .region
-                    || captureMode == .lastRegion
-                    || (captureMode == .queueOnly && hadQueuedRegion)
+                let capturedRegionNow = extra != nil && (captureMode == .region || captureMode == .lastRegion)
+                let usedRegion = capturedRegionNow || (extra == nil && hadQueuedRegion)
                 copilot.startAnswer(question: "Screen · \(task.label)\(images.count > 1 ? " (\(images.count) screenshots)" : "")",
                                     mode: copilot.modeLock ?? task.defaultMode, isFollowUp: false, kind: .screen,
                                     images: images, extra: task.instruction, trigger: .screen,
