@@ -3,19 +3,36 @@ import Foundation
 /// Plain Codable JSON files under ~/Library/Application Support/iView.
 /// Audio and screenshots are never written here.
 enum Store {
+    private static let rootLock = NSLock()
+    nonisolated(unsafe) private static var _root: URL?
+
     /// Data folder. `IVIEW_DATA_DIR` overrides it (tests, or a separate sandbox of profiles).
-    static var root: URL = {
-        let url: URL
-        if let custom = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"], !custom.isEmpty {
-            url = URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
-        } else {
-            url = standardRoot
+    static var root: URL {
+        get {
+            rootLock.withLock {
+                if let existing = _root { return existing }
+                let url: URL
+                if let custom = ProcessInfo.processInfo.environment["IVIEW_DATA_DIR"], !custom.isEmpty {
+                    url = URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
+                } else {
+                    url = standardRoot
+                }
+                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                                         attributes: [.posixPermissions: 0o700])
+                try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+                _root = url
+                return url
+            }
         }
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
-        return url
-    }()
+        set {
+            rootLock.withLock {
+                try? FileManager.default.createDirectory(at: newValue, withIntermediateDirectories: true,
+                                                         attributes: [.posixPermissions: 0o700])
+                try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: newValue.path)
+                _root = newValue
+            }
+        }
+    }
 
     /// ~/Library/Application Support/iView, the data folder when nothing overrides it.
     static let standardRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

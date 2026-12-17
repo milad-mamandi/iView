@@ -12,6 +12,11 @@ struct MCPToolError: LocalizedError {
 final class MCPTools {
     let profiles = ProfileStore()
     let sessions = SessionStore()
+    private let llmOverride: (any LLMClient)?
+
+    init(llmOverride: (any LLMClient)? = nil) {
+        self.llmOverride = llmOverride
+    }
 
     // MARK: Definitions
 
@@ -667,7 +672,7 @@ final class MCPTools {
         if labeledOnly { cases = cases.filter { $0.expected != nil } }
         cases = Array(cases.prefix(60))
         guard !cases.isEmpty else { return "Nothing to replay." }
-        let replayer = Replayer(llm: LLMService.client(settings: AppSettings.load()))
+        let replayer = Replayer(llm: llmOverride ?? LLMService.client(settings: AppSettings.load()))
         let batch = cases
         let results = runBlocking { await replayer.replayDetection(batch, jobs: CLI.detectionJobs) }
         let report = Replayer.Report(sessions: [s], detection: results)

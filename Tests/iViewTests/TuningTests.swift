@@ -498,11 +498,62 @@ extension DataFolderTests {
     @Test func detectionReplayToolFixesTheMissedQuestion() throws {
         useFreshDataDir()
         _ = seed()
-        setenv("IVIEW_FAKE_LLM", "1", 1)
-        defer { unsetenv("IVIEW_FAKE_LLM") }
-        let (text, err) = try call(MCPServer(), "run_detection_replay", ["session_id": "last", "labeled_only": true])
+        let server = MCPServer(tools: MCPTools(llmOverride: FakeLLM(delay: .zero)))
+        let (text, err) = try call(server, "run_detection_replay", ["session_id": "last", "labeled_only": true])
         #expect(!err)
         #expect(text.contains("Fixed: 1"))
+    }
+
+    @Test func replayerTurnEndCasesDoesNotInvertLabelAfterEarlyReplace() {
+        var b = TraceBuilder()
+        let u = UUID()
+        let earlyID = UUID()
+        let finalID = UUID()
+        b.utterance(.interviewer, "How would you design a distributed rate limiter across regions?", from: 1, to: 12, id: u)
+        b.add(TraceType.detectResult, at: 5, [
+            "utterance": .id(u), "action": "answered", "question": "How would you design a rate limiter?",
+            "mode": "systemDesign", "isFollowUp": false, "early": true, "answer": .id(earlyID),
+        ])
+        b.add(TraceType.answerStart, at: 5.1, answer: earlyID, [
+            "kind": "answer", "mode": "systemDesign", "question": "How would you design a rate limiter?", "trigger": "early",
+        ])
+        b.add(TraceType.answerCancelled, at: 6.5, answer: earlyID, ["supersededBy": .id(finalID)])
+        b.add(TraceType.detectResult, at: 13.5, [
+            "utterance": .id(u), "action": "answered",
+            "question": "How would you design a distributed rate limiter across regions?",
+            "mode": "systemDesign", "isFollowUp": false, "answer": .id(finalID),
+        ])
+        b.add(TraceType.answerStart, at: 13.6, answer: finalID, [
+            "kind": "answer", "mode": "systemDesign",
+            "question": "How would you design a distributed rate limiter across regions?", "trigger": "turnEnd",
+        ])
+
+        var record = RecordedSession(record: nil, timeline: b.timeline).record
+        record.endReason = .completed
+        record.flags = [
+            SessionFlag(at: b.at(5.1), source: .auto, category: .wrongQuestion, signal: "supersededQuickly", answerID: earlyID),
+        ]
+        let cases = Replayer.turnEndCases(RecordedSession(record: record, timeline: b.timeline))
+        #expect(cases.first(where: { $0.utterance.id == u })?.expected == nil)
+    }
+
+    @Test func transcriptImportSetsCandidateRespondedSinceLastAnswer() {
+        func words(_ text: String, start: TimeInterval, speaker: String) -> [TranscriptImport.Word] {
+            text.split(separator: " ").enumerated().map { idx, tok in
+                let t = start + Double(idx) * 0.25
+                return TranscriptImport.Word(text: String(tok), start: t, end: t + 0.2, speaker: speaker)
+            }
+        }
+        let sample =
+            words("Tell me about your payments pipeline?", start: 0, speaker: "speaker_0")
+            + words("I led the migration to partitioned Kafka topics and cut checkout p99 latency in half.", start: 3, speaker: "speaker_1")
+            + words("Could you clarify how you partitioned those topics?", start: 10, speaker: "speaker_0")
+            + words("We hashed the merchant identifier with monotonic sequence keys and bounded per partition lag alerts.", start: 14, speaker: "speaker_1")
+
+        let imported = TranscriptImport.cases(name: "interview", words: sample, candidate: "speaker_1")
+        #expect(imported.cases.count == 2)
+        #expect(imported.cases[0].candidateRespondedSinceLastAnswer == false)
+        #expect(imported.cases[1].candidateRespondedSinceLastAnswer == true)
     }
 
     @Test func improvePromptRenders() throws {

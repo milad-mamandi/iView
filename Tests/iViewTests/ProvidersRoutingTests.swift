@@ -346,4 +346,36 @@ struct ModelPresetTests {
         #expect(ModelName.short("deepseek/deepseek-v4.1-flash") == "deepseek-v4.1-flash")
         #expect(ModelName.short("gpt-5") == "gpt-5")
     }
+
+    @Test func anthropicCachesPenultimateMessageOnMultiTurnRequests() {
+        let provider = AnthropicProvider(apiKey: "k")
+        let single = provider.body(for: LLMRequest(system: "s", messages: [.user("hi")], maxTokens: 100), model: "claude-sonnet-5-5").body
+        let singleMsgs = single["messages"] as? [[String: Any]] ?? []
+        let singleContent = singleMsgs.first?["content"] as? [[String: Any]] ?? []
+        #expect(singleContent.last?["cache_control"] == nil)
+
+        let multiReq = LLMRequest(system: "s", messages: [.user("hi"), .assistant("ok"), .user("refine")], maxTokens: 100)
+        let multi = provider.body(for: multiReq, model: "claude-sonnet-5-5").body
+        let multiMsgs = multi["messages"] as? [[String: Any]] ?? []
+        #expect(multiMsgs.count == 3)
+        let m0 = multiMsgs[0]["content"] as? [[String: Any]] ?? []
+        let m1 = multiMsgs[1]["content"] as? [[String: Any]] ?? []
+        let m2 = multiMsgs[2]["content"] as? [[String: Any]] ?? []
+        #expect(m0.last?["cache_control"] == nil)
+        #expect((m1.last?["cache_control"] as? [String: String]) == ["type": "ephemeral"])
+        #expect(m2.last?["cache_control"] == nil)
+    }
+
+    @Test func retrieverIndexesOverflowAndPrepWithoutDuplicatingShortResume() {
+        var profile = Profile()
+        profile.resumeText = "Built Zephyr short resume project."
+        profile.prep = PrepPack(questions: [PrepQA(stage: "general", question: "Why Zephyr?", answer: "Scale.")])
+        let shortRetriever = Retriever(profile: profile)
+        #expect(shortRetriever.chunks.count == 1)
+        #expect(shortRetriever.chunks.first?.source == "Prepared answer")
+
+        profile.resumeText = String(repeating: "a", count: 24_050) + " overflow_sentinel_token"
+        let longRetriever = Retriever(profile: profile)
+        #expect(longRetriever.search("overflow_sentinel_token", k: 2).contains { $0.source == "Resume (continued)" })
+    }
 }
