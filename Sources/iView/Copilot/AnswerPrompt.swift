@@ -17,6 +17,7 @@ struct AnswerPrompt {
     var projects: [ProjectContext] = []
 
     static let conversationChars = 5_000
+    static let instantConversationChars = 1_500
 
     static let preamble = """
     You are a real-time interview copilot. During a live interview you write exactly what the candidate should say next, in the first person, \
@@ -90,12 +91,19 @@ struct AnswerPrompt {
         return out
     }
 
-    private func sharedContext(for query: String) -> String {
+    private func sharedContext(for query: String, conversationLimit: Int? = nil, excerptCount: Int? = nil) -> String {
         var out = PromptLibrary.ledgerBlock(ledger) + "\n\n"
-        let retrieved = retriever.block(for: query, k: projects.isEmpty ? 6 : 8)
+        let retrieved = retriever.block(for: query, k: excerptCount ?? (projects.isEmpty ? 6 : 8))
         if !retrieved.isEmpty { out += retrieved + "\n\n" }
         if !rightNow.isEmpty { out += "## RIGHT NOW (where I am)\n\(rightNow)\n\n" }
-        out += "## CONVERSATION SO FAR\n\(conversation.isEmpty ? "(just started)" : conversation)\n\n"
+        let tail: String
+        if let limit = conversationLimit, conversation.count > limit {
+            let cut = String(conversation.suffix(limit))
+            tail = cut.firstIndex(of: "\n").map { String(cut[cut.index(after: $0)...]) } ?? cut
+        } else {
+            tail = conversation
+        }
+        out += "## CONVERSATION SO FAR\n\(tail.isEmpty ? "(just started)" : tail)\n\n"
         return out
     }
 
@@ -117,7 +125,9 @@ struct AnswerPrompt {
 
     /// Context for the instant opening line: omits the mode playbook so it never commits to CARL or multi-section outlines.
     func instantUser(question: String) -> String {
-        sharedContext(for: question + " " + lastInterviewerLine)
+        sharedContext(for: question + " " + lastInterviewerLine,
+                      conversationLimit: Self.instantConversationChars,
+                      excerptCount: projects.isEmpty ? 3 : 4)
             + "## QUESTION TO ANSWER NOW\n\(question)\n"
     }
 

@@ -117,6 +117,7 @@ final class UsageLog: @unchecked Sendable {
             let wroteAll = Store.writeAllPOSIX(fd, line)
             close(fd)
             if wroteAll {
+                OwnWrites.shared.note(url)
                 didRecord?()
             } else {
                 Log.error(.storage, "Failed to write to the usage log")

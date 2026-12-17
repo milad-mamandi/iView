@@ -99,7 +99,14 @@ final class Copilot {
     @ObservationIgnored private var trackedPoints: [ScriptPoint] = []
     @ObservationIgnored private var retriever = Retriever(profile: nil)
     @ObservationIgnored private var retrieverProfile: Profile?
-    @ObservationIgnored private var retrieverProjects: [ProjectContext] = []
+    private struct ProjectFingerprint: Equatable {
+        var id: UUID
+        var indexedAt: Date
+        var fileCount: Int
+        var totalChars: Int
+    }
+    @ObservationIgnored private var retrieverProjectFingerprints: [ProjectFingerprint] = []
+    @ObservationIgnored private var lastRetrackAt: Date = .distantPast
     @ObservationIgnored private var classifyTask: Task<Void, Never>?
     @ObservationIgnored private var askTask: Task<Void, Never>?
     @ObservationIgnored private var noteTask: Task<Void, Never>?
@@ -170,11 +177,12 @@ final class Copilot {
     /// trace so replay rebuilds later answers from the same context.
     private func adopt(_ p: Profile?, projects: [ProjectContext], forceProfile: Bool = false, forceProjects: Bool = false, trace: Bool = true) {
         let profileChanged = forceProfile || p != retrieverProfile
-        let projectsChanged = forceProjects || projects != retrieverProjects
+        let projectPrints = projects.map { ProjectFingerprint(id: $0.id, indexedAt: $0.indexedAt, fileCount: $0.files.count, totalChars: $0.totalChars) }
+        let projectsChanged = forceProjects || projectPrints != retrieverProjectFingerprints
         guard profileChanged || projectsChanged else { return }
         retriever = Retriever(profile: p, projects: projects)
         retrieverProfile = p
-        retrieverProjects = projects
+        retrieverProjectFingerprints = projectPrints
         guard trace else { return }
         if profileChanged {
             Trace.log(TraceType.contextProfile, ["profileID": .id(p?.id), "profileName": .s(p?.name),
@@ -566,8 +574,9 @@ final class Copilot {
                         }
                         if finishesAnswer { a.status = .streaming }
                     }
-                    if id == current?.id { retrack() }
+                    if id == current?.id { retrackStreaming(chunk) }
                 }
+                if !finishesAnswer && !Task.isCancelled && id == current?.id { retrack() }
                 guard !Task.isCancelled, finishesAnswer else { return }
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw LLMError.badResponse("an empty reply")
@@ -767,10 +776,10 @@ final class Copilot {
         if tracker == nil { retrack() }
         let advanced = tracker?.hear(text, interim: interim) == true
         if let phrase = tracker?.phrase, phrase != spokenPhrase { lastProgressAt = Date() }
-        spokenPhrase = tracker?.phrase
+        if tracker?.phrase != spokenPhrase { spokenPhrase = tracker?.phrase }
         if let tracker {
-            dimmed = tracker.dimmed
-            readThrough = tracker.readThrough
+            if tracker.dimmed != dimmed { dimmed = tracker.dimmed }
+            if tracker.readThrough != readThrough { readThrough = tracker.readThrough }
         }
         if advanced {
             lastProgressAt = Date()
@@ -824,8 +833,16 @@ final class Copilot {
         nextPoint = nil
     }
 
+    /// Coalesces streaming teleprompter re-parses to newlines or ~120ms intervals.
+    private func retrackStreaming(_ chunk: String) {
+        if tracker == nil || chunk.contains("\n") || Date().timeIntervalSince(lastRetrackAt) >= 0.12 {
+            retrack()
+        }
+    }
+
     /// Re-parses the current script while it streams, keeping coverage already earned.
     private func retrack() {
+        lastRetrackAt = Date()
         guard let a = current else { return }
         var points = ScriptParser.points(trackedText(a))
         if !a.instant.isEmpty { points.append(.init(id: ScriptPoint.openerID, kind: .text, text: a.instant)) }
@@ -845,10 +862,11 @@ final class Copilot {
 
     private func publishTracking() {
         guard let t = tracker else { return }
-        covered = t.covered
-        dimmed = t.dimmed
-        readThrough = t.readThrough
-        nextPoint = t.next(in: trackedPoints.filter { $0.id != ScriptPoint.openerID })
+        if t.covered != covered { covered = t.covered }
+        if t.dimmed != dimmed { dimmed = t.dimmed }
+        if t.readThrough != readThrough { readThrough = t.readThrough }
+        let next = t.next(in: trackedPoints.filter { $0.id != ScriptPoint.openerID })
+        if next != nextPoint { nextPoint = next }
     }
 
     // MARK: Helpers

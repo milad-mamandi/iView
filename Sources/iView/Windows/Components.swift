@@ -197,7 +197,7 @@ struct WindowNoticeBanner: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        if state.overlayHidden, let notice = state.notice {
+        if let notice = state.notice, state.overlayHidden || notice.kind != .info {
             HStack(spacing: 8) {
                 Image(systemName: icon(for: notice.kind))
                     .foregroundStyle(color(for: notice.kind))
