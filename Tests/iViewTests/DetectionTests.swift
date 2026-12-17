@@ -82,6 +82,9 @@ import Foundation
     @Test func incompleteStubFragmentsAreRejectedUnlessForced() async {
         for stub in [
             "Can you tell me which...",
+            "[How has working remotely gone for you?]",
+            "Finally, have you had a need to make?",
+            "We talked about transactions, so how do you use?",
             "How would you manage …",
             "If AI can write code for you, ...?",
             "How would you work with it? (Please restate the full question you're asking.)",
@@ -95,6 +98,25 @@ import Foundation
         for complete in ["How would you deploy a real-time endpoint?", "Why?", "What else?"] {
             #expect(!QuestionDetector.isIncompleteStub(complete), "\(complete)")
         }
+    }
+
+    @Test func detectionTargetsTheInterviewerEvenWhenCandidateSpokeLast() async throws {
+        let seen = Recorder<String>()
+        let llm = FakeLLM(delay: .zero, responder: { _, request in
+            seen.add(request.messages.last?.text ?? "")
+            return Self.reply
+        })
+        let detector = QuestionDetector(llm: llm)
+        var input = QuestionDetector.Input(turn: Self.clear,
+                                           transcript: "INTERVIEWER: \(Self.clear)\nCANDIDATE: What about Kafka?",
+                                           lastQuestion: nil, isEarlyCheck: true)
+        #expect((await detector.decide(input, answerNow: false)).answers)
+        let prompt = try #require(seen.all.first)
+        #expect(prompt.contains("LATEST INTERVIEWER TURN:\n" + Self.clear))
+        #expect(prompt.contains(QuestionDetector.earlyCheckInstruction))
+        input.turn = "Finally, have you had a need to make"
+        #expect(await detector.decide(input, answerNow: false) == .noQuestion)
+        #expect(seen.all.count == 1)
     }
 
     @Test func aQuestionWithMorePartsIsNotTheSameQuestion() {
@@ -112,7 +134,7 @@ import Foundation
         guard case .fallback(let q, _) = await decide(Self.clear, transcript: "INTERVIEWER: \(Self.clear)\nCANDIDATE: Sure",
                                                       reply: Self.broken) else { Issue.record("expected a fallback"); return }
         #expect(q == Self.clear)
-        let statement = "So we mostly use Kafka for our events and it scales well enough"
+        let statement = "So we mostly use Kafka for our events and it scales well enough."
         guard case .failed = await decide(statement, reply: Self.broken) else { Issue.record("expected a failure"); return }
         guard case .fallback(let pressed, _) = await decide(statement, answerNow: true, reply: Self.broken) else {
             Issue.record("Answer now always falls back"); return
@@ -200,7 +222,7 @@ extension DataFolderTests {
         app.copilot.recap()
         try await waitUntil { app.copilot.answers.count == 2 && !app.copilot.answers[1].isActive }
         try await interviewer("Tell me about a time you led a project?") // a repeat, even with the recap in between
-        try await interviewer("So we mostly use Kafka for our events and it scales well enough")
+        try await interviewer("So we mostly use Kafka for our events and it scales well enough.")
         app.stopSession()
         try await waitUntil { app.currentSessionID == nil }
 

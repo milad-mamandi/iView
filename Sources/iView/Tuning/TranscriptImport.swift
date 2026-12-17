@@ -268,7 +268,7 @@ enum TranscriptImport {
     static func earlyChecks(_ turn: Turn) -> Int {
         var record = EarlyCheck.Record()
         var t = turn.start + EarlyCheck.afterSeconds
-        while t < turn.end {
+        while t <= turn.end {
             let said = Turn(speaker: .interviewer, words: turn.words.filter { $0.end <= t }).text
             if EarlyCheck.isDue(said, duration: t - turn.start, after: record) {
                 record.checked(said)

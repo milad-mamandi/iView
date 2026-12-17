@@ -121,6 +121,11 @@ enum SignalDetector {
                 let asked = e["start"]?.string.flatMap(Tracer.parseTimestamp) ?? e.t
                 let from = min(asked, e.t.addingTimeInterval(-2))
                 let answered = answerStarts.contains { $0.t >= from && $0.t.timeIntervalSince(e.t) <= th.unansweredWindow }
+                    || events.contains {
+                        $0.type == TraceType.detectResult && $0["utterance"]?.uuid == e["utterance"]?.uuid
+                            && $0["answer"]?.uuid != nil && $0.t >= from && $0.t.timeIntervalSince(e.t) <= th.unansweredWindow
+                            && ($0["splitTurnUpdate"]?.bool == true || EarlyOutcome.recorded(in: $0)?.outcome == .updated)
+                    }
                 if !answered {
                     add("unansweredQuestion", .missedQuestion, at: e.t, utterance: e["utterance"]?.uuid,
                         note: "No answer followed: “\(text.prefix(120))”")
@@ -174,6 +179,7 @@ enum SignalDetector {
         // 6. Scripts you didn't follow while talking at length.
         for e in events where e.type == TraceType.teleprompter {
             guard let id = e.answerID, let start = answerStarts.first(where: { $0.answerID == id }),
+                  (start["kind"]?.string ?? "answer") == "answer",
                   let total = e["total"]?.int, total >= th.scriptPoints else { continue }
             let referenced = Double(e["referenced"]?.int ?? e["covered"]?.int ?? 0) / Double(total)
             let spoke = utterances.filter { $0.speaker == .me && $0.start >= start.t && $0.start <= e.t }
@@ -205,7 +211,15 @@ enum SignalDetector {
                 guard recovery == nil, otherTurns >= max(1, th.silentOtherTurns) else { continue }
                 add("deadChannel", .transcriptError, at: since,
                     note: "No \(speaker == .me ? "microphone" : "interviewer") audio at all this session. Check the input device, or the call app's output device.")
-            } else if seconds >= th.silentSeconds, otherTurns >= th.silentOtherTurns {
+            } else {
+                // A channel that has worked normally can be quiet while the candidate explains
+                // an answer across several STT turns. Still flag prolonged silence.
+                let interviewerPreviouslyHeard = speaker == .interviewer &&
+                    utterances.contains { $0.speaker == speaker && $0.start < since }
+                let secondsRequired = interviewerPreviouslyHeard ? max(120, th.silentSeconds * 2) : th.silentSeconds
+                let turnsRequired = interviewerPreviouslyHeard && th.silentOtherTurns > 0
+                    ? max(3, th.silentOtherTurns) : th.silentOtherTurns
+                guard seconds >= secondsRequired, otherTurns >= turnsRequired else { continue }
                 let label = seconds < 60 ? "\(Int(seconds.rounded())) s" : "\(Int(seconds / 60)) min"
                 add("silentChannel", .transcriptError, at: since,
                     note: "No \(speaker == .me ? "microphone" : "interviewer") audio for \(label) while the other side took \(otherTurns) turns.")

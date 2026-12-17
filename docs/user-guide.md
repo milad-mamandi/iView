@@ -92,7 +92,7 @@ From top to bottom:
   - **Screen**: click **Screen** to analyze the full display (⌃⌥S), click the crop icon next to it to drag-select a partial area (⌃⌥⇧S), or open the arrow menu for Re-capture Last Area, Analyze Queue Only, task-specific captures (**Solve**, **Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**), **Select Area For…**, and queueing full or partial screenshots;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.
-- **Input bar:** type a question and press Return. Click **Ask** to switch it to **Refine**, and the text becomes an instruction for the current answer.
+- **Input bar:** choose **Ask** for a typed interview question, **Refine** to revise the current answer, **Coach** for direct guidance (such as “next step?” or “summarize what we agreed”), or **Steer** to set an instruction for the rest of the session. Press Return to submit. The steering chip shows the active instruction and its × clears it.
 
 Before the first answer, the card shows what to do next (including a shortcut to add your resume if no profile is picked) and the main hotkeys.
 

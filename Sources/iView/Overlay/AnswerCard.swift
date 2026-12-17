@@ -778,60 +778,93 @@ private struct RefineChips: View {
     }
 }
 
-/// One field for questions and refinements, like Spotlight: the mode toggles with one click.
+/// One field for typed interview questions, refinements, private coaching and session steering.
 private struct InputBar: View {
+    private enum Mode: String, CaseIterable {
+        case ask = "Ask", refine = "Refine", coach = "Coach", steer = "Steer"
+
+        var placeholder: String {
+            switch self {
+            case .ask: "Type an interview question…"
+            case .refine: "How should the answer change?"
+            case .coach: "What do you need help with?"
+            case .steer: "Instruction for this session…"
+            }
+        }
+    }
+
     @Environment(AppState.self) private var state
     @Local private var text = ""
-    @Local private var refineMode = false
+    @Local private var mode = Mode.ask
     @FocusState private var focused: Bool
 
     var body: some View {
         let canRefine = state.copilot.current?.canRefine == true
-        let refining = refineMode && canRefine
-        HStack(spacing: 6) {
-            Button { refineMode.toggle() } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: refining ? "wand.and.stars" : "questionmark.bubble")
-                    Text(refining ? "Refine" : "Ask")
+        let selected = mode == .refine && !canRefine ? Mode.ask : mode
+        VStack(alignment: .leading, spacing: 4) {
+            if !state.copilot.sessionDirective.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "pin.fill")
+                    Text(state.copilot.sessionDirective).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button { state.copilot.setSessionDirective("") } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear session directive")
                 }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(refining ? OV.invented : OV.accent)
-                .padding(.horizontal, 7).frame(height: 20)
-                .background(Capsule().fill((refining ? OV.invented : OV.accent).opacity(0.15)))
+                .font(.system(size: 11)).foregroundStyle(OV.accent)
+                .padding(.horizontal, 8)
+                .tip("Session directive: " + state.copilot.sessionDirective)
             }
-            .buttonStyle(.plain)
-            .disabled(!canRefine)
-            .tip(canRefine ? "Switch between asking a new question and refining the current answer" : "Ask a question")
-            TextField(refining ? "How should the answer change?" : "Type a question…", text: $text)
-                .textFieldStyle(.plain)
-                .focusEffectDisabled()
-                .font(.system(size: 12.5))
-                .focused($focused)
-                .onSubmit(submit)
-                .onExitCommand {
-                    focused = false
-                    NSApp.keyWindow?.makeFirstResponder(nil)
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(Mode.allCases, id: \.self) { item in
+                        Button(item.rawValue) {
+                            mode = item
+                            if item == .steer { text = state.copilot.sessionDirective }
+                        }
+                        .disabled(item == .refine && !canRefine)
+                    }
+                } label: {
+                    Text(selected.rawValue)
+                        .font(.system(size: 11, weight: .semibold))
                 }
-            Button(action: submit) {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 17))
-                    .foregroundStyle(text.trimmingCharacters(in: .whitespaces).isEmpty ? OV.dim.opacity(0.6) : OV.accent)
+                .chipMenu()
+                .accessibilityLabel("Input mode: " + selected.rawValue)
+                TextField(selected.placeholder, text: $text)
+                    .textFieldStyle(.plain)
+                    .focusEffectDisabled()
+                    .font(.system(size: 12.5))
+                    .focused($focused)
+                    .onSubmit(submit)
+                    .onExitCommand {
+                        focused = false
+                        NSApp.keyWindow?.makeFirstResponder(nil)
+                    }
+                Button(action: submit) {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 17))
+                        .foregroundStyle(text.trimmingCharacters(in: .whitespaces).isEmpty ? OV.dim.opacity(0.6) : OV.accent)
+                }
+                .buttonStyle(.plain)
+                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityLabel(selected.rawValue)
             }
-            .buttonStyle(.plain)
-            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
-            .accessibilityLabel(refining ? "Refine answer" : "Ask question")
-            .tip(refining ? "Refine" : "Ask")
+            .padding(.leading, 6).padding(.trailing, 5)
+            .frame(height: 32)
+            .background(Capsule(style: .continuous).fill(OV.well))
+            .overlay(Capsule(style: .continuous).strokeBorder(focused ? OV.accent.opacity(0.5) : OV.hairline))
         }
-        .padding(.leading, 6).padding(.trailing, 5)
-        .frame(height: 32)
-        .background(Capsule(style: .continuous).fill(OV.well))
-        .overlay(Capsule(style: .continuous).strokeBorder(focused ? OV.accent.opacity(0.5) : OV.hairline))
     }
 
     private func submit() {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return }
-        state.overlayPage = .answer
-        if refineMode, state.copilot.current?.canRefine == true { state.copilot.refine(t) } else { state.copilot.ask(t) }
+        if mode != .steer { state.overlayPage = .answer }
+        switch mode {
+        case .refine where state.copilot.current?.canRefine == true: state.copilot.refine(t)
+        case .coach: state.copilot.coach(t)
+        case .steer: state.copilot.setSessionDirective(t); mode = .ask
+        default: state.copilot.ask(t)
+        }
         text = ""
         focused = false
         NSApp.keyWindow?.makeFirstResponder(nil)

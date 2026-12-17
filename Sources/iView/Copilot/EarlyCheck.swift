@@ -4,7 +4,7 @@ import Foundation
 /// before the interviewer stops. Each check is a fast-model call. In 72 recorded interviews, checking every
 /// few seconds while the speech passed the pre-check would have made five times as many calls as deciding
 /// the turns themselves, most of them over long stretches with no question in them (introductions, the
-/// company, the role). So after a turn's first check it's checked again only when what was said since then
+/// company, the role). So a turn is checked only when what was said since the last check (or its start)
 /// sounds like a question: 75% fewer checks, with the first check after a question as likely and sooner
 /// after it (a few turns asked with "walk me through…" and a period lose theirs, and are answered when they
 /// end). `maxPerTurn` bounds a long turn full of questions. Live (`Copilot.interviewerSpoke`) and
@@ -30,39 +30,11 @@ enum EarlyCheck {
         }
     }
 
-    private static let trailingIncompleteWords: Set<String> = [
-        "and", "or", "but", "so", "if", "when", "while", "because", "since", "that", "which", "who",
-        "of", "to", "for", "with", "in", "on", "at", "by", "from", "about", "into", "as",
-        "the", "a", "an", "your", "our", "my", "this", "these", "those",
-        "is", "are", "was", "were", "be", "will", "would", "could", "should",
-        "want", "trying", "going",
-    ]
-
-    private static let subordinateOpeners = ["while ", "although ", "unless ", "because ", "since "]
-
-    /// True when the speech in progress clearly cuts off mid-clause (trailing ellipsis, comma, dash,
-    /// conjunction/preposition/article/auxiliary, or an unclosed subordinate clause), so an early check
-    /// should wait for the interviewer to finish.
+    /// Mid-turn speech needs a sentence boundary before it is safe to answer. STT finals
+    /// can still end on a stranded conjunction even when punctuated.
     static func endsIncomplete(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return true }
-        if ["...", "…", ",", ":", ";", "—", "–", "-"].contains(where: { trimmed.hasSuffix($0) }) { return true }
-        if let last = trimmed.last, ".?!。？！؟".contains(last) { return false }
-        let lastWord = trimmed.split(whereSeparator: { $0.isWhitespace }).last
-            .map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
-        if trailingIncompleteWords.contains(lastWord) { return true }
-        let trailingClause = trimmed.lastIndex(where: { ".?!。？！؟".contains($0) })
-            .map { String(trimmed[trimmed.index(after: $0)...]) } ?? trimmed
-        let lowerClause = trailingClause.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if !lowerClause.contains(",") {
-            if subordinateOpeners.contains(where: { lowerClause.hasPrefix($0) }) { return true }
-            if lowerClause.hasPrefix("if "),
-               lowerClause.range(of: #"\b(what|how|why|which|where|who|would|could|can|do|does|did|is|are)\b"#,
-                                 options: .regularExpression) == nil {
-                return true
-            }
-        }
-        return false
+        return trimmed.isEmpty || TurnJoin.looksUnfinished(trimmed)
     }
 
     /// Whether a turn's speech so far, `duration` after its first words, is due a check (the time between
@@ -70,7 +42,7 @@ enum EarlyCheck {
     static func isDue(_ text: String, duration: TimeInterval, after record: Record, language: String = "en") -> Bool {
         guard record.checks < maxPerTurn, duration >= afterSeconds, QuestionDetector.effectiveUnitCount(text) >= afterWords,
               !endsIncomplete(text), QuestionDetector.prefilter(text, language: language) == nil else { return false }
-        return record.checks == 0 || soundsLikeAQuestion(newSpeech(text, since: record.checkedText))
+        return soundsLikeAQuestion(newSpeech(text, since: record.checkedText))
     }
 
     /// What was said since `checked`, from the start of the sentence the last check read unfinished: a check

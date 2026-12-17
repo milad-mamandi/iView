@@ -55,26 +55,27 @@ Work done for a past session (its coaching report, Copilot QA) runs inside `Trac
 | `stt.engine` | `defaultInputTransport` at capture start and route restart (Bluetooth, built-in, USB or other), `state` (`started`, `stopped`, `fallback`, `lost`, `reconnected`, `error`, `systemAudioFailed`, `languageChanged`, `captureRestarted`, `audioProblem`), `engine`, `mic`, `systemAudio`, `stt`, `from`, `language`, `keyterms` (count passed at start), `error`, `speaker` and `reason` (restarts), `problem` (`systemAudioDenied`, `systemAudioSilent`, `tapRestarted`, `tapDead`, `micVoiceProcessing`, `micSilent`, `micRestart`, `interviewerQuiet`, `interviewerPermission`, `restartLoop.*`) | `LiveTranscriber` |
 | `audio.silent` | `speaker`, `state` (`silent` with `since` and `neverHeard`, `resumed` with `seconds`) | Silence watch (after the silent-channel setting, default 45 s) |
 | `audio.start` | `speaker`, `file`, `start` | `SessionAudioRecorder` |
-| `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `trivial`, `lowScore`), `score`, `force` | `Copilot.onInterviewerTurn` |
-| `detect.call` | `force`, `utterance`, `early` (a check while the turn is still going) | `Copilot.detect` |
-| `detect.result` | `action` (`answered`, `noQuestion`, `similarToLast`, `emptyTranscript`, `superseded`), `force`, `utterance`, `ms`, `needsAnswer`, `question`, `mode`, `isFollowUp`, `answer`, `early`; at the end of a turn answered early, `earlyAnswer` and `earlyOutcome` (`kept`, `updated`, `replaced`) | `Copilot.detect` |
+| `detect.skip` | `utterance`, `reason` (`autoAnswerOff`, `userStreamActive`, `trivial`, `lowScore`), `score`, `force` | `Copilot.onInterviewerTurn` |
+| `detect.call` | `force`, `utterance`, `early` (a check while the turn is still going), optional `candidateInterim` | `Copilot.detect` |
+| `detect.result` | `action` (`answered`, `noQuestion`, `similarToLast`, `emptyTranscript`, `superseded`), `force`, `utterance`, `ms`, `needsAnswer`, `question`, `mode`, `isFollowUp`, optional `continuesPreviousQuestion`, `answer`, `early`, optional `splitTurnUpdate`; at the end of a turn answered early, `earlyAnswer` and `earlyOutcome` (`kept`, `updated`, `replaced`) | `Copilot.detect` |
 | `detect.error` | `error`, `force`, `utterance`, `ms`, `answer` and `question` (the fallback answer, if any) | `Copilot.detect` |
 | `llm.call` | `call`, `purpose`, `role`, `provider`, `model`, `system` (blob), `messages` (blob), `images`, `maxTokens`, `effort`, `minimalLatency` | `LLMClient.stream` |
 | `llm.first` | `call`, `ttftMs` | `LLMClient.stream` |
 | `llm.done` | `call`, `purpose`, `model`, `ttftMs`, `totalMs`, `chars`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `stopReason`, `servedModel`, optional `cost` (provider-reported USD) and `generationID`, `response` (blob) | `LLMClient.stream` |
 | `llm.error` / `llm.cancelled` | As `llm.done`, plus `error`; no `response` | `LLMClient.stream` |
 | `llm.cost` | `call`, `generationID`, `cost`, optional `inputTokens`, `outputTokens`, `cacheReadTokens` (post-cancel OpenRouter generation cost lookup) | `LLMClient.stream` |
-| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `early`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model`, optional `walkthroughProject` | `Copilot.startAnswer` |
+| `answer.start` | `kind`, `mode`, `question`, `isFollowUp`, `trigger` (`auto`, `early`, `answerNow`, `typed`, `detectFallback`, `screen`, `manual`), `screenshots`, `modeLocked`, `tier`, `model`, optional `walkthroughProject` and `candidateInterim` | `Copilot.startAnswer` |
 | `answer.ready` | `prompt`, `live` | `Copilot.startAnswer`, when a prepared Ready Answer matches the question |
 | `answer.done` | `chars`, `full` (blob), `instant` (blob), `refinements` | `Copilot.didFinish` |
 | `answer.failed` | `error` | Full-answer stream |
 | `answer.cancelled` | `supersededBy` or `reason` (`user`, `sessionStop`), `chars`, `instantChars`, `full` (blob) | `Copilot.cancelActiveAnswers`, `Copilot.stopStreaming` |
 | `answer.verify` | `ok`, `text` | `Copilot.verify` |
 | `answer.refine` | `instruction`, `previous` (blob) | `Copilot.refine` |
-| `answer.update` | `question` (as finished), `previous` (blob: the early draft or instant opening), `partial` (the draft was still streaming), optional `fromInstant` (`true` when `full` hadn't started and the rewrite continued from `instant`) | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft/opening and rewrite |
-| `ui.action` | `action` (`answerNow`, `ask` + `text`, `recap`, `followUps`, `askThem`, `projectWalkthrough` + `project`, `addProject` + `name` + `files` + `chars`, `removeProject` + `name`, `clearProjects`, `previous`, `next`, `previousAnswer`, `nextAnswer`, `profileChanged` + `profile`, `modelPreset` + `preset` including `"custom"`, `queueScreenshot` + `region` + `bytes`, `analyzeScreen` + `task` + `captureMode` + `images` + `bytes`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, `applyCustomModels`, `queueScreenshot`, `analyzeScreen`, project context actions, profile change) |
+| `answer.update` | `question` (as finished), `previous` (blob: the early draft or instant opening), `partial` (the draft was still streaming), optional `fromInstant` (`true` when the rewrite continued from `instant`), `splitTurn` (consecutive turn-end update), `mode`, `tier`, `model`, `isFollowUp`, optional `candidateInterim`, `planRebuilt` and `previousTier` | `Copilot.rewriteFromDraft`, when a question answered early grew; `TraceTimeline.answerUpdate(of:)` reads it so replay sends the same draft/opening and rewrite |
+| `ui.action` | `action` (`answerNow`, `ask` or `coach` + `text`, `recap`, `followUps`, `askThem`, `projectWalkthrough` + `project`, `addProject` + `name` + `files` + `chars`, `removeProject` + `name`, `clearProjects`, `previous`, `next`, `previousAnswer`, `nextAnswer`, `profileChanged` + `profile`, `modelPreset` + `preset` including `"custom"`, `queueScreenshot` + `region` + `bytes`, `analyzeScreen` + `task` + `captureMode` + `images` + `bytes`, or a hotkey action name), `source` | Copilot entry points, `AppState` (`handle`, `applyModelPreset`, `applyCustomModels`, `queueScreenshot`, `analyzeScreen`, project context actions, profile change) |
 | `context.local` | `facts` (place, time zone, weather) | `AppState.refreshLocalFacts` |
 | `context.profile` | `profileID`, `profileName`, `profile` (blob) | `Copilot`, when the profile it answers with changes mid-session (a switch or an edit); `TraceTimeline.profile(at:)` reads it so replay uses the same profile |
+| `context.directive` | `text` (empty when cleared) | `Copilot.setSessionDirective`, session-only steering; replay reads the active directive at the answer moment |
 | `context.project` | `count`, `names`, `projects` (blob) | `Copilot`, when attached `ProjectContext` folders change mid-session; `TraceTimeline.projects(at:)` reads it so replay uses the same project context |
 | `teleprompter` | `covered`, `referenced`, `total` | When leaving an answer and at Stop. Total counts text points. Referenced counts covered points plus any others with a confirmed four-word match. Older events use covered for both measures. |
 | `notice` | `kind`, `text` | `AppState.show` |
@@ -131,10 +132,10 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 | `refined` | weakAnswer | You asked for a rewrite |
 | `answerFailed` / `detectFailed` | other | Model errors |
 | `verifierContradiction` | wrongFacts | The verifier didn't say OK |
-| `scriptUnused` | weakAnswer | Coverage under 20% of 3 or more points while you spoke for 20 s or more |
+| `scriptUnused` | weakAnswer | Coverage under 20% of 3 or more points on a spoken answer card while you spoke for 20 s or more |
 | `sttLost` / `sttFallback` / `systemAudioFailed` | transcriptError | From `stt.engine` |
 | `deadChannel` | transcriptError | A channel never carried sound while the other side spoke for the configured turn count (minimum one), with no later recovery |
-| `silentChannel` | transcriptError | A working channel silent for 45 s or more while the other side took at least 2 turns (both adjustable; 0 turns flags any such silence) |
+| `silentChannel` | transcriptError | A working channel silent for 45 s or more while the other side took at least 2 turns (both adjustable). An established interviewer channel uses at least 120 s or twice the configured silence window, and at least 3 turns unless the configured count is zero. |
 
 Flags of the same category within 15 s are deduplicated.
 

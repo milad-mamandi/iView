@@ -32,7 +32,7 @@ extension DataFolderTests {
         try await waitUntil { app.copilot.answers.first?.status == .done }
 
         // A fragment auto-detect skips; the candidate presses Answer now.
-        app.transcript.apply(.final("and the outcome"), from: .interviewer)
+        app.transcript.apply(.final("and the outcome."), from: .interviewer)
         app.transcript.apply(.utteranceEnd, from: .interviewer)
         app.copilot.answerNow()
         try await waitUntil { app.copilot.answers.count == 2 && app.copilot.answers[1].status == .done }
@@ -46,7 +46,7 @@ extension DataFolderTests {
 
         let r = try #require(app.sessions.session(id))
         #expect(r.endReason == .completed)
-        #expect(r.utterances.map(\.text) == ["Tell me about a time you led a project?", "and the outcome"])
+        #expect(r.utterances.map(\.text) == ["Tell me about a time you led a project?", "and the outcome."])
         #expect(r.answers.count == 2)
         #expect(r.flags.contains { $0.source == .hotkey && $0.category == .weakAnswer && $0.note == "too generic" })
         #expect(r.flags.contains { $0.signal == "answerNowAfterSkip" })
@@ -158,7 +158,7 @@ extension DataFolderTests {
         app.transcriber.audioEnabled = false
         app.startSession()
         try await waitUntil { app.transcriber.running }
-        app.transcript.apply(.final("So we mostly use Kafka for our events and it scales well enough"), from: .interviewer)
+        app.transcript.apply(.final("So we mostly use Kafka for our events and it scales well enough."), from: .interviewer)
         app.transcript.apply(.utteranceEnd, from: .interviewer)
         try await waitUntil { app.copilot.detectionNote != nil }
         #expect(app.copilot.detectionNote == "No question detected")

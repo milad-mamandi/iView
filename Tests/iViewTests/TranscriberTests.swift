@@ -257,6 +257,19 @@ extension DataFolderTests {
         await t.stop()
     }
 
+    @Test func keytermsIncludeEmployerHeadersAndModernAITerms() {
+        var p = Profile()
+        p.company = "Northwind365"
+        p.resumeText = "Fabrikam – Seattle, WA\nContoso – Vancouver, Canada\nSenior Software Engineer – Remote\n"
+        p.jobDescription = "FastAPI, Supabase, Pydantic, LangGraph, LangChain, Codex, Claude, Anthropic, DeepSeek, OpenAI, Gemini, JWT, MCP, RAG, pgvector, Ruff, Terraform, ECS, Fargate"
+        let terms = Set(STTKeyterms.extract(profile: p))
+        for term in ["Northwind365", "Fabrikam", "Contoso", "FastAPI", "Supabase", "Pydantic", "LangGraph", "LangChain", "Codex", "Claude", "Anthropic", "DeepSeek", "OpenAI", "Gemini", "JWT", "MCP", "RAG", "pgvector", "Ruff", "Terraform", "ECS", "Fargate"] {
+            #expect(terms.contains(term), "\(term)")
+        }
+        #expect(!terms.contains("Senior Software Engineer") && !terms.contains("Remote"))
+        #expect(STTKeyterms.extract(profile: p, limit: 3).count == 3)
+    }
+
     @Test func sttKeytermsExtractsProfileTechTermsAndRespectsDeepgramModelAndCaps() {
         var profile = Profile()
         profile.targetRole = "Senior Java Backend Engineer"

@@ -208,7 +208,9 @@ struct EarlyCheckTests {
     @Test func theFirstCheckWaitsForTimeAndWords() {
         #expect(!EarlyCheck.isDue(intro, duration: 4, after: .init()))
         #expect(!EarlyCheck.isDue("So we run payments here", duration: 8, after: .init()))
-        #expect(EarlyCheck.isDue(intro, duration: 6, after: .init()))
+        #expect(!EarlyCheck.isDue(intro, duration: 6, after: .init()))
+        #expect(!EarlyCheck.isDue(intro + ".", duration: 6, after: .init()))
+        #expect(EarlyCheck.isDue(intro + ". How would you scale it?", duration: 6, after: .init()))
     }
 
     @Test func laterChecksNeedWhatWasSaidSinceToSoundLikeAQuestion() {
@@ -216,10 +218,10 @@ struct EarlyCheckTests {
         record.checked(intro)
         #expect(!EarlyCheck.isDue(intro, duration: 9, after: record)) // nothing new
         #expect(!EarlyCheck.isDue(intro + " and the team is twelve engineers across two offices", duration: 9, after: record))
-        #expect(EarlyCheck.isDue(intro + " so how would you scale the read path", duration: 9, after: record))
+        #expect(EarlyCheck.isDue(intro + " so how would you scale the read path?", duration: 9, after: record))
         #expect(EarlyCheck.isDue(intro + " and it gets slow at peak, any thoughts?", duration: 9, after: record))
         // Text that doesn't continue the last check's is read from where they part.
-        #expect(EarlyCheck.isDue("Tell me about the read path and how you would scale it", duration: 9, after: record))
+        #expect(EarlyCheck.isDue("Tell me about the read path and how you would scale it.", duration: 9, after: record))
     }
 
     @Test func aSentenceTheLastCheckCutOffIsReadWhole() {
@@ -261,14 +263,17 @@ struct EarlyCheckTests {
             "Okay. So if you want to guarantee that your Kafka message is",
             "If you want to guarantee Kafka message delivery",
             "Can you tell me which Spring dependency you are using or",
+            "So for the system we discussed finally have you had a need to make",
+            "We talked about how you are handling transactions, so how do you use",
+            "It was twenty",
+            "Who was deciding",
         ] {
             #expect(EarlyCheck.endsIncomplete(partial), "\(partial)")
             #expect(!EarlyCheck.isDue(partial, duration: 8, after: .init()), "\(partial)")
         }
         for complete in [
-            "So we run a payments platform that handles a lot of traffic at peak times",
             "How do you make sure pods don't consume the same message?",
-            "Tell me what that distributed system architecture for payments looks like",
+            "Tell me what that distributed system architecture for payments looks like.",
         ] {
             #expect(!EarlyCheck.endsIncomplete(complete), "\(complete)")
             #expect(EarlyCheck.isDue(complete, duration: 8, after: .init()), "\(complete)")

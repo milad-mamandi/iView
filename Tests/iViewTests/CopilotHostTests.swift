@@ -150,6 +150,126 @@ extension DataFolderTests {
         #expect(copilot.answers[0].instant == "Because of the mission.") // the ready answer is the first line
     }
 
+    @Test func typedAskAndCoachUseContextAndSessionSteering() async throws {
+        let host = TestHost()
+        let requests = Recorder<LLMRequest>()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            requests.add(req)
+            return FakeLLM.defaultResponse(role, req)
+        })
+        host.copilotSettings.autoAnswer = false
+        let copilot = host.copilot()
+        host.transcript.apply(.final("I prefer to use Supabase."), from: .me)
+        host.transcript.apply(.interim("I also prefer remote"), from: .me)
+        copilot.setSessionDirective("Use three bullets")
+        copilot.ask("Which database?")
+        try await waitUntil { copilot.current?.status == .done }
+        let classification = try #require(requests.all.first { $0.system == QuestionDetector.systemPrompt })
+        #expect(classification.messages.last?.text.contains("CANDIDATE: I prefer to use Supabase.") == true)
+        #expect(classification.messages.last?.text.contains("LATEST INTERVIEWER TURN:\nWhich database?") == true)
+        let answer = try #require(requests.all.first { $0.system.contains(AnswerPrompt.directiveInstruction) })
+        #expect(answer.system.contains("Use three bullets") && answer.system.contains("preferences and constraints the candidate just stated"))
+        #expect(answer.messages.last?.text.contains("CANDIDATE (still speaking): I also prefer remote") == true)
+
+        copilot.startAnswer(question: "Screen · Analyze", mode: .general, isFollowUp: false, kind: .screen, trigger: .screen)
+        try await waitUntil { copilot.current?.status == .done }
+        let screen = try #require(requests.all.last { $0.system.contains("Use three bullets") })
+        #expect(screen.messages.last?.text.contains("Screen · Analyze") == true)
+        copilot.coach("next step")
+        try await waitUntil { copilot.current?.kind == .coach && copilot.current?.status == .done }
+        let coach = try #require(requests.all.first { $0.system.contains(AnswerPrompt.coachTask) })
+        #expect(coach.messages.last?.text.contains("CANDIDATE REQUEST\nnext step") == true)
+        #expect(coach.messages.last?.text.contains("SCREEN: Screen · Analyze") == true)
+        #expect(coach.system.contains("Use three bullets"))
+        copilot.setSessionDirective("")
+        #expect(!copilot.answerPrompt(host.copilotSettings).system().contains("Use three bullets"))
+        copilot.setSessionDirective("Short")
+        copilot.reset(context: host.sessionContext)
+        #expect(copilot.sessionDirective.isEmpty)
+    }
+
+    @Test func automaticDetectionCannotInterruptRefineTypedOrScreen() async throws {
+        let host = TestHost()
+        host.llm = FakeLLM(delay: .milliseconds(5), responder: { role, req in
+            if req.system == QuestionDetector.systemPrompt { return FakeLLM.defaultResponse(role, req) }
+            return Array(repeating: "These are the relevant details.", count: 12).joined(separator: " ")
+        })
+        let copilot = host.copilot()
+        copilot.startAnswer(question: "Describe this", mode: .technical, isFollowUp: false)
+        try await waitUntil { copilot.current?.status == .done }
+        let original = copilot.current!.id
+        copilot.refine("give me prompts")
+        host.interviewer("How would you explain another topic?")
+        try await waitUntil { copilot.current?.status == .done }
+        #expect(copilot.answers.count == 1 && copilot.current?.id == original)
+        for trigger in [AnswerTrigger.typed, .screen] {
+            let id = copilot.startAnswer(question: "User request", mode: .technical, isFollowUp: false, trigger: trigger)
+            longQuestionSoFar(host)
+            host.transcript.apply(.utteranceEnd, from: .interviewer)
+            try await waitUntil { copilot.current?.status == .done }
+            #expect(copilot.current?.id == id)
+        }
+        #expect(copilot.answers.count == 3)
+    }
+
+    @Test func splitTurnExpansionsUpdateTheSameAnswerButNewQuestionsRemainSeparate() async throws {
+        let host = TestHost()
+        let copilot = host.copilot()
+        host.interviewer("How would you scale the payments API?")
+        try await waitUntil { copilot.current?.status == .done }
+        let id = copilot.current!.id
+        host.transcript.apply(.final("How would you scale the payments API and what would you change for retries?"),
+                              from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(copilot.answers.count == 1 && !copilot.detecting)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { copilot.current?.status == .done && copilot.current?.question.contains("retries") == true }
+        #expect(copilot.answers.count == 1 && copilot.current?.id == id)
+        host.transcript.apply(.final("I would start by defining our throughput and latency goals."), from: .me)
+        host.interviewer("How would you scale the payments API and what would you change for retries and idempotency?")
+        try await waitUntil { copilot.answers.count == 2 && copilot.current?.status == .done }
+        host.interviewer("What is your preferred programming language?")
+        try await waitUntil { copilot.answers.count == 3 && copilot.current?.status == .done }
+    }
+
+    @Test func splitTurnReplayRebuildsTheSameSteeredRequest() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil; tracer.close() }
+        let host = TestHost()
+        host.copilotSettings.earlyAnswers = false
+        let requests = Recorder<LLMRequest>()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            requests.add(req)
+            return FakeLLM.defaultResponse(role, req)
+        })
+        Trace.log(TraceType.sessionStart, ["settings": .string(String(decoding: try Store.encoder.encode(host.copilotSettings), as: UTF8.self))])
+        let copilot = host.copilot()
+        host.interviewer("How would you scale the payments API?")
+        try await waitUntil { copilot.current?.status == .done }
+        copilot.setSessionDirective("Use bullet points")
+        host.transcript.apply(.interim("I prefer Redis"), from: .me)
+        host.interviewer("How would you scale the payments API, and how would you handle retries?")
+        try await waitUntil { copilot.current?.status == .done && copilot.current?.question.contains("retries") == true }
+        #expect(copilot.answers.count == 1)
+        let live = try #require(requests.all.last { $0.messages.last?.text.hasPrefix("THE FULL QUESTION") == true })
+        tracer.flush()
+        let events = Tracer.parse(try Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl")))
+        let timeline = TraceTimeline(sessionID: tracer.sessionID, events: events, blob: {
+            try? String(contentsOf: tracer.dir.appendingPathComponent("blobs/\($0).txt"), encoding: .utf8)
+        })
+        let recorded = RecordedSession(record: nil, timeline: timeline)
+        let replay = try #require(Replayer.answerCases(recorded, flaggedOnly: false).first)
+        #expect(replay.request.system == live.system)
+        #expect(replay.request.messages.map(\.text) == live.messages.map(\.text))
+        #expect(replay.request.maxTokens == live.maxTokens)
+        #expect(replay.request.effort == live.effort)
+        #expect(replay.prompt.sessionDirective == "Use bullet points")
+        #expect(replay.prompt.conversation.contains("I prefer Redis"))
+        let detectionCases = Replayer.turnEndCases(recorded)
+        #expect(detectionCases.last?.input.lastQuestion == "How would you scale the payments API?")
+    }
+
     @Test func aReadyAnswerNeverComesBeforeAQuizAnswer() async throws {
         let host = TestHost()
         var profile = Profile()
@@ -295,14 +415,14 @@ extension DataFolderTests {
         copilot.earlyRecheckSeconds = 0
         host.transcript.apply(.final("So we run a payments platform that handles a lot of traffic at peak times"),
                               from: .interviewer, at: Date().addingTimeInterval(-8))
-        try await waitUntil { detections.all.count == 1 && !copilot.detecting }
+        #expect(detections.all.isEmpty)
         host.transcript.apply(.final("and the team is twelve engineers across two offices"), from: .interviewer)
         host.transcript.apply(.final("most of them on the backend side"), from: .interviewer)
         try await Task.sleep(for: .milliseconds(50))
-        #expect(detections.all.count == 1)
+        #expect(detections.all.isEmpty)
         host.transcript.apply(.final("so how would you scale the read path?"), from: .interviewer)
         try await waitUntil { copilot.answers.first?.status == .done }
-        #expect(detections.all.count == 2 && copilot.answers[0].question.contains("read path"))
+        #expect(detections.all.count == 1 && copilot.answers[0].question.contains("read path"))
     }
 
     @Test func aTurnIsCheckedEarlyAtMostMaxPerTurnTimes() async throws {
@@ -318,8 +438,8 @@ extension DataFolderTests {
         host.transcript.apply(.final("So we run a payments platform that handles a lot of traffic at peak times"),
                               from: .interviewer, at: Date().addingTimeInterval(-8))
         for i in 1...EarlyCheck.maxPerTurn {
-            try await waitUntil { detections.all.count == i && !copilot.detecting }
             host.transcript.apply(.final("what would you do about \(i)?"), from: .interviewer)
+            try await waitUntil { detections.all.count == i && !copilot.detecting }
         }
         try await Task.sleep(for: .milliseconds(50))
         host.transcript.apply(.final("and what about the rest?"), from: .interviewer)
@@ -331,7 +451,7 @@ extension DataFolderTests {
         let host = TestHost()
         let copilot = host.copilot()
         copilot.earlyRecheckSeconds = 0.3
-        // Eight seconds of context with no question yet: checked, nothing found.
+        // Eight seconds of context alone do not trigger a check.
         host.transcript.apply(.final("So we run a payments platform that handles a lot of traffic at peak times"),
                               from: .interviewer, at: Date().addingTimeInterval(-8))
         try await waitUntil { !copilot.detecting }
@@ -505,7 +625,7 @@ extension DataFolderTests {
             return role == .fast ? "Check the version." : "Full script for \(req.messages.last?.text ?? "")."
         })
         let copilot = host.copilot()
-        host.transcript.apply(.final("When a scanner flags a library, how do you know what version to upgrade"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        host.transcript.apply(.final("When a scanner flags a library, how do you know what version to upgrade to?"), from: .interviewer, at: Date().addingTimeInterval(-8))
         try await waitUntil { copilot.answers.first?.status == .done }
         let earlyID = copilot.answers[0].id
         #expect(copilot.answers[0].mode == .debugging && copilot.answers[0].tier == .deep)
@@ -553,7 +673,7 @@ extension DataFolderTests {
             return role == .fast ? "Check Maven." : "- First check the Maven dependency tree in your pom."
         })
         let spokenCopilot = spokenHost.copilot()
-        spokenHost.transcript.apply(.final("How do you check which version of a Spring dependency"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        spokenHost.transcript.apply(.final("How do you check which version of a Spring dependency you are using?"), from: .interviewer, at: Date().addingTimeInterval(-8))
         try await waitUntil { spokenCopilot.answers.first?.status == .done }
         #expect(spokenCopilot.answers[0].mode == .debugging && spokenCopilot.answers[0].tier == .deep)
 
@@ -561,7 +681,7 @@ extension DataFolderTests {
         spokenCopilot.heard("First check the Maven dependency tree in your pom", interim: false)
         #expect(!spokenCopilot.covered.isEmpty)
 
-        spokenHost.transcript.apply(.final("JAR you are using, and how with Maven?"), from: .interviewer)
+        spokenHost.transcript.apply(.final("And what about the dependency JAR, and how with Maven?"), from: .interviewer)
         spokenHost.transcript.apply(.utteranceEnd, from: .interviewer)
         try await waitUntil { spokenCopilot.answers[0].question.contains("how with Maven") && spokenCopilot.answers[0].status == .done }
         #expect(spokenCopilot.answers.count == 1)
@@ -577,7 +697,7 @@ extension DataFolderTests {
             return role == .fast ? "IntelliJ." : "IntelliJ IDEA."
         })
         let sameQCopilot = sameQHost.copilot()
-        sameQHost.transcript.apply(.final("So we were talking about Maven and what IDE are you using"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        sameQHost.transcript.apply(.final("So we were talking about Maven and what IDE are you using?"), from: .interviewer, at: Date().addingTimeInterval(-8))
         try await waitUntil { sameQCopilot.answers.first?.status == .done }
         #expect(sameQCopilot.answers[0].mode == .debugging)
         turnEnd.add(true)

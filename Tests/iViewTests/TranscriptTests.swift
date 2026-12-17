@@ -29,7 +29,7 @@ import Foundation
         let t = Transcript()
         let t0 = Date()
         t.apply(.interim("so we"), from: .interviewer, at: t0)
-        t.apply(.final("So we run payments"), from: .interviewer, at: t0.addingTimeInterval(3))
+        t.apply(.final("So we run payments."), from: .interviewer, at: t0.addingTimeInterval(3))
         #expect(t.utterances[0].start == t0)
         #expect(t.openUtterance(of: .interviewer)?.duration(until: t0.addingTimeInterval(5)) == 5)
         t.apply(.utteranceEnd, from: .interviewer)
@@ -78,11 +78,11 @@ import Foundation
         let t = Transcript()
         var ended: [Utterance] = []
         t.onTurnEnd = { ended.append($0) }
-        t.apply(.interim("only interim"), from: .interviewer)
+        t.apply(.interim("only interim."), from: .interviewer)
         t.apply(.utteranceEnd, from: .interviewer)
         #expect(t.interim[.interviewer] == nil)
-        #expect(ended.map(\.text) == ["only interim"])
-        #expect(t.utterances.last?.text == "only interim")
+        #expect(ended.map(\.text) == ["only interim."])
+        #expect(t.utterances.last?.text == "only interim.")
 
         ended.removeAll()
         t.apply(.final("open turn"), from: .interviewer)

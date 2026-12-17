@@ -122,6 +122,17 @@ struct SignalDetectorTests {
         #expect(b.signals().isEmpty)
     }
 
+    @Test func splitTurnUpdateCountsAsAnAnswer() {
+        var b = TraceBuilder()
+        let id = b.answer(at: 1)
+        let turn = UUID()
+        b.utterance(.interviewer, "And how would you scale that when traffic doubles?", from: 6, to: 12, id: turn)
+        b.add(TraceType.answerUpdate, at: 13, answer: id, ["question": "How would you scale that?"])
+        b.add(TraceType.detectResult, at: 13, ["utterance": .id(turn), "action": "answered", "answer": .id(id),
+                                            "splitTurnUpdate": true, "needsAnswer": true])
+        #expect(!b.signals().contains("unansweredQuestion"))
+    }
+
     @Test func unansweredQuestion() {
         var b = TraceBuilder()
         b.utterance(.interviewer, "Can you walk me through your last project?", from: 1, to: 4)
@@ -185,6 +196,32 @@ struct SignalDetectorTests {
         b.utterance(.me, "Something unrelated entirely", from: 2, to: 30)
         b.add(TraceType.teleprompter, at: 31, answer: a, ["covered": 0, "total": 5])
         #expect(b.signals() == ["scriptUnused"])
+    }
+
+    @Test func nonSpokenCardsDoNotFlagUnusedScript() {
+        for kind in ["screen", "recap", "coach", "followUps", "askThem"] {
+            var b = TraceBuilder()
+            let id = UUID()
+            b.add(TraceType.answerStart, at: 1, answer: id, ["kind": .string(kind)])
+            b.utterance(.me, "Something unrelated entirely", from: 2, to: 30)
+            b.add(TraceType.teleprompter, at: 31, answer: id, ["covered": 0, "total": 5])
+            #expect(!b.signals().contains("scriptUnused"))
+        }
+    }
+
+    @Test func establishedInterviewerChannelAllowsLongExplanations() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "Please explain.", from: 1, to: 8)
+        b.add(TraceType.audioSilent, at: 55, ["speaker": "interviewer", "state": "silent",
+                                             "since": .string(Tracer.formatTimestamp(b.at(10)))])
+        b.utterance(.me, "First part", from: 12, to: 35)
+        b.utterance(.me, "Second part", from: 40, to: 65)
+        b.utterance(.me, "Third part", from: 70, to: 90)
+        b.add(TraceType.audioSilent, at: 95, ["speaker": "interviewer", "state": "resumed"])
+        #expect(!b.signals().contains("silentChannel"))
+        b.events.removeLast()
+        b.add(TraceType.audioSilent, at: 150, ["speaker": "interviewer", "state": "resumed"])
+        #expect(b.signals().contains("silentChannel"))
     }
 
     @Test func confirmedPartialReadCountsTowardScriptUse() {

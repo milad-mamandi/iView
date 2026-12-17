@@ -82,6 +82,10 @@ struct TraceTimeline {
         return decoded.compactMap(\.value)
     }
 
+    func sessionDirective(at date: Date) -> String {
+        events.last(where: { $0.type == TraceType.contextDirective && $0.t <= date })?["text"]?.string ?? ""
+    }
+
     // MARK: Utterances
 
     /// Utterances rebuilt from final text and turn ends (turn ends are authoritative).
@@ -114,8 +118,9 @@ struct TraceTimeline {
 
     // MARK: Answers
 
-    /// Completed versions available when each answer began. Event order disambiguates equal timestamps.
-    func completedAnswersAtStart() -> [UUID: [CopilotAnswer]] {
+    /// Completed versions available when each answer's latest full plan was built.
+    /// Event order disambiguates equal timestamps; an in-place plan rebuild excludes its own draft.
+    func completedAnswersAtPlan() -> [UUID: [CopilotAnswer]] {
         var snapshots: [UUID: [CopilotAnswer]] = [:]
         var started: [UUID: CopilotAnswer] = [:]
         var completed: [CopilotAnswer] = []
@@ -131,6 +136,9 @@ struct TraceTimeline {
                 answer.createdAt = event.t
                 started[id] = answer
             case TraceType.answerUpdate:
+                if event["planRebuilt"]?.bool == true || event["splitTurn"]?.bool == true {
+                    snapshots[id] = completed.filter { $0.id != id }
+                }
                 if let question = event["question"]?.string { started[id]?.question = question }
             case TraceType.answerDone:
                 guard var answer = started[id], let full = text(event["full"]) else { continue }
@@ -187,6 +195,9 @@ struct TraceTimeline {
                 byID[id]?.verification = nil
                 // An early answer rewritten for the question as the interviewer finished it.
                 if let q = e["question"]?.string { byID[id]?.question = q }
+                if let mode = e["mode"]?.string.flatMap(InterviewMode.init(rawValue:)) { byID[id]?.mode = mode }
+                if let tier = e["tier"]?.string.flatMap(AnswerTier.init(rawValue:)) { byID[id]?.tier = tier }
+                if let model = e["model"]?.string { byID[id]?.model = model }
             case TraceType.answerRefine:
                 byID[id]?.verification = nil
                 if let i = e["instruction"]?.string { byID[id]?.refinements.append(i) }
