@@ -37,8 +37,11 @@ enum EarlyCheck {
         "want", "trying", "going", "like",
     ]
 
-    /// True when the speech in progress clearly cuts off mid-clause (trailing ellipsis, comma, dash, or
-    /// conjunction/preposition/article), so an early check should wait for the interviewer to finish.
+    private static let subordinateOpeners = ["while ", "although ", "unless ", "because ", "since "]
+
+    /// True when the speech in progress clearly cuts off mid-clause (trailing ellipsis, comma, dash,
+    /// conjunction/preposition/article, or an unclosed subordinate clause), so an early check should
+    /// wait for the interviewer to finish.
     static func endsIncomplete(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return true }
@@ -46,7 +49,16 @@ enum EarlyCheck {
         if let last = trimmed.last, ".?!。？！؟".contains(last) { return false }
         let lastWord = trimmed.split(whereSeparator: { $0.isWhitespace }).last
             .map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) } ?? ""
-        return trailingIncompleteWords.contains(lastWord)
+        if trailingIncompleteWords.contains(lastWord) { return true }
+        let trailingClause = trimmed.lastIndex(where: { ".?!。？！؟".contains($0) })
+            .map { String(trimmed[trimmed.index(after: $0)...]) } ?? trimmed
+        let lowerClause = trailingClause.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !lowerClause.contains(","),
+           subordinateOpeners.contains(where: { lowerClause.hasPrefix($0) })
+           || (lowerClause.hasPrefix("if ") && QuestionDetector.heuristicScore(lowerClause) < QuestionDetector.questionScore) {
+            return true
+        }
+        return false
     }
 
     /// Whether a turn's speech so far, `duration` after its first words, is due a check (the time between

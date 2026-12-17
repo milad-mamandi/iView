@@ -134,8 +134,8 @@ enum STTKeyterms {
     }
 
     private static func isMixedOrSymbolicTech(_ s: String) -> Bool {
+        if s.contains("#") || s.contains("++") { return s.contains(where: \.isLetter) }
         guard s.filter(\.isLetter).count >= 2 else { return false }
-        if s.contains("#") || s.contains("++") { return true }
         if s.contains("."), !s.hasSuffix(".") {
             let lower = s.lowercased()
             if lower.hasSuffix(".js") || lower.hasSuffix(".ts") || lower.hasSuffix(".py") || lower.hasSuffix(".io") {
