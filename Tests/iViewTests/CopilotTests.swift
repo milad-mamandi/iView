@@ -251,4 +251,24 @@ struct EarlyCheckTests {
         let next = cut + " me through that?"
         #expect(EarlyCheck.newSpeech(next, since: cut) == "So can you walk me through that?")
     }
+
+    @Test func incompleteClausesWaitForMoreSpeechBeforeEarlyCheck() {
+        for partial in [
+            "So... But if you want...",
+            "If you want to guarantee that your Kafka message is processed one way or the other,",
+            "So, yeah, let me rephrase my question. While trying to process",
+            "How do you know what version of the",
+            "Can you tell me which Spring dependency you are using or",
+        ] {
+            #expect(EarlyCheck.endsIncomplete(partial), "\(partial)")
+            #expect(!EarlyCheck.isDue(partial, duration: 8, after: .init()), "\(partial)")
+        }
+        for complete in [
+            "So we run a payments platform that handles a lot of traffic at peak times",
+            "How do you make sure pods don't consume the same message?",
+        ] {
+            #expect(!EarlyCheck.endsIncomplete(complete), "\(complete)")
+            #expect(EarlyCheck.isDue(complete, duration: 8, after: .init()), "\(complete)")
+        }
+    }
 }

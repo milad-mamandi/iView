@@ -9,9 +9,10 @@ import Foundation
     static let noQuestion = #"{"needsAnswer": false, "question": "", "mode": "general", "isFollowUp": false}"#
     static let broken = "the model is down"
 
-    func decide(_ turn: String, transcript: String? = nil, last: String? = nil, answerNow: Bool = false, reply: String) async -> Detection {
+    func decide(_ turn: String, transcript: String? = nil, last: String? = nil, candidateResponded: Bool = false, answerNow: Bool = false, reply: String) async -> Detection {
         let llm = FakeLLM(delay: .zero, responder: { _, _ in reply })
-        let input = QuestionDetector.Input(turn: turn, transcript: transcript ?? "INTERVIEWER: \(turn)", lastQuestion: last)
+        let input = QuestionDetector.Input(turn: turn, transcript: transcript ?? "INTERVIEWER: \(turn)",
+                                           lastQuestion: last, candidateRespondedSinceLastAnswer: candidateResponded)
         return await QuestionDetector(llm: llm).decide(input, answerNow: answerNow)
     }
 
@@ -28,6 +29,28 @@ import Foundation
         #expect(await decide(Self.clear, last: "How did you scale the payments service", reply: Self.reply)
             == .repeatQuestion(question: Self.clear))
         #expect(await decide(Self.clear, last: "How did you scale the payments service", answerNow: true, reply: Self.reply) == answered)
+        // A re-ask after the candidate already gave a substantive turn is not suppressed as a repeat.
+        #expect(await decide(Self.clear, last: "How did you scale the payments service", candidateResponded: true, reply: Self.reply) == answered)
+    }
+
+    @Test func earlyDriftAndCandidateTurnReaskInput() {
+        #expect(!QuestionDetector.earlyDrift(
+            early: "How would you scale the read path?",
+            full: "How would you scale the read path, and what about writes?"
+        ))
+        #expect(QuestionDetector.earlyDrift(
+            early: "If you want to guarantee Kafka message delivery, how do you configure it?",
+            full: "While trying to process a consumer message, the database is down — how do you handle it?"
+        ))
+
+        let t0 = Date()
+        let ans = CopilotAnswer(kind: .answer, question: "Which version are you using?", mode: .technical, createdAt: t0)
+        let shortMe = Utterance(speaker: .me, text: "Sure, okay.", start: t0.addingTimeInterval(2), end: t0.addingTimeInterval(3))
+        let reask = Utterance(speaker: .interviewer, text: "How do you find out which version?", start: t0.addingTimeInterval(20), end: t0.addingTimeInterval(22))
+        #expect(!QuestionDetector.input(turn: reask, conversation: [shortMe, reask], answers: [ans]).candidateRespondedSinceLastAnswer)
+
+        let longMe = Utterance(speaker: .me, text: "First I look at the scanner finding and check whether it is direct.", start: t0.addingTimeInterval(4), end: t0.addingTimeInterval(15))
+        #expect(QuestionDetector.input(turn: reask, conversation: [shortMe, longMe, reask], answers: [ans]).candidateRespondedSinceLastAnswer)
     }
 
     @Test func askingForMoreIsNeverSkippedAsARepeat() async {

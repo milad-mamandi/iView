@@ -442,5 +442,85 @@ extension DataFolderTests {
         let update = try #require(timeline.answerUpdate(of: id))
         #expect(update.fromInstant && update.draft == opening && update.question.contains("three regions"))
     }
+
+    @Test func earlyAnswerReplacesWhenUnspokenAndModeChangesOrQuestionDrifts() async throws {
+        let host = TestHost()
+        let requests = Recorder<String>()
+        let firstQ = "How do you know what version to upgrade to?"
+        let finalQ = "How do you check which version of a Spring dependency JAR you are using?"
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            requests.add(req.messages.last?.text ?? "")
+            if req.system == QuestionDetector.systemPrompt {
+                let text = req.messages.last?.text ?? ""
+                if text.contains("JAR") {
+                    return #"{"needsAnswer": true, "question": "\#(finalQ)", "mode": "technical", "isFollowUp": false}"#
+                }
+                return #"{"needsAnswer": true, "question": "\#(firstQ)", "mode": "debugging", "isFollowUp": false}"#
+            }
+            return role == .fast ? "Check the version." : "Full script for \(req.messages.last?.text ?? "")."
+        })
+        let copilot = host.copilot()
+        host.transcript.apply(.final("When a scanner flags a library, how do you know what version to upgrade"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await waitUntil { copilot.answers.first?.status == .done }
+        let earlyID = copilot.answers[0].id
+        #expect(copilot.answers[0].mode == .debugging && copilot.answers[0].tier == .deep)
+
+        // Candidate hasn't spoken yet; final turn corrects mode to .technical -> replaces cleanly instead of staying in .debugging.
+        host.transcript.apply(.final("of the Spring dependency JAR you are using?"), from: .interviewer)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { copilot.answers.count == 2 && copilot.answers[1].status == .done }
+        #expect(copilot.answers[1].id != earlyID)
+        #expect(copilot.answers[1].mode == .technical && copilot.answers[1].tier == .balanced)
+        #expect(!requests.all.contains { $0.hasPrefix("THE FULL QUESTION") })
+    }
+
+    @Test func earlyAnswerReplacesOnTopicDriftAndUpdatesModeBidirectionallyWhenSpoken() async throws {
+        // 1. Unspoken drift replaces the answer cleanly even when mode stays the same.
+        let driftHost = TestHost()
+        driftHost.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if req.system == QuestionDetector.systemPrompt {
+                let text = req.messages.last?.text ?? ""
+                if text.contains("database is down") {
+                    return #"{"needsAnswer": true, "question": "When your Kafka consumer fails to write because the database is down, how do you handle it?", "mode": "technical", "isFollowUp": false}"#
+                }
+                return #"{"needsAnswer": true, "question": "How do you configure Kafka producer delivery guarantees?", "mode": "technical", "isFollowUp": false}"#
+            }
+            return role == .fast ? "Producer acks." : "Script."
+        })
+        let driftCopilot = driftHost.copilot()
+        driftHost.transcript.apply(.final("If you want to guarantee Kafka message delivery across services"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await waitUntil { driftCopilot.answers.first?.status == .done }
+        driftHost.transcript.apply(.final("when writing to the database while the database is down?"), from: .interviewer)
+        driftHost.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { driftCopilot.answers.count == 2 && driftCopilot.answers[1].status == .done }
+        #expect(driftCopilot.answers[1].question.contains("database is down"))
+
+        // 2. Spoken early answer still rewrites in place, and allows downgrading mode/tier from debugging -> technical.
+        let spokenHost = TestHost()
+        spokenHost.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if req.system == QuestionDetector.systemPrompt {
+                let text = req.messages.last?.text ?? ""
+                if text.contains("dependency JAR") {
+                    return #"{"needsAnswer": true, "question": "How do you check which version of a Spring dependency JAR you are using, and how with Maven?", "mode": "technical", "isFollowUp": false}"#
+                }
+                return #"{"needsAnswer": true, "question": "How do you check which version of a Spring dependency JAR you are using?", "mode": "debugging", "isFollowUp": false}"#
+            }
+            return role == .fast ? "Check Maven." : "- First check the Maven dependency tree in your pom."
+        })
+        let spokenCopilot = spokenHost.copilot()
+        spokenHost.transcript.apply(.final("How do you check which version of a Spring dependency"), from: .interviewer, at: Date().addingTimeInterval(-8))
+        try await waitUntil { spokenCopilot.answers.first?.status == .done }
+        #expect(spokenCopilot.answers[0].mode == .debugging && spokenCopilot.answers[0].tier == .deep)
+
+        // Candidate already started reading the bullet out loud.
+        spokenCopilot.heard("First check the Maven dependency tree in your pom", interim: false)
+        #expect(!spokenCopilot.covered.isEmpty)
+
+        spokenHost.transcript.apply(.final("JAR you are using, and how with Maven?"), from: .interviewer)
+        spokenHost.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { spokenCopilot.answers[0].question.contains("how with Maven") && spokenCopilot.answers[0].status == .done }
+        #expect(spokenCopilot.answers.count == 1)
+        #expect(spokenCopilot.answers[0].mode == .technical && spokenCopilot.answers[0].tier == .balanced)
+    }
 }
 }
