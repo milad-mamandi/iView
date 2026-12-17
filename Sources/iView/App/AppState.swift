@@ -14,7 +14,7 @@ extension Notification.Name {
 @Observable
 final class AppState {
     @ObservationIgnored private var suppressSettingsSave = false
-    @ObservationIgnored private var languageSwitchTask: Task<Void, Never>?
+    @ObservationIgnored var languageSwitchTask: Task<Void, Never>?
 
     var settings: AppSettings {
         didSet {

@@ -97,17 +97,7 @@ final class Transcript {
                 return
             }
             if open[speaker] == nil || !utterances.indices.contains(open[speaker]!) {
-                if let pending = interim.removeValue(forKey: speaker)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !pending.isEmpty {
-                    let start = min(heardSince.removeValue(forKey: speaker) ?? now, now)
-                    utterances.append(Utterance(speaker: speaker, text: pending, start: start, end: now))
-                    let idx = utterances.count - 1
-                    open[speaker] = idx
-                    Trace.log(TraceType.sttFinal, ["utterance": .id(utterances[idx].id), "speaker": .string(speaker.traceName),
-                                                   "text": .string(pending)])
-                } else {
-                    heardSince[speaker] = nil
-                    interim[speaker] = nil
+                if !promoteInterim(speaker, at: now) {
                     return
                 }
             } else {
@@ -153,19 +143,29 @@ final class Transcript {
         }
     }
 
+    /// Promotes pending interim text to an open final utterance and logs `stt.final`.
+    @discardableResult
+    private func promoteInterim(_ speaker: Speaker, at now: Date) -> Bool {
+        guard let pending = interim.removeValue(forKey: speaker)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !pending.isEmpty else {
+            heardSince[speaker] = nil
+            return false
+        }
+        let start = min(heardSince.removeValue(forKey: speaker) ?? now, now)
+        utterances.append(Utterance(speaker: speaker, text: pending, start: start, end: now))
+        let idx = utterances.count - 1
+        open[speaker] = idx
+        Trace.log(TraceType.sttFinal, ["utterance": .id(utterances[idx].id), "speaker": .string(speaker.traceName),
+                                       "text": .string(pending)])
+        return true
+    }
+
     /// Finalizes all open and held turns during teardown without invoking `onTurnEnd`.
     func finishOpenTurns(notify: Bool = false) {
         for speaker in Array(holds.keys) { resume(speaker) }
         let now = Date()
-        for (speaker, raw) in interim where open[speaker] == nil {
-            let pending = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !pending.isEmpty else { continue }
-            let start = min(heardSince.removeValue(forKey: speaker) ?? now, now)
-            utterances.append(Utterance(speaker: speaker, text: pending, start: start, end: now))
-            let idx = utterances.count - 1
-            open[speaker] = idx
-            Trace.log(TraceType.sttFinal, ["utterance": .id(utterances[idx].id), "speaker": .string(speaker.traceName),
-                                           "text": .string(pending)])
+        for speaker in Array(interim.keys) where open[speaker] == nil {
+            promoteInterim(speaker, at: now)
         }
         for speaker in Array(open.keys) { endTurn(speaker, notify: notify, at: now) }
         interim.removeAll()

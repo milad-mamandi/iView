@@ -101,7 +101,7 @@ final class Copilot {
     @ObservationIgnored private var retrieverProfile: Profile?
     private struct ProjectFingerprint: Equatable {
         var id: UUID
-        var indexedAt: Date
+        var loadedAt: Date
         var fileCount: Int
         var totalChars: Int
     }
@@ -177,7 +177,7 @@ final class Copilot {
     /// trace so replay rebuilds later answers from the same context.
     private func adopt(_ p: Profile?, projects: [ProjectContext], forceProfile: Bool = false, forceProjects: Bool = false, trace: Bool = true) {
         let profileChanged = forceProfile || p != retrieverProfile
-        let projectPrints = projects.map { ProjectFingerprint(id: $0.id, indexedAt: $0.indexedAt, fileCount: $0.files.count, totalChars: $0.totalChars) }
+        let projectPrints = projects.map { ProjectFingerprint(id: $0.id, loadedAt: $0.loadedAt, fileCount: $0.files.count, totalChars: $0.totalChars) }
         let projectsChanged = forceProjects || projectPrints != retrieverProjectFingerprints
         guard profileChanged || projectsChanged else { return }
         retriever = Retriever(profile: p, projects: projects)
@@ -252,11 +252,15 @@ final class Copilot {
     }
 
     private func detect(_ trigger: DetectionTrigger, turn: Utterance?) {
-        if trigger == .earlyCheck, askTask != nil { return }
+        if trigger != .answerNow, askTask != nil { return }
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
-        if trigger == .answerNow { early = nil } // Answer now takes the turn over from an early answer
+        if trigger == .answerNow {
+            askTask?.cancel()
+            askTask = nil
+            early = nil
+        } // Answer now takes the turn over from a pending typed question or early answer
         // At the end of a turn answered early, detection decides the whole turn as if the early answer
         // weren't there (replay does the same); `settle` then keeps or rewrites that answer.
         let answeredEarly = trigger == .turnEnd ? early.flatMap { $0.turn == turn?.id ? $0 : nil } : nil
@@ -439,8 +443,7 @@ final class Copilot {
 
         var started: [(purpose: LLMPurpose, task: Task<Void, Never>)] = []
         if let ready {
-            let opener = ready.answer.components(separatedBy: "\n\n")
-                .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ready.answer
+            let opener = Self.conciseOpener(from: ready.answer)
             mutate(answer.id) { $0.instant = opener }
             Trace.log(TraceType.answerReady, answerID: answer.id, ["prompt": .string(ready.prompt), "live": .bool(ready.live)])
         }
@@ -870,6 +873,33 @@ final class Copilot {
     }
 
     // MARK: Helpers
+
+    private static func conciseOpener(from text: String) -> String {
+        let para = text.components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard para.count > 260 else { return para }
+        let cap = para.index(para.startIndex, offsetBy: 260)
+        var sentences = 0
+        var i = para.startIndex
+        while i < cap {
+            let ch = para[i]
+            let next = para.index(after: i)
+            if (ch == "." || ch == "!" || ch == "?"), (next == para.endIndex || para[next].isWhitespace) {
+                sentences += 1
+                let len = para.distance(from: para.startIndex, to: next)
+                if sentences >= 2 || len >= 140 {
+                    if len >= 60 { return String(para[..<next]) }
+                }
+            }
+            i = next
+        }
+        let fallbackCap = para.index(para.startIndex, offsetBy: 240)
+        if let space = para[..<fallbackCap].lastIndex(where: \.isWhitespace) {
+            return String(para[..<space]) + "…"
+        }
+        return String(para[..<fallbackCap]) + "…"
+    }
 
     nonisolated static func sentence(containing fragment: String, in text: String) -> String? {
         guard let r = text.range(of: fragment) else { return nil }

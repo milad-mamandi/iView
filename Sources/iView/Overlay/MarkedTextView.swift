@@ -55,11 +55,11 @@ struct MarkedTextView: View {
                                            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
             ?? AttributedString(marked)
         var out = AttributedString()
-        var activeKind: MarkedText.Segment.Kind = .plain
+        var activeKind: MarkedText.Kind = .plain
         for run in parsed.runs {
             let slice = String(parsed[run.range].characters)
             var buffer = ""
-            func flush(_ kind: MarkedText.Segment.Kind) {
+            func flush(_ kind: MarkedText.Kind) {
                 guard !buffer.isEmpty else { return }
                 var piece = AttributedString(buffer, attributes: run.attributes)
                 piece.foregroundColor = switch kind {

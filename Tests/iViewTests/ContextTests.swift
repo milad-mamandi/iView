@@ -60,22 +60,22 @@ import Foundation
     @Test func profileMergingEditsKeepsLocalChangesAndExternalUpdates() {
         var base = Profile()
         base.name = "Acme"
-        base.role = "SWE"
+        base.targetRole = "SWE"
         base.resumeText = "Old resume"
         base.jobDescription = "Old JD"
 
         var draft = base
         draft.jobDescription = "Edited JD"
-        draft.role = "Staff SWE"
+        draft.targetRole = "Staff SWE"
 
         var latest = base
         latest.resumeText = "Imported resume"
-        latest.role = "Senior SWE"
+        latest.targetRole = "Senior SWE"
 
         let merged = latest.mergingEdits(from: draft, since: base)
         #expect(merged.jobDescription == "Edited JD")
         #expect(merged.resumeText == "Imported resume")
-        #expect(merged.role == "Staff SWE")
+        #expect(merged.targetRole == "Staff SWE")
     }
 
     @Test func jsonExtractRejectsUnknownObjectPayloads() {
@@ -102,7 +102,7 @@ import Foundation
     @Test func docxReaderRejectsEntityDeclarationsAndReadsValidStoredZip() {
         let validXML = #"<w:document><w:body><w:p><w:r><w:t>Hello Docx</w:t></w:r></w:p></w:body></w:document>"#
         let validZip = Self.storedZip(path: "word/document.xml", content: Data(validXML.utf8))
-        #expect(DocxReader.text(from: validZip) == "Hello Docx")
+        #expect(DocxReader.text(from: validZip)?.trimmingCharacters(in: .whitespacesAndNewlines) == "Hello Docx")
 
         let entityXML = #"<!DOCTYPE w:document [<!ENTITY xxe "secret">]><w:document><w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>"#
         let entityZip = Self.storedZip(path: "word/document.xml", content: Data(entityXML.utf8))

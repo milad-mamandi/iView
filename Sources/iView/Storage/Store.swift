@@ -184,4 +184,26 @@ extension Store {
             return true
         }
     }
+
+    /// Atomically writes `data` to `target` via a new `0o600` temp file (no world-readable window).
+    static func writePrivateAtomic(_ data: Data, to target: URL, tempPrefix: String? = nil) throws {
+        let dir = target.deletingLastPathComponent()
+        let tmp = dir.appendingPathComponent(".\(tempPrefix ?? target.lastPathComponent)-\(UUID().uuidString).tmp")
+        let fd = open(tmp.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        let ok = writeAllPOSIX(fd, data)
+        let writeErr = ok ? 0 : (errno != 0 ? errno : EIO)
+        let closeErr = close(fd) == 0 ? 0 : (errno != 0 ? errno : EIO)
+        if !ok || closeErr != 0 {
+            unlink(tmp.path)
+            throw POSIXError(POSIXErrorCode(rawValue: writeErr != 0 ? writeErr : closeErr) ?? .EIO)
+        }
+        guard rename(tmp.path, target.path) == 0 else {
+            let err = errno != 0 ? errno : EIO
+            unlink(tmp.path)
+            throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EIO)
+        }
+    }
 }

@@ -73,7 +73,7 @@ struct AnswerPrompt {
             }
             out += p.brief() + "\n"
             out += PromptLibrary.storiesBlock(p.stories) + "\n"
-            out += PromptLibrary.docsBlock(p.extraDocs, maxChars: 8_000) + "\n"
+            out += PromptLibrary.docsBlock(p.extraDocs, maxChars: PromptLibrary.maxAnswerExtraDocsChars) + "\n"
             if let pitch = p.prep?.pitch, !pitch.isEmpty { out += "## PREPARED PITCH\n\(pitch)\n" }
         } else {
             out += "## CANDIDATE PROFILE\n(No resume or job description loaded. Infer a plausible, consistent background from the conversation.)\n"

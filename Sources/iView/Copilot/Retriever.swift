@@ -16,24 +16,24 @@ struct Retriever {
     init(profile: Profile?, projects: [ProjectContext] = []) {
         var c: [Chunk] = []
         if let profile {
-            // `AnswerPrompt.system()` already includes the leading 24k resume, 12k JD, 6k company
-            // notes, 6k stories, and 8k extraDocs; only index overflow tails plus unincluded material.
-            if profile.resumeText.count > 24_000 {
-                c += Self.split(String(profile.resumeText.dropFirst(24_000)), source: "Resume (continued)")
+            // `AnswerPrompt.system()` already includes the leading brief and story/doc budgets;
+            // only index overflow tails plus unincluded material.
+            if profile.resumeText.count > Profile.maxResumeBriefChars {
+                c += Self.split(String(profile.resumeText.dropFirst(Profile.maxResumeBriefChars)), source: "Resume (continued)")
             }
-            if profile.jobDescription.count > 12_000 {
-                c += Self.split(String(profile.jobDescription.dropFirst(12_000)), source: "Job description (continued)")
+            if profile.jobDescription.count > Profile.maxJDBriefChars {
+                c += Self.split(String(profile.jobDescription.dropFirst(Profile.maxJDBriefChars)), source: "Job description (continued)")
             }
-            if profile.companyNotes.count > 6_000 {
-                c += Self.split(String(profile.companyNotes.dropFirst(6_000)), source: "Company notes (continued)")
+            if profile.companyNotes.count > Profile.maxCompanyNotesBriefChars {
+                c += Self.split(String(profile.companyNotes.dropFirst(Profile.maxCompanyNotesBriefChars)), source: "Company notes (continued)")
             }
             var docChars = "## EXTRA DOCUMENTS\n".count
             for d in profile.extraDocs {
                 let headerLen = "### \(d.name)\n".count
-                if docChars >= 8_000 {
+                if docChars >= PromptLibrary.maxAnswerExtraDocsChars {
                     c += Self.split(d.text, source: d.name)
                 } else {
-                    let prefixBudget = max(0, 8_000 - docChars)
+                    let prefixBudget = max(0, PromptLibrary.maxAnswerExtraDocsChars - docChars)
                     if d.text.count > prefixBudget {
                         c += Self.split(String(d.text.dropFirst(prefixBudget)), source: "\(d.name) (continued)")
                     }
@@ -44,7 +44,7 @@ struct Retriever {
             var storyChars = "## STORY BANK\n".count
             for s in profile.stories {
                 let line = "- " + s.asText + "\n"
-                if storyChars + line.count > 6_000 {
+                if storyChars + line.count > PromptLibrary.maxStoriesChars {
                     c.append(Chunk(source: "Story: \(s.title)", text: s.asText))
                 }
                 storyChars += line.count

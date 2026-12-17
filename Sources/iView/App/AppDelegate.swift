@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = state.overlayHidden
             _ = state.clickThrough
             _ = state.focusMode
+            _ = state.stealthChecking
             _ = state.isRunning
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -59,9 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.clickThrough = state.clickThrough
         clickThroughMenuItem?.state = state.clickThrough ? .on : .off
         focusModeMenuItem?.state = state.focusMode ? .on : .off
-        if !state.stealthChecking, state.overlayHidden != lastAppliedOverlayHidden {
-            lastAppliedOverlayHidden = state.overlayHidden
-            if state.overlayHidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
+        if !state.stealthChecking {
+            let shouldShow = !state.overlayHidden
+            if state.overlayHidden != lastAppliedOverlayHidden || overlay.isVisible != shouldShow {
+                lastAppliedOverlayHidden = state.overlayHidden
+                if state.overlayHidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
+            }
         }
         windows.refreshDockPresence()
     }

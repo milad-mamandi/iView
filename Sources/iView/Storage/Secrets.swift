@@ -166,7 +166,7 @@ enum Secrets {
                     if loaded.needsBackup {
                         let aside = fileURL.appendingPathExtension("unreadable-" + UUID().uuidString)
                         guard let original = try? Data(contentsOf: fileURL),
-                              writePrivateFile(original, at: aside.path) == 0 else {
+                              (try? Store.writePrivateAtomic(original, to: aside)) != nil else {
                             Log.error(.storage, "Unable to preserve damaged credentials")
                             return false
                         }
@@ -191,35 +191,15 @@ enum Secrets {
 
     /// Writes through a 0600 temp file renamed into place, so the keys are never briefly readable by others.
     private static func write(_ file: SecretsFile) -> Bool {
-        let tmp = fileURL.deletingLastPathComponent().appendingPathComponent(".secrets-\(UUID().uuidString).tmp")
         do {
             let data = try Store.encoder.encode(file)
-            let err = writePrivateFile(data, at: tmp.path)
-            guard err == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: err) ?? .EIO)
-            }
-            guard rename(tmp.path, fileURL.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            try Store.writePrivateAtomic(data, to: fileURL, tempPrefix: "secrets")
             cache = nil
             return true
         } catch {
-            try? FileManager.default.removeItem(at: tmp)
             Log.error(.storage, "Failed to save secrets.json: \(error.localizedDescription)")
             return false
         }
-    }
-
-    /// Creates a new 0600 file exclusively and writes all bytes, avoiding any world-readable window.
-    private static func writePrivateFile(_ data: Data, at path: String) -> Int32 {
-        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else { return errno != 0 ? errno : EIO }
-        let ok = Store.writeAllPOSIX(fd, data)
-        let writeErr = ok ? 0 : (errno != 0 ? errno : EIO)
-        let closeErr = close(fd) == 0 ? 0 : (errno != 0 ? errno : EIO)
-        if !ok || closeErr != 0 {
-            unlink(path)
-            return writeErr != 0 ? writeErr : closeErr
-        }
-        return 0
     }
 }
 

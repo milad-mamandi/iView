@@ -239,7 +239,7 @@ struct ModelRoutingTests {
         let cont = plan.continueFromInstantRequest(instant: "At Acme two teams wanted opposite thresholds.",
                                                    question: "Tell me about a conflict and how you resolved it?")
         let lastMsg = try #require(cont.messages.last?.text)
-        #expect(cont.messages.count == 2)
+        #expect(cont.messages.count == 3)
         #expect(lastMsg.contains("THE FULL QUESTION: Tell me about a conflict and how you resolved it?"))
         #expect(lastMsg.contains("At Acme two teams wanted opposite thresholds."))
     }

@@ -32,7 +32,7 @@ enum InterviewPhase: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .opening: [.smallTalk, .screening, .general].contains(mode)
         case .introduction: [.screening, .general, .smallTalk].contains(mode)
-        case .background: [.motivation, .resumeDeepDive, .behavioral, .screening, .culture, .general].contains(mode)
+        case .background: mode != .smallTalk && mode.getsInstantLine
         case .logistics: [.screening, .salary, .general].contains(mode)
         case .curveballs: [.behavioral, .motivation, .culture, .screening, .resumeDeepDive, .general].contains(mode)
         case .closing: [.reverseQuestions, .smallTalk, .screening, .general].contains(mode)

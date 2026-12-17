@@ -368,8 +368,10 @@ extension DataFolderTests {
     }
 
     @Test func continueFromInstantUsesValidAlternatingRoles() {
-        let prompt = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", lastInterviewerLine: "")
-        let plan = prompt.plan(question: "How would you scale?", mode: .systemDesign, kind: .answer, isFollowUp: false)
+        let prompt = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "",
+                                  lastInterviewerLine: "", retriever: Retriever(profile: nil))
+        let plan = prompt.plan(question: "How would you scale?", mode: .systemDesign, kind: .answer,
+                               isFollowUp: false, previousTier: nil)
         let req = plan.continueFromInstantRequest(instant: "First line.", question: "How would you scale globally?")
         #expect(req.messages.map(\.role) == [.user, .assistant, .user])
         #expect(req.messages[1].text == "First line.")
@@ -611,6 +613,24 @@ extension DataFolderTests {
 
         c.navigateAnswer(1)
         #expect(c.currentIndex == 1)
+    }
+
+    @Test func longSingleParagraphReadyAnswerIsCappedInInstantBlock() async throws {
+        var profile = Profile()
+        let longIntro = "I have spent the last eight years building distributed storage engines across cloud providers. "
+            + "Most recently I led a team of twelve engineers re-architecting our sharded consensus layer to cut failover latency in half. "
+            + "Before that I worked on streaming ETL pipelines processing over ten million events per second with strict ordering guarantees and zero data loss."
+        #expect(longIntro.count > 260)
+        profile.readyAnswers = [
+            ReadyAnswer(phase: .introduction, prompt: "Tell me about yourself", answer: longIntro),
+        ]
+        let host = TestHost()
+        host.sessionContext.profile = profile
+        let c = host.copilot()
+        c.startAnswer(question: "Tell me about yourself", mode: .motivation, isFollowUp: false)
+        try await waitUntil { c.answers.first?.status == .done }
+        let instant = c.answers.first?.instant ?? ""
+        #expect(!instant.isEmpty && instant.count <= 260 && instant.count < longIntro.count)
     }
 }
 }
