@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 struct CopilotAnswer: Identifiable, Codable, Hashable {
-    enum Kind: String, Codable { case answer, recap, followUps, askThem, screen }
+    enum Kind: String, Codable { case answer, recap, followUps, askThem, screen, coach }
     enum Status: String, Codable { case thinking, streaming, done, failed, cancelled }
 
     var id = UUID()
@@ -25,8 +25,8 @@ struct CopilotAnswer: Identifiable, Codable, Hashable {
     var walkthroughProject: String?
 
     var isActive: Bool { status == .thinking || status == .streaming }
-    var canRefine: Bool { (kind == .answer || kind == .screen) && (status == .done || (status == .failed && !full.isEmpty)) }
-    var canCopy: Bool { (kind == .answer || kind == .screen) && (status == .done || ((status == .cancelled || status == .failed) && !full.isEmpty)) }
+    var canRefine: Bool { (kind == .answer || kind == .screen || kind == .coach) && (status == .done || (status == .failed && !full.isEmpty)) }
+    var canCopy: Bool { (kind == .answer || kind == .screen || kind == .coach) && (status == .done || ((status == .cancelled || status == .failed) && !full.isEmpty)) }
     var supportsStages: Bool { mode == .systemDesign || kind == .screen }
 
     /// The verification note when the verifier found nothing to flag.
@@ -80,6 +80,20 @@ final class Copilot {
     var currentIndex: Int?
     private(set) var detecting = false
     var modeLock: InterviewMode?
+    private(set) var sessionDirective = ""
+    @ObservationIgnored private var protectedAnswerID: UUID?
+    @ObservationIgnored private var lastAutomatic: (answer: UUID, turn: Utterance, at: Date)?
+
+    func setSessionDirective(_ text: String) {
+        let directive = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard sessionDirective != directive else { return }
+        sessionDirective = directive
+        Trace.log(TraceType.contextDirective, ["text": .string(directive)])
+    }
+
+    private var userStreamActive: Bool {
+        answers.contains { $0.id == protectedAnswerID && $0.isActive }
+    }
     private(set) var ledger: [LedgerFact] = []
     private(set) var covered: Set<Int> = []
     private(set) var dimmed: Set<Int> = []
@@ -146,6 +160,9 @@ final class Copilot {
         noteTask = nil
         detectionNote = nil
         answers = []
+        sessionDirective = ""
+        protectedAnswerID = nil
+        lastAutomatic = nil
         plans = [:]
         early = nil
         turnChecks = nil
@@ -224,7 +241,7 @@ final class Copilot {
     /// `settle` keeps it or rewrites it for the whole question.
     func interviewerSpoke(at now: Date = Date()) {
         let s = host.copilotSettings
-        guard s.autoAnswer, s.earlyAnswers, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id
+        guard s.autoAnswer, s.earlyAnswers, !userStreamActive, let u = host.transcript.openUtterance(of: .interviewer), early?.turn != u.id
         else { return }
         var checks = turnChecks?.turn == u.id ? turnChecks! : TurnChecks(turn: u.id)
         guard EarlyCheck.isDue(u.text, duration: u.duration(until: now), after: checks.record, language: s.language) else { return }
@@ -252,7 +269,10 @@ final class Copilot {
     }
 
     private func detect(_ trigger: DetectionTrigger, turn: Utterance?) {
-        if trigger != .answerNow, askTask != nil { return }
+        if trigger != .answerNow, askTask != nil || userStreamActive {
+            logDetection(.skipped(.userStreamActive), turn: turn, trigger: trigger)
+            return
+        }
         if classifyTask != nil, detecting { Trace.log(TraceType.detectResult, ["action": "superseded"]) }
         classifyTask?.cancel()
         detecting = true
@@ -264,16 +284,20 @@ final class Copilot {
         // At the end of a turn answered early, detection decides the whole turn as if the early answer
         // weren't there (replay does the same); `settle` then keeps or rewrites that answer.
         let answeredEarly = trigger == .turnEnd ? early.flatMap { $0.turn == turn?.id ? $0 : nil } : nil
+        let candidateInterim = host.transcript.interim[.me] ?? ""
         let input = QuestionDetector.input(turn: turn, conversation: host.transcript.utterances,
                                            answers: answers.filter { $0.id != answeredEarly?.answer },
-                                           language: host.copilotSettings.language)
+                                           language: host.copilotSettings.language, isEarlyCheck: trigger == .earlyCheck, candidateInterim: candidateInterim)
         let detector = QuestionDetector(llm: host.llm)
         let started = Date()
-        Trace.log(TraceType.detectCall, trigger.traceFields.merging(["utterance": .id(turn?.id)]) { a, _ in a })
+        var callFields = trigger.traceFields.merging(["utterance": .id(turn?.id)]) { a, _ in a }
+        if !candidateInterim.isEmpty { callFields["candidateInterim"] = .string(candidateInterim) }
+        Trace.log(TraceType.detectCall, callFields)
         classifyTask = Task {
             let detection = await detector.decide(input, answerNow: trigger == .answerNow)
             guard !Task.isCancelled else { return }
-            if trigger != .answerNow && !host.copilotSettings.autoAnswer {
+            if trigger != .answerNow && (!host.copilotSettings.autoAnswer || userStreamActive) {
+                if userStreamActive { logDetection(.skipped(.userStreamActive), turn: turn, trigger: trigger) }
                 detecting = false
                 earlyCheckWanted = false
                 return
@@ -282,7 +306,7 @@ final class Copilot {
             switch trigger {
             case .earlyCheck:
                 // Mid-turn, only a question starts something; anything else waits for more speech, silently.
-                if case .answered(let question, let mode, let isFollowUp) = detection, let turn {
+                if case .answered(let question, let mode, let isFollowUp, _) = detection, let turn {
                     let id = startDetectedAnswer(question, mode, isFollowUp, trigger: .early)
                     early = EarlyAnswer(turn: turn.id, answer: id, question: question)
                     extra["answer"] = .id(id)
@@ -293,7 +317,16 @@ final class Copilot {
                 if let outcome { extra.merge(outcome.traceFields(earlyAnswer: answeredEarly!.answer)) { _, new in new } }
                 early = nil
             case .turnEnd, .answerNow:
-                extra["answer"] = .id(act(on: detection, answerNow: trigger == .answerNow))
+                if trigger == .turnEnd, let turn,
+                   let id = updateSplitTurn(turn, detection: detection) {
+                    extra["answer"] = .id(id)
+                    extra["splitTurnUpdate"] = .bool(true)
+                } else {
+                    extra["answer"] = .id(act(on: detection, answerNow: trigger == .answerNow))
+                }
+            }
+            if trigger != .answerNow, let turn, let id = extra["answer"]?.uuid {
+                lastAutomatic = (id, turn, Date())
             }
             logDetection(detection, turn: turn, trigger: trigger, extra)
             detecting = false
@@ -304,6 +337,34 @@ final class Copilot {
         }
     }
 
+    /// A pause can split one question across consecutive turn ends. Only merge before
+    /// the candidate starts answering, and when the new question carries the earlier content.
+    private func updateSplitTurn(_ turn: Utterance, detection: Detection) -> UUID? {
+        guard case .answered(let question, let mode, let isFollowUp, let continuation) = detection,
+              let previous = lastAutomatic, previous.turn.id != turn.id,
+              Date().timeIntervalSince(previous.at) <= 15,
+              let answer = answers.last, answer.id == previous.answer,
+              answer.status != .cancelled, answer.status != .failed else { return nil }
+        let words = host.transcript.utterances.filter { $0.speaker == .me && $0.end > answer.createdAt }
+            .reduce(0) { $0 + $1.text.split(whereSeparator: { $0.isWhitespace }).count }
+            + (host.transcript.interim[.me] ?? "").split(whereSeparator: { $0.isWhitespace }).count
+        guard words < QuestionDetector.minCandidateWordsForReask,
+              !QuestionDetector.asksForMore(turn.text) else { return nil }
+        let earlier = Set(Retriever.tokens(answer.question))
+        let updated = Set(Retriever.tokens(question))
+        let shared = earlier.intersection(updated).count
+        // A self-contained, separately asked follow-up can share vocabulary: require
+        // the earlier question to be substantially contained in the expanded wording.
+        let expanded = earlier.count >= 2 && shared >= 2 &&
+            Double(shared) / Double(earlier.count) >= 0.7 &&
+            (updated.count > earlier.count || QuestionDetector.parts(question) > QuestionDetector.parts(answer.question))
+        let fragment = TurnJoin.looksUnfinished(previous.turn.text) &&
+            !EarlyCheck.soundsLikeAQuestion(turn.text) && shared > 0
+        guard continuation ?? (expanded || fragment) else { return nil }
+        guard rewriteFromDraft(answer.id, for: question, mode: mode, isFollowUp: isFollowUp, splitTurn: true) else { return nil }
+        return answer.id
+    }
+
     /// Starts the answer to a detected question (in the locked mode, if there is one).
     private func startDetectedAnswer(_ question: String, _ mode: InterviewMode, _ isFollowUp: Bool, trigger: AnswerTrigger) -> UUID {
         startAnswer(question: question, mode: modeLock ?? mode, isFollowUp: isFollowUp, trigger: trigger, detectedMode: mode)
@@ -312,7 +373,7 @@ final class Copilot {
     /// Acts on a turn's decision: answers, or says why not. Returns the answer started, if any.
     private func act(on detection: Detection, answerNow: Bool) -> UUID? {
         switch detection {
-        case .answered(let question, let mode, let isFollowUp):
+        case .answered(let question, let mode, let isFollowUp, _):
             return startDetectedAnswer(question, mode, isFollowUp, trigger: answerNow ? .answerNow : .auto)
         case .fallback(let question, let error):
             host.show(.warning, "Question detection failed: \(error)")
@@ -344,7 +405,7 @@ final class Copilot {
         guard let a = answers.first(where: { $0.id == e.answer }), a.status != .cancelled, a.status != .failed else {
             return (act(on: detection, answerNow: false), nil)
         }
-        guard case .answered(let question, let mode, let isFollowUp) = detection else { return (e.answer, .kept) }
+        guard case .answered(let question, let mode, let isFollowUp, _) = detection else { return (e.answer, .kept) }
         let effectiveMode = modeLock ?? mode
         let hasSpoken = a.id == current?.id && (!covered.isEmpty || !readThrough.isEmpty || spokenPhrase != nil)
         let modeChanged = modeLock == nil && effectiveMode != a.mode
@@ -383,12 +444,22 @@ final class Copilot {
         detecting = true
         let detector = QuestionDetector(llm: host.llm)
         askTask = Task {
-            let r = try? await detector.classify(transcript: "INTERVIEWER: \(q)", lastQuestion: nil, answerNow: true)
+            let r = try? await detector.classify(turn: q, transcript: Transcript.format(host.transcript.utterances, interim: [.me: host.transcript.interim[.me] ?? ""], maxChars: QuestionDetector.transcriptChars),
+                                                 lastQuestion: answers.last { $0.kind == .answer }?.question, answerNow: true)
             guard !Task.isCancelled else { return }
             askTask = nil
             detecting = false
             startAnswer(question: q, mode: r?.interviewMode ?? .general, isFollowUp: false, trigger: .typed)
         }
+    }
+
+    /// Direct guidance for the candidate, using conversation and past answer/screen cards.
+    func coach(_ text: String) {
+        let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !request.isEmpty else { return }
+        Trace.log(TraceType.uiAction, ["action": "coach", "text": .string(request)])
+        startAnswer(question: request, mode: .general, isFollowUp: false, kind: .coach,
+                    trigger: .typed, includeModePlaybook: false)
     }
 
     // MARK: Answering
@@ -399,7 +470,7 @@ final class Copilot {
                      trigger: AnswerTrigger = .manual, detectedMode: InterviewMode? = nil,
                      budgetOverride: RequestBudget? = nil, includeModePlaybook: Bool = true,
                      screenWasRegion: Bool = false, walkthroughProject: String? = nil) -> UUID {
-        if trigger == .manual || trigger == .screen {
+        if trigger == .manual || trigger == .screen || trigger == .typed {
             classifyTask?.cancel()
             askTask?.cancel()
             askTask = nil
@@ -409,7 +480,9 @@ final class Copilot {
             earlyCheckWanted = false
             detecting = false
         }
+        if !trigger.isAutomatic { lastAutomatic = nil }
         var answer = CopilotAnswer(kind: kind, question: question, mode: mode)
+        protectedAnswerID = trigger == .screen || trigger == .typed ? answer.id : nil
         cancelActiveAnswers(supersededBy: answer.id)
         logTeleprompter()
         let context = host.sessionContext
@@ -418,7 +491,7 @@ final class Copilot {
         answer.screenWasRegion = screenWasRegion
         answer.walkthroughProject = walkthroughProject
         // A prepared answer that matches the question shows instantly as the first line (not before a quiz or task answer).
-        let ready = kind == .answer && extra == nil && mode.getsInstantLine
+        let ready = kind == .answer && extra == nil && sessionDirective.isEmpty && mode.getsInstantLine
             ? ReadyAnswers.match(question, in: readyAnswers, mode: mode) : nil
         let plan = answerPrompt(host.copilotSettings).plan(question: question, mode: mode, kind: kind, isFollowUp: isFollowUp,
                                                    previousTier: answers.last { $0.kind == .answer }?.tier, extra: extra,
@@ -431,6 +504,9 @@ final class Copilot {
             "isFollowUp": .bool(isFollowUp), "trigger": .string(trigger.rawValue), "screenshots": .n(images.count),
             "modeLocked": .bool(modeLock != nil), "tier": .string(plan.tier.rawValue), "model": .s(answer.model),
         ]
+        if let candidateInterim = host.transcript.interim[.me], !candidateInterim.isEmpty {
+            startData["candidateInterim"] = .string(candidateInterim)
+        }
         if let walkthroughProject { startData["walkthroughProject"] = .string(walkthroughProject) }
         Trace.log(TraceType.answerStart, answerID: answer.id, startData)
         answers.append(answer)
@@ -464,6 +540,8 @@ final class Copilot {
         let previous = answers[i].full
         guard !previous.isEmpty else { return }
         if early?.answer == id { early = nil }
+        protectedAnswerID = id
+        lastAutomatic = nil
         Trace.log(TraceType.answerRefine, answerID: id, ["instruction": .string(instruction), "previous": Trace.blob(previous)])
         logTeleprompter()
         answers[i].refinements.append(instruction)
@@ -474,18 +552,22 @@ final class Copilot {
     /// Rewrites an early answer for the question as the interviewer finished it, from its draft so far
     /// (one still streaming stops first), or from its instant opening if the full answer hasn't started yet.
     /// Returns false when neither has text yet.
-    private func rewriteFromDraft(_ id: UUID, for question: String, mode: InterviewMode, isFollowUp: Bool) -> Bool {
+    private func rewriteFromDraft(_ id: UUID, for question: String, mode: InterviewMode, isFollowUp: Bool, splitTurn: Bool = false) -> Bool {
         guard let i = answers.firstIndex(where: { $0.id == id }), var plan = plans[id],
-              !answers[i].full.isEmpty || !answers[i].instant.isEmpty else { return false }
+              splitTurn || !answers[i].full.isEmpty || !answers[i].instant.isEmpty else { return false }
         let draft = answers[i].full
         let effectiveMode = modeLock ?? mode
         let modeChanged = modeLock == nil && effectiveMode != answers[i].mode
-        if modeChanged || isFollowUp {
-            let upgraded = answerPrompt(host.copilotSettings).plan(
+        if modeChanged || isFollowUp || splitTurn {
+            var prompt = answerPrompt(host.copilotSettings)
+            prompt.ledger = LedgerBuilder.ledger(before: .distantFuture,
+                answers: answers.filter { $0.id != id && ($0.status == .done || ($0.status == .failed && !$0.full.isEmpty)) },
+                profile: host.sessionContext.profile)
+            let upgraded = prompt.plan(
                 question: question, mode: effectiveMode, kind: .answer,
                 isFollowUp: isFollowUp, previousTier: modeChanged ? nil : plan.tier
             )
-            if modeChanged || upgraded.tier > plan.tier {
+            if modeChanged || upgraded.tier > plan.tier || splitTurn {
                 plan = upgraded
                 plans[id] = plan
                 answers[i].mode = effectiveMode
@@ -499,12 +581,21 @@ final class Copilot {
             "previous": Trace.blob(opening),
             "partial": .bool(draft.isEmpty ? true : answers[i].isActive),
         ]
-        if draft.isEmpty { fields["fromInstant"] = .bool(true) }
+        if draft.isEmpty && !opening.isEmpty { fields["fromInstant"] = .bool(true) }
+        if splitTurn { fields["splitTurn"] = .bool(true) }
+        fields["mode"] = .string(answers[i].mode.rawValue)
+        fields["tier"] = .s(answers[i].tier?.rawValue)
+        fields["model"] = .s(answers[i].model)
+        fields["isFollowUp"] = .bool(isFollowUp)
+        if let candidateInterim = host.transcript.interim[.me], !candidateInterim.isEmpty {
+            fields["candidateInterim"] = .string(candidateInterim)
+        }
         Trace.log(TraceType.answerUpdate, answerID: id, fields)
         answers[i].question = question
-        let request = draft.isEmpty
-            ? plan.continueFromInstantRequest(instant: opening, question: question)
-            : plan.updateRequest(draft: draft, question: question)
+        let request: LLMRequest
+        if opening.isEmpty { request = plan.full }
+        else if draft.isEmpty { request = plan.continueFromInstantRequest(instant: opening, question: question) }
+        else { request = plan.updateRequest(draft: draft, question: question) }
         rewrite(id, request: request, purpose: .update, keepingDraft: draft.isEmpty ? nil : draft)
         return true
     }
@@ -719,12 +810,17 @@ final class Copilot {
     var readyAnswers: [ReadyAnswer] { host.sessionContext.readyAnswers }
 
     /// The live context for answer prompts (see `AnswerPrompt`, shared with replay). The conversation
-    /// holds finished lines only, like detection's, so replay can rebuild it exactly from the trace.
+    /// includes finished lines and the candidate interim at request start (captured in the trace).
     func answerPrompt(_ s: AppSettings) -> AnswerPrompt {
         let context = host.sessionContext
-        return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: host.transcript.formatted(maxChars: AnswerPrompt.conversationChars, includeInterim: false),
+        let candidateInterim = host.transcript.interim[.me].map { [Speaker.me: $0] } ?? [:]
+        let history = answers.suffix(5).filter { !$0.full.isEmpty }.map {
+            "\($0.kind.rawValue.uppercased()): \($0.question)\n\($0.full.prefix(2_000))"
+        }.joined(separator: "\n\n")
+        return AnswerPrompt(profile: context.profile, settings: s, ledger: ledger, conversation: Transcript.format(host.transcript.utterances, interim: candidateInterim, maxChars: AnswerPrompt.conversationChars),
                      lastInterviewerLine: host.transcript.lastUtterance(of: .interviewer)?.text ?? "", retriever: retriever,
-                     rightNow: context.localFacts?.promptBlock() ?? "", projects: context.projects)
+                     rightNow: context.localFacts?.promptBlock() ?? "", projects: context.projects,
+                     sessionDirective: sessionDirective, answerHistory: history)
     }
 
     // MARK: Navigation & teleprompter

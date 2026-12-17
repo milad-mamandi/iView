@@ -85,12 +85,12 @@ struct TranscriptImportTests {
     }
 
     @Test func earlyChecksFollowTheLiveRules() {
-        // 40 words over 12 s with no question in them: checked once at 5 s, never again.
+        // 40 words over 12 s with no question in them: no early check.
         let words = (0..<40).map { W(text: "word\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.25, speaker: "i") }
-        #expect(TranscriptImport.earlyChecks(.init(speaker: .interviewer, words: words)) == 1)
-        // A question after the first check earns another, at least 3 s later (8 s).
+        #expect(TranscriptImport.earlyChecks(.init(speaker: .interviewer, words: words)) == 0)
+        // A completed question earns the first check.
         let asked = words.prefix(20) + say("i", "So how would you scale it?", at: 6.5)
-        #expect(TranscriptImport.earlyChecks(.init(speaker: .interviewer, words: Array(asked))) == 2)
+        #expect(TranscriptImport.earlyChecks(.init(speaker: .interviewer, words: Array(asked))) == 1)
         // Fewer than 10 words by the time the turn ends: none.
         #expect(TranscriptImport.earlyChecks(.init(speaker: .interviewer, words: say("i", "Well so um", at: 0) + say("i", "okay then", at: 6))) == 0)
     }

@@ -43,7 +43,7 @@ struct EvalRunner {
             let d = await QuestionDetector(llm: llm).decide(c.detectionInput, answerNow: false)
             var pass = c.shouldAnswer.map { d.answers == $0 } ?? true
             var why = "expected \(c.shouldAnswer == false ? "no answer" : "an answer"), got \(d.text)"
-            if pass, case .answered(let q, let m, _) = d {
+            if pass, case .answered(let q, let m, _, _) = d {
                 if let mode = c.expectedMode, m != InterviewMode.from(mode) {
                     pass = false; why += "; expected mode \(mode)"
                 }

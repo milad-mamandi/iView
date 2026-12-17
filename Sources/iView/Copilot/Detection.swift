@@ -7,7 +7,7 @@ import Foundation
 /// back by `init?(event:)`, which also understands traces written before this type existed.
 enum Detection: Equatable, Sendable {
     enum SkipReason: String, Sendable {
-        case autoAnswerOff, trivial, lowScore, emptyTranscript
+        case autoAnswerOff, trivial, lowScore, emptyTranscript, userStreamActive
     }
 
     /// Not sent to the model (or nothing to send).
@@ -16,7 +16,7 @@ enum Detection: Equatable, Sendable {
     case noQuestion
     /// The same question as the most recent answer's, so it isn't answered again.
     case repeatQuestion(question: String)
-    case answered(question: String, mode: InterviewMode, isFollowUp: Bool)
+    case answered(question: String, mode: InterviewMode, isFollowUp: Bool, continuesPreviousQuestion: Bool? = nil)
     /// The model failed, but the turn plainly asked something (or Answer now was pressed): answer the turn as said.
     case fallback(question: String, error: String)
     case failed(String)
@@ -36,7 +36,7 @@ enum Detection: Equatable, Sendable {
         case .skipped(let r): "skipped (\(r.rawValue))"
         case .noQuestion: "no question"
         case .repeatQuestion: "repeat of the last question"
-        case .answered(let q, let m, _): "answered “\(q)” [\(m.rawValue)]"
+        case .answered(let q, let m, _, _): "answered “\(q)” [\(m.rawValue)]"
         case .fallback(let q, let e): "answered “\(q)” after detection failed (\(e))"
         case .failed(let e): "failed: \(e)"
         case .unknown: "not recorded"
@@ -65,9 +65,10 @@ extension Detection {
             (TraceType.detectResult, ["action": "noQuestion", "needsAnswer": false])
         case .repeatQuestion(let q):
             (TraceType.detectResult, ["action": "similarToLast", "needsAnswer": true, "question": .string(q)])
-        case .answered(let q, let m, let followUp):
+        case .answered(let q, let m, let followUp, let continuation):
             (TraceType.detectResult, ["action": "answered", "needsAnswer": true, "question": .string(q),
-                                      "mode": .string(m.rawValue), "isFollowUp": .bool(followUp)])
+                                      "mode": .string(m.rawValue), "isFollowUp": .bool(followUp),
+                                      "continuesPreviousQuestion": continuation.map(TraceValue.bool) ?? .null])
         case .fallback(let q, let e):
             (TraceType.detectError, ["error": .string(e), "question": .string(q)])
         case .failed(let e):
@@ -94,7 +95,7 @@ extension Detection {
             switch e["action"]?.string {
             case "answered":
                 self = .answered(question: e["question"]?.string ?? "", mode: InterviewMode.from(e["mode"]?.string),
-                                 isFollowUp: e["isFollowUp"]?.bool ?? false)
+                                 isFollowUp: e["isFollowUp"]?.bool ?? false, continuesPreviousQuestion: e["continuesPreviousQuestion"]?.bool)
             case "noQuestion": self = .noQuestion
             case "similarToLast": self = .repeatQuestion(question: e["question"]?.string ?? "")
             case "emptyTranscript": self = .skipped(.emptyTranscript)
@@ -120,10 +121,11 @@ extension Detection {
             case .lowScore: "didn't look like a question"
             case .trivial: "just an acknowledgement"
             case .autoAnswerOff: "auto-answer was off"
+            case .userStreamActive: "candidate requested a response already streaming"
             case .emptyTranscript: "nothing transcribed yet"
             }
             return "Skipped without asking the model: \(reason) (heuristic score \(String(format: "%.2f", e["score"]?.double ?? 0)))"
-        case .answered(let q, let m, _)?: return "Answered as “\(q)” (\(m.rawValue))\(took)"
+        case .answered(let q, let m, _, _)?: return "Answered as “\(q)” (\(m.rawValue))\(took)"
         case .noQuestion?: return "Model said no answer was needed\(took)"
         case .repeatQuestion?: return "Skipped: same as the previous question\(took)"
         case .fallback(let q, let err)?: return "Detection failed (\(err)); answered the turn as said: “\(q)”"

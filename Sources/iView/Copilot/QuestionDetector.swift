@@ -9,18 +9,20 @@ struct QuestionDetector {
         var question: String
         var mode: String?
         var isFollowUp: Bool?
+        var continuesPreviousQuestion: Bool?
 
         var interviewMode: InterviewMode { InterviewMode.from(mode) }
 
-        init(needsAnswer: Bool, question: String, mode: String? = nil, isFollowUp: Bool? = nil) {
+        init(needsAnswer: Bool, question: String, mode: String? = nil, isFollowUp: Bool? = nil, continuesPreviousQuestion: Bool? = nil) {
             self.needsAnswer = needsAnswer
             self.question = question
             self.mode = mode
             self.isFollowUp = isFollowUp
+            self.continuesPreviousQuestion = continuesPreviousQuestion
         }
 
         private enum CodingKeys: String, CodingKey {
-            case needsAnswer, question, mode, isFollowUp
+            case needsAnswer, question, mode, isFollowUp, continuesPreviousQuestion
         }
 
         init(from decoder: Decoder) throws {
@@ -29,6 +31,7 @@ struct QuestionDetector {
             question = (try? c.decode(String.self, forKey: .question)) ?? ""
             mode = try? c.decode(String.self, forKey: .mode)
             isFollowUp = try? c.decode(Bool.self, forKey: .isFollowUp)
+            continuesPreviousQuestion = try? c.decode(Bool.self, forKey: .continuesPreviousQuestion)
         }
     }
 
@@ -156,44 +159,57 @@ struct QuestionDetector {
     static let answerNowInstruction =
         "The candidate pressed 'answer now': set needsAnswer to true and extract the most recent unanswered question or request, unless there is clearly none."
 
+    static let earlyCheckInstruction = """
+    The interviewer is STILL SPEAKING. Set needsAnswer true only if a complete, self-contained question has already been asked in LATEST INTERVIEWER TURN. Never guess, bracket, supply missing words, or extrapolate what comes next.
+    """
+
+    static let classifyInstruction = "Classify only LATEST INTERVIEWER TURN. RECENT TRANSCRIPT is context, including candidate replies."
+
     static var systemPrompt: String {
         let modes = InterviewMode.allCases.map { "- \($0.rawValue): \($0.definition)" }.joined(separator: "\n")
         return """
         You monitor a live job interview transcript in real time. The INTERVIEWER's speech comes from the call audio; the CANDIDATE is the person you help. \
         Speech-to-text may split one question across several turns or contain recognition errors.
 
-        Decide whether the candidate should respond specifically to the interviewer's LATEST turn (use earlier turns only to resolve references or merge split fragments of the current question). \
+        Decide whether the candidate should respond specifically to the explicitly labeled LATEST INTERVIEWER TURN (use earlier turns only to resolve references or merge split fragments of the current question). \
         If so, restate it as one clean, complete question (merge fragments from the interviewer's recent turns; fix obvious speech-to-text errors using surrounding technical context — for example "ID" → "IDE", "parts" → "pods", "clocking" → "locking", or misheard tool/framework names; keep technical details, numbers and constraints exactly).
 
         When the interviewer asks several things at once, keep every part, in the order asked, in that one question \
-        ("What is dependency injection, and how have you used it in your projects?"); never drop a part. \
+        ("What is dependency injection, and how have you used it in your projects?"); never drop a part.
+        If the latest turn continues or completes the exact previous question after a pause, before the candidate has answered, set continuesPreviousQuestion true and merge its new information with the previous question. Set it false for a fresh question, including independent follow-ups about the same subject. Do not copy previous topics into unrelated fragments. \
         When they ask for more on the previous question ("What else?", "Any other examples?"), it needs an answer: \
         restate what more they want, beyond what the candidate already said ("What other challenges did you face scaling the service, besides the ones already mentioned?"), and set isFollowUp.
 
         needsAnswer is false for:
         - acknowledgements ("okay", "great", "makes sense") or short reassurances ("that's totally fine, we can work around that");
         - short commentary or rhetorical tag-questions ("That's a very common issue, right?", "Makes sense, right?") that do not ask a new question or add a new constraint;
-        - the interviewer thinking aloud or describing company background, role responsibilities, team culture, benefits or process steps without asking a question or inviting an answer in the latest turn (never invent a question out of a declarative pitch);
+        - rhetorical echoes of the candidate's own words ("Who is buying?", "And people don't remember?") when the interviewer is reflecting or thinking aloud;
+        - non-committal replies to the candidate's clarifying question ("Whatever you're most familiar with", "However you'd do it", "I don't know, however you'd do it");
+        - the interviewer thinking aloud or describing company background, role responsibilities, team culture, benefits or process steps without asking a question or inviting an answer in the latest turn (never invent a question out of a declarative pitch, multi-sentence monologue or story);
         - agenda or permission checks before they start explaining ("I'd like to talk about the role and your background — does that sound good?");
-        - an incomplete or cut-off question fragment or unfinished lead-in clause that has not finished stating what it is asking ("Can you tell me which…", "How would you manage…", "If AI can write code for you, …"): wait for the interviewer to finish; never emit a question ending in "..." or ask them to restate it;
+        - an incomplete or cut-off question fragment or unfinished lead-in clause that has not finished stating what it is asking ("Can you tell me which…", "How would you manage…", "If AI can write code for you, …"): wait for the interviewer to finish; never extrapolate missing words, graft the previous question onto a fragment, emit a bracketed guess or ask them to restate it;
         - a turn that merely repeats, rephrases, or adds commentary after PREVIOUS QUESTION ALREADY ANSWERED without asking a genuinely new question or adding a new part (never re-ask an earlier question just because no candidate reply appears in the transcript yet; however, a hint, challenge, or new constraint on the previous answer IS a new probe and needs an answer).
         needsAnswer is true for real questions (even when preceded by background context), requests ("walk me through…", "design…", "debug…", "review…"), hints, pushback or mid-problem constraint changes ("What if writes are 100x reads?", "Are you sure that handles duplicates?", "Think about two threads hitting that map" — focus the restated question on the new constraint, challenge or hint and set isFollowUp: true), and statements that invite a response ("so you worked on payments at Acme.").
+
+        For genuine clarification probes ("Which one?", "Which model name did you just say?", "What did you say?"), preserve what the interviewer is clarifying about the candidate's immediately preceding words. Do not turn the probe into a generic question or substitute a different choice.
 
         Modes:
         \(modes)
 
-        Reply with ONLY a JSON object: {"needsAnswer": bool, "question": string, "mode": one of the mode names, "isFollowUp": bool}. \
+        Reply with ONLY a JSON object: {"needsAnswer": bool, "question": string, "mode": one of the mode names, "isFollowUp": bool, "continuesPreviousQuestion": bool}. \
         isFollowUp is true when the question digs further into the candidate's previous answer.
         """
     }
 
-    func classify(transcript: String, lastQuestion: String?, answerNow: Bool) async throws -> Result {
+    func classify(turn: String, transcript: String, lastQuestion: String?, answerNow: Bool, isEarlyCheck: Bool = false) async throws -> Result {
         var prompt = "RECENT TRANSCRIPT (oldest first):\n\(transcript)\n"
         if let lastQuestion { prompt += "\nPREVIOUS QUESTION ALREADY ANSWERED: \(lastQuestion)\n" }
         if answerNow {
             prompt += "\n" + Self.answerNowInstruction + "\n"
         }
-        prompt += "\nClassify the interviewer's latest turn."
+        prompt += "\nLATEST INTERVIEWER TURN:\n\(turn)\n"
+        if isEarlyCheck { prompt += "\n" + Self.earlyCheckInstruction + "\n" }
+        prompt += "\n" + Self.classifyInstruction
         let request = LLMRequest(system: Self.systemPrompt, messages: [.user(prompt)], maxTokens: 600, effort: .low, minimalLatency: true)
         return try await llm.completeJSON(.fast, request, as: Result.self, purpose: .detect)
     }
@@ -213,6 +229,7 @@ struct QuestionDetector {
         var candidateRespondedSinceLastAnswer: Bool = false
         /// BCP-47 interview language (used by `prefilter` to avoid English-only heuristics on other languages).
         var language: String = "en"
+        var isEarlyCheck: Bool = false
     }
 
     static let transcriptChars = 3_500
@@ -223,10 +240,10 @@ struct QuestionDetector {
     /// Minimum words the candidate must speak after the last answer for a re-ask to bypass `isRepeat`.
     static let minCandidateWordsForReask = 6
 
-    /// Builds the input the same way live and in replay. The transcript holds finished lines only (no
-    /// "still speaking" text), so a past moment can be rebuilt exactly from its trace. The last question
+    /// Builds the input the same way live and in replay, using final speech and the candidate interim
+    /// captured at the classification call. The last question
     /// is the most recent *answer's*: a recap or other response in between doesn't count.
-    static func input(turn: Utterance?, conversation: [Utterance], answers: [CopilotAnswer], language: String = "en") -> Input {
+    static func input(turn: Utterance?, conversation: [Utterance], answers: [CopilotAnswer], language: String = "en", isEarlyCheck: Bool = false, candidateInterim: String = "") -> Input {
         let lastAnswer = answers.last { $0.kind == .answer }
         var candidateResponded = false
         if let lastAnswer {
@@ -237,10 +254,10 @@ struct QuestionDetector {
         }
         return Input(
             turn: turn?.text ?? "",
-            transcript: Transcript.format(conversation, maxChars: transcriptChars),
+            transcript: Transcript.format(conversation, interim: candidateInterim.isEmpty ? [:] : [.me: candidateInterim], maxChars: transcriptChars),
             lastQuestion: lastAnswer?.question,
             candidateRespondedSinceLastAnswer: candidateResponded,
-            language: language
+            language: language, isEarlyCheck: isEarlyCheck
         )
     }
 
@@ -269,7 +286,11 @@ struct QuestionDetector {
     static func isIncompleteStub(_ question: String) -> Bool {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = String(trimmed.reversed().drop { "?？؟".contains($0) || $0.isWhitespace }.reversed())
-        if body.hasSuffix("...") || body.hasSuffix("…") { return true }
+        if body.hasSuffix("...") || body.hasSuffix("…") || trimmed.hasPrefix("[") { return true }
+        let words = body.lowercased().split { !$0.isLetter && !$0.isNumber }
+        if let last = words.last, TurnJoin.neverLast.contains(String(last)) { return true }
+        if body.range(of: #"\b(?:need to make|how do you use|how would you use|how do you implement)$"#,
+                      options: [.regularExpression, .caseInsensitive]) != nil { return true }
         let lower = trimmed.lowercased()
         return lower.contains("(please restate") || lower.contains("please restate the full question")
     }
@@ -279,19 +300,24 @@ struct QuestionDetector {
     func decide(_ input: Input, answerNow: Bool) async -> Detection {
         if !answerNow, let skip = Self.prefilter(input.turn, language: input.language) { return .skipped(skip) }
         guard !input.transcript.isEmpty else { return .skipped(.emptyTranscript) }
+        if input.isEarlyCheck && (EarlyCheck.endsIncomplete(input.turn) || !EarlyCheck.soundsLikeAQuestion(input.turn)) {
+            return .noQuestion
+        }
         do {
-            let r = try await classify(transcript: input.transcript, lastQuestion: input.lastQuestion, answerNow: answerNow)
+            let r = try await classify(turn: input.turn, transcript: input.transcript, lastQuestion: input.lastQuestion, answerNow: answerNow, isEarlyCheck: input.isEarlyCheck)
             let q = r.question.trimmingCharacters(in: .whitespacesAndNewlines)
             guard r.needsAnswer, !q.isEmpty else { return .noQuestion }
             if !answerNow && Self.isIncompleteStub(q) { return .noQuestion }
             if !answerNow, let last = input.lastQuestion, !input.candidateRespondedSinceLastAnswer,
-               !Self.asksForMore(input.turn), Self.isRepeat(q, of: last) {
+               !Self.asksForMore(input.turn), Self.isSameQuestion(q, as: last),
+               !(r.continuesPreviousQuestion == true && Retriever.tokens(q) != Retriever.tokens(last)) {
                 return .repeatQuestion(question: q)
             }
-            return .answered(question: q, mode: r.interviewMode, isFollowUp: r.isFollowUp ?? false)
+            return .answered(question: q, mode: r.interviewMode, isFollowUp: r.isFollowUp ?? false,
+                             continuesPreviousQuestion: r.continuesPreviousQuestion)
         } catch {
             let turn = input.turn.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !turn.isEmpty, answerNow || Self.heuristicScore(turn) >= Self.fallbackScore {
+            if !turn.isEmpty, answerNow || (!input.isEarlyCheck && !Self.isIncompleteStub(turn) && Self.heuristicScore(turn) >= Self.fallbackScore) {
                 return .fallback(question: turn, error: error.localizedDescription)
             }
             return .failed(error.localizedDescription)

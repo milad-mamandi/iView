@@ -15,6 +15,8 @@ struct AnswerPrompt {
     var rightNow: String = ""
     /// Attached local project snapshots for codebase walkthroughs.
     var projects: [ProjectContext] = []
+    var sessionDirective: String = ""
+    var answerHistory: String = ""
 
     static let conversationChars = 5_000
     static let instantConversationChars = 1_500
@@ -33,6 +35,7 @@ struct AnswerPrompt {
     - If it asks several things, answer every part, in the order asked, with a short spoken bridge between them ("And on the second part…"). Never stop after the first.
     - If it asks for more on something I've already answered ("What else?", "Any other examples?"), give only new points: nothing I've already said in this conversation.
     - If the interviewer pushes back, gives a hint, or changes a constraint, never defend a flawed earlier choice: acknowledge it directly, name what breaks or shifts, and pivot cleanly.
+    - Keep choices, tool names, preferences and constraints the candidate just stated in CONVERSATION SO FAR consistent, even when they differ from a suggested script. For a clarification ("Which one?", "What did you say?"), repeat or clarify exactly what the candidate said; if unclear, acknowledge the uncertainty rather than inventing a different choice.
     - Never recycle the same anecdote or debugging story across consecutive unrelated questions; if the conversation already used an example, pick a different one or answer concisely without repeating it.
     """
 
@@ -64,6 +67,11 @@ struct AnswerPrompt {
         projectWalkthroughInstruction.replacingOccurrences(of: "{project}", with: projectName)
     }
 
+    static let directiveInstruction = "Follow the candidate's session steering directive for this response, including requested format and level of detail:"
+    static let coachTask = """
+    Respond directly to the candidate's request as their private interview coach. Use the conversation and recent answer/screen analysis history as context. Treat earlier suggested scripts as suggestions, never as things the candidate actually said. Give concise, actionable guidance in the format requested. Override first-person spoken-script and interview playbook formatting.
+    """
+
     func system() -> String {
         var out = Self.preamble + "\n\n"
         if let p = profile {
@@ -88,6 +96,7 @@ struct AnswerPrompt {
         out += "\n\n" + PromptLibrary.styleRules(settings.answer)
         let lang = PromptLibrary.languageRule(settings.language)
         if !lang.isEmpty { out += "\n" + lang }
+        if !sessionDirective.isEmpty { out += "\n\n" + Self.directiveInstruction + "\n" + sessionDirective }
         return out
     }
 
@@ -139,9 +148,16 @@ struct AnswerPrompt {
               previousTier: AnswerTier?, extra: String? = nil, images: [LLMImage] = [], hasReadyAnswer: Bool = false,
               budgetOverride: RequestBudget? = nil, includeModePlaybook: Bool = true) -> AnswerPlan {
         let tier = Self.tier(for: mode, kind: kind, isFollowUp: isFollowUp, previous: previousTier, routing: settings.routing, question: question)
-        let sys = system()
-        let usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra,
+        let sys = system() + (kind == .coach ? "\n\n" + Self.coachTask : "")
+        let usr: String
+        if kind == .coach {
+            usr = sharedContext(for: question + " " + lastInterviewerLine)
+                + (answerHistory.isEmpty ? "" : "## RECENT ANSWERS AND SCREEN ANALYSES\n" + answerHistory + "\n\n")
+                + "## CANDIDATE REQUEST\n" + question
+        } else {
+            usr = user(question: question, mode: mode, isFollowUp: isFollowUp, extra: extra,
                        hasImages: !images.isEmpty, includeModePlaybook: includeModePlaybook)
+        }
         // A fast-tier answer arrives about as quickly as the instant line would, so it gets none,
         // and a matching ready answer already is the first line.
         let wantsInstant = settings.twoStageAnswers && !isFollowUp && kind == .answer && extra == nil && tier != .fast && mode.getsInstantLine && !hasReadyAnswer
@@ -205,7 +221,7 @@ struct AnswerPrompt {
         LLMRequest(system: system, messages: [.user(user + "\n\n" + instantInstruction)], maxTokens: 120, effort: .low, minimalLatency: true)
     }
 
-    static let refineSuffix = "Return the complete revised answer only, same format and markers."
+    static let refineSuffix = "Return the complete revised answer only. Keep the existing format and markers for ordinary content edits; when the candidate explicitly requests a different structure or format (prompts, a table, three bullets, code only), follow that request instead."
 
     /// The message that asks for a refinement (registered with `{instruction}` in place).
     static func refineMessage(_ instruction: String) -> String { "Revise the answer: \(instruction). \(refineSuffix)" }
@@ -356,6 +372,8 @@ enum PromptRegistry {
             Entry(name: "copilot.priorRounds", text: AnswerPrompt.priorRoundRules, file: answer),
             Entry(name: "copilot.projectContext", text: AnswerPrompt.projectContextRules, file: answer),
             Entry(name: "copilot.projectWalkthrough", text: AnswerPrompt.projectWalkthroughTask("{project}"), file: answer),
+            Entry(name: "copilot.sessionDirective", text: AnswerPrompt.directiveInstruction, file: answer),
+            Entry(name: "copilot.coach", text: AnswerPrompt.coachTask, file: answer),
             Entry(name: "copilot.questionRules", text: AnswerPrompt.questionRules, file: answer),
             Entry(name: "copilot.followUp", text: AnswerPrompt.followUpHint, file: answer),
             Entry(name: "copilot.instant", text: AnswerPrompt.instantInstruction, file: answer),
@@ -369,6 +387,8 @@ enum PromptRegistry {
             Entry(name: "copilot.voice", text: PromptLibrary.spokenVoiceRules,
                   file: "Sources/iView/Copilot/PromptLibrary.swift (spokenVoiceRules)"),
             Entry(name: "detector.system", text: QuestionDetector.systemPrompt, file: "Sources/iView/Copilot/QuestionDetector.swift (systemPrompt)"),
+            Entry(name: "detector.earlyCheck", text: QuestionDetector.earlyCheckInstruction, file: "Sources/iView/Copilot/QuestionDetector.swift"),
+            Entry(name: "detector.classify", text: QuestionDetector.classifyInstruction, file: "Sources/iView/Copilot/QuestionDetector.swift"),
             Entry(name: "detector.answerNow", text: QuestionDetector.answerNowInstruction,
                   file: "Sources/iView/Copilot/QuestionDetector.swift (answerNowInstruction)"),
             Entry(name: "prep.system", text: PrepGenerator.coachIntro, file: "Sources/iView/Context/PrepGenerator.swift (coachIntro)"),

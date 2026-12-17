@@ -339,8 +339,8 @@ struct FakeLLM: LLMClient {
     @Sendable static func defaultResponse(_ role: ModelRole, _ request: LLMRequest) -> String {
         let prompt = request.messages.last?.text ?? ""
         if request.system == QuestionDetector.systemPrompt {
-            let last = prompt.components(separatedBy: "\n").last { $0.hasPrefix("INTERVIEWER") } ?? ""
-            let q = last.components(separatedBy: ": ").dropFirst().joined(separator: ": ")
+            let q = prompt.components(separatedBy: "LATEST INTERVIEWER TURN:\n").last?
+                .components(separatedBy: "\n").first ?? ""
             let needs = QuestionDetector.heuristicScore(q) >= 0.5 || prompt.contains("pressed 'answer now'")
             let escaped = q.replacingOccurrences(of: "\"", with: "'")
             return #"{"needsAnswer": \#(needs), "question": "\#(escaped)", "mode": "behavioral", "isFollowUp": false}"#

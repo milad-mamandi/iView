@@ -47,6 +47,18 @@ struct Replayer {
         (turnEndCases(s) + earlyCheckCases(s)).sorted { $0.at < $1.at }
     }
 
+    /// Detection uses the question as it stood at that moment. A later in-place
+    /// update must not leak its final question into earlier replay decisions.
+    private static func priorAnswer(_ s: RecordedSession, before at: Date, excluding excluded: UUID? = nil) -> [CopilotAnswer] {
+        guard var answer = s.answers.last(where: { $0.kind == .answer && $0.createdAt < at && $0.id != excluded }) else { return [] }
+        if let event = s.timeline.events.last(where: {
+            $0.answerID == answer.id && $0.t < at && ($0.type == TraceType.answerStart || $0.type == TraceType.answerUpdate)
+        }), let question = event["question"]?.string {
+            answer.question = question
+        }
+        return [answer]
+    }
+
     /// The early checks of a session: what had been said of the turn when each ran, and what it decided.
     static func earlyCheckCases(_ s: RecordedSession) -> [DetectionCase] {
         let tl = s.timeline
@@ -60,14 +72,14 @@ struct Replayer {
             let heard = s.utterances(asOf: call.t)
             guard let turn = heard.first(where: { $0.id == id }) else { return nil }
             let input = QuestionDetector.input(turn: turn, conversation: heard,
-                                               answers: s.answers.filter { $0.createdAt < call.t },
-                                               language: language)
+                                               answers: priorAnswer(s, before: call.t),
+                                               language: language, isEarlyCheck: true, candidateInterim: call["candidateInterim"]?.string ?? "")
             return DetectionCase(sessionID: tl.sessionID, utterance: turn, at: call.t, input: input, original: original, earlyCheck: true)
         }
     }
 
     static func turnEndCases(_ s: RecordedSession) -> [DetectionCase] {
-        let tl = s.timeline, utterances = s.utterances, answers = s.answers, flags = s.flags
+        let tl = s.timeline, utterances = s.utterances, flags = s.flags
         let language = s.settings?.language ?? s.record.language
         let turnEnds = tl.events.filter { $0.type == TraceType.sttTurnEnd && $0["speaker"]?.string == "interviewer" && $0["manual"]?.bool != true }
         let interviewerTurns: [(u: Utterance, at: Date)] = turnEnds.compactMap { e in
@@ -94,12 +106,15 @@ struct Replayer {
         }
         return interviewerTurns.compactMap { u, at in
             let original = originalDecision(s, utterance: u.id)
-            if original == .skipped(.autoAnswerOff) { return nil }
+            if original == .skipped(.autoAnswerOff) || original == .skipped(.userStreamActive) { return nil }
             // Like live: a turn answered early is decided as if that answer weren't there yet.
             let early = tl.earlyAnswer(forTurn: u.id)
-            let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: at),
-                                               answers: answers.filter { $0.createdAt < at && $0.id != early },
-                                               language: language)
+            let call = tl.events.first { $0.type == TraceType.detectCall && $0["utterance"]?.uuid == u.id
+                && DetectionTrigger(event: $0) == .turnEnd && $0.t >= at }
+            let moment = call?.t ?? at
+            let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: moment),
+                                               answers: priorAnswer(s, before: moment, excluding: early),
+                                               language: language, candidateInterim: call?["candidateInterim"]?.string ?? "")
             return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
                                  expected: expected[u.id]?.0, labelReason: expected[u.id]?.1)
         }
@@ -151,7 +166,7 @@ struct Replayer {
 
     /// Model calls a detection replay would make (turns that pass the free pre-check).
     static func detectionCalls(_ cases: [DetectionCase]) -> Int {
-        cases.filter { QuestionDetector.prefilter($0.input.turn) == nil && !$0.input.transcript.isEmpty }.count
+        cases.filter { QuestionDetector.prefilter($0.input.turn, language: $0.input.language) == nil && !$0.input.transcript.isEmpty }.count
     }
 
     // MARK: Answers
@@ -169,7 +184,7 @@ struct Replayer {
         var update: TraceTimeline.AnswerUpdate?
         /// The request that produced the answer as it stands.
         var request: LLMRequest {
-            guard let update else { return plan.full }
+            guard let update, !update.draft.isEmpty else { return plan.full }
             return update.fromInstant
                 ? plan.continueFromInstantRequest(instant: update.draft, question: update.question)
                 : plan.updateRequest(draft: update.draft, question: update.question)
@@ -228,7 +243,9 @@ struct Replayer {
             let flags = s.flags.filter { $0.answerID == a.id }
             let rating = s.rating(for: a.id)
             if flaggedOnly && flags.isEmpty && rating?.good != false { return nil }
-            let moment = a.createdAt
+            let updateEvent = s.timeline.events.last { $0.type == TraceType.answerUpdate && $0.answerID == a.id }
+            let splitTurn = updateEvent?["splitTurn"]?.bool == true
+            let moment = splitTurn ? (updateEvent?.t ?? a.createdAt) : a.createdAt
             // An early answer rewritten when the question was finished replays both steps live took: the
             // prompt for the question as first heard, then the rewrite of the same draft.
             let update = s.timeline.answerUpdate(of: a.id)
@@ -236,23 +253,25 @@ struct Replayer {
             let projects = s.projects(at: moment)
             let upTo = s.utterances(asOf: moment)
             let interviewerLines = upTo.filter { $0.speaker == .interviewer }.suffix(2).map(\.text)
+            let promptEvent = splitTurn ? updateEvent : s.timeline.events.first { $0.type == TraceType.answerStart && $0.answerID == a.id }
+            let interim = (promptEvent?["candidateInterim"]?.string).map { [Speaker.me: $0] } ?? [:]
             let detection = s.detection(for: a.id)
-            let isFollowUp = detection?["isFollowUp"]?.bool ?? false
+            let isFollowUp = (splitTurn ? updateEvent?["isFollowUp"]?.bool : nil) ?? detection?["isFollowUp"]?.bool ?? false
             let previousTier = answers.last { $0.kind == .answer && $0.createdAt < a.createdAt }?.tier
             let builder = AnswerPrompt(profile: profile, settings: settings,
                                        ledger: LedgerBuilder.ledger(before: .distantFuture,
                                            answers: ledgerInputs[a.id].map { completed in
                                                recordOnly.filter { $0.createdAt < moment } + completed
                                            } ?? answers.filter { $0.createdAt < moment }, profile: profile),
-                                       conversation: Transcript.format(upTo, maxChars: AnswerPrompt.conversationChars),
+                                       conversation: Transcript.format(upTo, interim: interim, maxChars: AnswerPrompt.conversationChars),
                                        lastInterviewerLine: interviewerLines.last ?? "",
                                        retriever: retriever(for: profile, projects: projects),
                                        rightNow: s.localFacts(at: moment)?.promptBlock(moment) ?? "",
-                                       projects: projects)
+                                       projects: projects, sessionDirective: s.timeline.sessionDirective(at: moment))
             let baseline = !a.refinements.isEmpty ? s.timeline.firstRefinePrevious(of: a.id) : nil
             return AnswerCase(sessionID: s.id, answer: a, interviewer: interviewerLines.joined(separator: "\n"), mode: a.mode,
                               previousTier: previousTier,
-                              plan: builder.plan(question: update?.askedFirst ?? a.question, mode: a.mode, isFollowUp: isFollowUp,
+                              plan: builder.plan(question: splitTurn ? a.question : (update?.askedFirst ?? a.question), mode: a.mode, isFollowUp: isFollowUp,
                                                  previousTier: previousTier,
                                                  extra: a.walkthroughProject.map(AnswerPrompt.projectWalkthroughTask)),
                               update: update,

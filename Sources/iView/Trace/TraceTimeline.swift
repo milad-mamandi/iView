@@ -82,6 +82,10 @@ struct TraceTimeline {
         return decoded.compactMap(\.value)
     }
 
+    func sessionDirective(at date: Date) -> String {
+        events.last(where: { $0.type == TraceType.contextDirective && $0.t <= date })?["text"]?.string ?? ""
+    }
+
     // MARK: Utterances
 
     /// Utterances rebuilt from final text and turn ends (turn ends are authoritative).
@@ -187,6 +191,9 @@ struct TraceTimeline {
                 byID[id]?.verification = nil
                 // An early answer rewritten for the question as the interviewer finished it.
                 if let q = e["question"]?.string { byID[id]?.question = q }
+                if let mode = e["mode"]?.string.flatMap(InterviewMode.init(rawValue:)) { byID[id]?.mode = mode }
+                if let tier = e["tier"]?.string.flatMap(AnswerTier.init(rawValue:)) { byID[id]?.tier = tier }
+                if let model = e["model"]?.string { byID[id]?.model = model }
             case TraceType.answerRefine:
                 byID[id]?.verification = nil
                 if let i = e["instruction"]?.string { byID[id]?.refinements.append(i) }

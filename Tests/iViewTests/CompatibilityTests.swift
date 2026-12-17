@@ -52,6 +52,10 @@ struct CompatibilityTests {
     @Test func evalCasesWithoutAPreviousTierStillLoad() throws {
         let c = try decode(EvalCase.self, #"{"kind":"answer","question":"Why us?","mode":"motivation"}"#)
         #expect(c.previousTier == nil && c.answerPlan.tier == .balanced)
+        #expect(!c.isEarlyCheck && c.sessionDirective.isEmpty)
+        let steered = try decode(EvalCase.self, #"{"kind":"detection","isEarlyCheck":true,"sessionDirective":"Short"}"#)
+        #expect(steered.detectionInput.isEarlyCheck && steered.answerPrompt.sessionDirective == "Short")
+        #expect(try decode(CopilotAnswer.self, #"{"kind":"coach"}"#).kind == .coach)
         #expect(c.suite == nil && c.inSuite(nil)) // cases saved before suites are your own
         #expect(try decode(EvalCase.self, #"{"kind":"detection","suite":"transcript:Acme"}"#).suite == "transcript:Acme")
         let bad = try decode(EvalCase.self, #"{"kind":"answer","previousTier":"ultra"}"#)

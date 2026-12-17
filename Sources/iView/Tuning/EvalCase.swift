@@ -25,6 +25,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var lastQuestion: String?
     var candidateRespondedSinceLastAnswer = false
     var language: String = "en"
+    var isEarlyCheck = false
     var shouldAnswer: Bool?
     var expectedMode: String?
     var expectedQuestion: String?
@@ -46,14 +47,15 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var mustInclude: [String] = []
     var mustAvoid: [String] = []
     var rightNow: String = ""
+    var sessionDirective: String = ""
     /// The answer the copilot gave at the time.
     var baseline: String = ""
 
     fileprivate enum CodingKeys: String, CodingKey {
         case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, suite, transcript, utteranceText, lastQuestion
-        case candidateRespondedSinceLastAnswer, language
+        case candidateRespondedSinceLastAnswer, language, isEarlyCheck
         case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, walkthroughProject, interviewer, conversation, profile, projects, settings
-        case ledger, wanted, mustInclude, mustAvoid, rightNow, baseline
+        case ledger, wanted, mustInclude, mustAvoid, rightNow, sessionDirective, baseline
     }
 
     init(kind: Kind, title: String) { self.kind = kind; self.title = title }
@@ -98,6 +100,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.lastQuestion = c.input.lastQuestion
         e.candidateRespondedSinceLastAnswer = c.input.candidateRespondedSinceLastAnswer
         e.language = c.input.language
+        e.isEarlyCheck = c.input.isEarlyCheck
         e.shouldAnswer = shouldAnswer
         return e
     }
@@ -119,6 +122,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
         e.settings = c.prompt.settings
         e.ledger = c.prompt.ledger
         e.rightNow = c.prompt.rightNow
+        e.sessionDirective = c.prompt.sessionDirective
         e.wanted = wanted
         e.baseline = c.baseline ?? c.answer.full
         return e
@@ -131,7 +135,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
             transcript: transcript,
             lastQuestion: lastQuestion,
             candidateRespondedSinceLastAnswer: candidateRespondedSinceLastAnswer,
-            language: language
+            language: language, isEarlyCheck: isEarlyCheck
         )
     }
 
@@ -146,7 +150,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
         AnswerPrompt(profile: profile, settings: settings ?? AppSettings(), ledger: ledger, conversation: conversation,
                      lastInterviewerLine: interviewer.components(separatedBy: "\n").last ?? "",
                      retriever: Retriever(profile: profile, projects: projects),
-                     rightNow: rightNow, projects: projects)
+                     rightNow: rightNow, projects: projects, sessionDirective: sessionDirective)
     }
 }
 
@@ -168,6 +172,7 @@ extension EvalCase {
         lastQuestion = try? c.decode(String.self, forKey: .lastQuestion)
         candidateRespondedSinceLastAnswer = (try? c.decode(Bool.self, forKey: .candidateRespondedSinceLastAnswer)) ?? false
         language = (try? c.decode(String.self, forKey: .language)) ?? "en"
+        isEarlyCheck = (try? c.decode(Bool.self, forKey: .isEarlyCheck)) ?? false
         shouldAnswer = try? c.decode(Bool.self, forKey: .shouldAnswer)
         expectedMode = try? c.decode(String.self, forKey: .expectedMode)
         expectedQuestion = try? c.decode(String.self, forKey: .expectedQuestion)
@@ -186,6 +191,7 @@ extension EvalCase {
         mustInclude = (try? c.decodeIfPresent([Lossy<String>].self, forKey: .mustInclude))?.compactMap(\.value) ?? []
         mustAvoid = (try? c.decodeIfPresent([Lossy<String>].self, forKey: .mustAvoid))?.compactMap(\.value) ?? []
         rightNow = (try? c.decode(String.self, forKey: .rightNow)) ?? ""
+        sessionDirective = (try? c.decode(String.self, forKey: .sessionDirective)) ?? ""
         baseline = (try? c.decode(String.self, forKey: .baseline)) ?? ""
     }
 }
