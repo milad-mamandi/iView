@@ -108,6 +108,7 @@ final class LiveTranscriber {
     @ObservationIgnored private var settings = AppSettings()
     @ObservationIgnored private var switchingToLocal = false
     @ObservationIgnored private var pendingLanguageSettings: AppSettings?
+    @ObservationIgnored private var keyterms: [String] = []
     @ObservationIgnored private var levelTimer: Timer?
     @ObservationIgnored private let levelLock = NSLock()
     @ObservationIgnored private nonisolated(unsafe) var rawLevels: [Speaker: Float] = [:]
@@ -158,8 +159,9 @@ final class LiveTranscriber {
 
     private func captures(_ speaker: Speaker) -> Bool { speaker == .me || captureInterviewer }
 
-    func start(settings: AppSettings, captureInterviewer: Bool = true) async throws {
+    func start(settings: AppSettings, captureInterviewer: Bool = true, keyterms: [String] = []) async throws {
         self.captureInterviewer = captureInterviewer
+        self.keyterms = keyterms
         try Task.checkCancellation()
         let id = UUID()
         captureID = id
@@ -183,7 +185,8 @@ final class LiveTranscriber {
         try checkCapture(id)
         Trace.log(TraceType.sttEngine, ["state": "started", "engine": .string(engineName), "mic": .bool(micOK),
                                         "systemAudio": .bool(systemAudioOK), "stt": .string(settings.stt.rawValue),
-                                        "defaultInputTransport": .s(micOK ? MicCapture.defaultInputTransport : nil)])
+                                        "defaultInputTransport": .s(micOK ? MicCapture.defaultInputTransport : nil),
+                                        "keyterms": .n(keyterms.count)])
         Log.info(.stt, "Transcription started with \(engineName)")
         silence = SilenceWatch(reportAfter: max(15, settings.autoFlags.silentChannelSeconds)) // never under 15 s
         silence.start(at: Date())
@@ -568,7 +571,7 @@ final class LiveTranscriber {
         try checkCapture(id)
         let key = engines.deepgramKey()
         if settings.stt == .deepgram && key == nil { throw STTError.deepgramKeyMissing }
-        let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0) } ?? .onDevice : .onDevice
+        let kind: STTEngines.Kind = useDeepgram ? key.map { .deepgram(apiKey: $0, keyterms: keyterms) } ?? .onDevice : .onDevice
         var startedSpeakers: [Speaker] = []
         for speaker in [Speaker.me, .interviewer] where captures(speaker) {
             let engine = engines.make(kind, settings.language)

@@ -24,10 +24,11 @@ extension AppState {
                          profile: sessionContext.profile, projects: projects, settings: effectiveSettings)
         }
         var warnings = sessionWillStart()
+        let keyterms = STTKeyterms.extract(profile: sessionContext.profile, projects: projects)
         startupTask = Task {
             guard !Task.isCancelled else { return }
             do {
-                try await transcriber.start(settings: effectiveSettings, captureInterviewer: !mock)
+                try await transcriber.start(settings: effectiveSettings, captureInterviewer: !mock, keyterms: keyterms)
                 guard !Task.isCancelled else { return }
                 warnings = transcriber.takeStartWarnings() + warnings
                 // One notice, so start-up problems aren't replaced by "Listening" a moment later.
