@@ -226,6 +226,7 @@ enum ProjectImporter {
 
     private static func isAllowedFileName(_ name: String) -> Bool {
         let lower = name.lowercased()
+        if [".env.example", ".env.sample", ".env.template"].contains(lower) { return true }
         if isSensitiveFile(name: lower) || isLockOrMinified(lower) { return false }
         let ext = (lower as NSString).pathExtension
         if ext.isEmpty {
