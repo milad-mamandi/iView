@@ -115,6 +115,7 @@ When you bind a mouse button, granting **Accessibility** lets iView swallow that
 | ⌃⌥Q | Analyze queued screenshots (without adding a new capture) |
 | ⌃⌥H | Hide / show the overlay |
 | ⌃⌥X | Click-through (the overlay ignores the mouse) |
+| ⌃⌥Z | Toggle focus mode (hide chrome and maximize script) |
 | ⌃⌥↑ / ⌃⌥↓ | Scroll the answer |
 | ⌃⌥← / ⌃⌥→ | Previous / next answer, or staged section |
 | ⌃⌥R | Recap so far |
@@ -280,7 +281,8 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Speech | Engine: Auto, Deepgram only, or On-device only | Auto | Auto uses Deepgram when a key is set and falls back to on-device |
 | Speech | Interview language | en-US | Same setting as in General |
 | Speech | Echo cancellation | On | Stops the interviewer's voice leaking into your mic when you aren't using headphones |
-| Overlay | Opacity | 92 % | 35–100 %. Click-through is ⌃⌥X. |
+| Overlay | Background opacity | 92 % | 35–100 % background translucency (text stays at full contrast). Click-through is ⌃⌥X (also toggleable from the menu-bar icon, with a dashed border and `Click-through` badge). Focus mode is ⌃⌥Z. |
+| Overlay | Script font size | 13.5 pt | 12–22 pt (or press `⌘+` / `⌘-` in the overlay) |
 | Overlay | Hidden from screen sharing: Verify Now | | Runs the stealth self-test and shows the result |
 | Overlay | Display to capture | The overlay's display | For screen analysis |
 | Overlay | Screenshot quality | Balanced | Fast (smaller upload), Balanced (recommended), or High detail; converts to sRGB JPEG with adaptive byte-budget compression |
@@ -292,6 +294,6 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Automatic Flags | Silent channel, only while the other side talks | 45 s, 2 turns | Flags a channel that went quiet while the other side kept talking; 0 turns flags any silence that long. A channel that never picks up sound is always flagged. |
 | Connectors | Claude Desktop install, Claude Code / Antigravity / JSON config, ready-to-paste MCP project prep prompt | | See [mcp.md](mcp.md) |
 
-At short overlay heights, the transcript shows its latest line and the answer header’s ellipsis menu holds the refinement and copy actions. Background résumé autofill preserves profile edits made while the model is responding. History recalculates costs with the latest prices even when an earlier calculation is still running.
+At short overlay heights or in Focus mode, the chrome collapses to keep the script readable, and the answer header’s ellipsis menu holds the refinement and copy actions. You can manage attached local project folders from **Profiles & Prep → Workspace → Project Context**. Background résumé autofill preserves profile edits made while the model is responding. History recalculates costs with the latest prices even when an earlier calculation is still running.
 
 With Balanced or Bold creativity, new AI project examples follow the business problem. Follow-up answers stay with the established project.

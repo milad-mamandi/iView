@@ -32,7 +32,7 @@ final class OverlayPanel: NSPanel {
         titlebarAppearsTransparent = true
         [.closeButton, .miniaturizeButton, .zoomButton].forEach { standardWindowButton($0)?.isHidden = true }
 
-        let minimum = NSSize(width: 400, height: 320)
+        let minimum = NSSize(width: 400, height: 180)
         let host = NSHostingView(rootView: rootView.frame(minWidth: minimum.width, minHeight: minimum.height))
         host.sizingOptions = [.minSize]
         host.wantsLayer = true
@@ -49,12 +49,44 @@ final class OverlayPanel: NSPanel {
         }
     }
 
+    var onAdjustFontSize: ((Double) -> Void)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
     var clickThrough: Bool {
         get { ignoresMouseEvents }
         set { ignoresMouseEvents = newValue }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+        if UInt32(event.keyCode) == KeyCombo.escapeKeyCode, firstResponder is NSTextView {
+            makeFirstResponder(nil)
+            return true
+        }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if let chars = event.charactersIgnoringModifiers?.lowercased() {
+            if mods == .command {
+                switch chars {
+                case "c": if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) { return true }
+                case "v": if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) { return true }
+                case "x": if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) { return true }
+                case "a": if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) { return true }
+                case "z": if NSApp.sendAction(Selector(("undo:")), to: nil, from: self) { return true }
+                case "=", "+": onAdjustFontSize?(1.0); return true
+                case "-": onAdjustFontSize?(-1.0); return true
+                default: break
+                }
+            } else if mods == [.command, .shift] {
+                switch chars {
+                case "z": if NSApp.sendAction(Selector(("redo:")), to: nil, from: self) { return true }
+                case "+", "=": onAdjustFontSize?(1.0); return true
+                default: break
+                }
+            }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 
     override func beginSheet(_ sheetWindow: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) {

@@ -1,8 +1,13 @@
 import SwiftUI
 
+private enum ProfilesSidebarItem: Hashable {
+    case profile(UUID)
+    case projects
+}
+
 struct ProfilesRootView: View {
     @Environment(AppState.self) private var state
-    @Local private var selection: UUID?
+    @Local private var selection: ProfilesSidebarItem?
     @Local private var showQuick = false
     /// The profile waiting for delete confirmation (right-click menu or the Delete button).
     @Local private var pendingDelete: Profile?
@@ -10,28 +15,51 @@ struct ProfilesRootView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                ForEach(state.profiles.profiles) { p in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(p.selectionName).font(.headline).sidebarText()
-                            if state.setupInProgress.contains(p.id) || state.readyInProgress.contains(p.id) {
-                                ProgressView().controlSize(.small).help("Filling in details and ready answers…")
+                Section("Profiles") {
+                    if state.profiles.profiles.isEmpty {
+                        Text("No profiles yet — click + to create one.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        ForEach(state.profiles.profiles) { p in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(p.selectionName).font(.headline).sidebarText()
+                                    if state.setupInProgress.contains(p.id) || state.readyInProgress.contains(p.id) {
+                                        ProgressView().controlSize(.small).help("Filling in details and ready answers…")
+                                    }
+                                    if p.id == state.settings.activeProfileID {
+                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Active profile")
+                                    }
+                                }
+                                Text(p.selectionDetails.joined(separator: " · "))
+                                    .font(.caption).sidebarText(secondary: true)
                             }
-                            if p.id == state.settings.activeProfileID {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).help("Active profile")
+                            .tag(ProfilesSidebarItem.profile(p.id))
+                            .contextMenu {
+                                Button("Use for interviews") { state.settings.activeProfileID = p.id }.disabled(state.isRunning)
+                                Button("Duplicate") {
+                                    selection = state.profiles.duplicate(p.id).map { .profile($0.id) }
+                                }
+                                Divider()
+                                Button("Delete…", role: .destructive) { pendingDelete = p }
+                                    .disabled(state.isRunning && state.settings.activeProfileID == p.id)
                             }
                         }
-                        Text(p.selectionDetails.joined(separator: " · "))
-                            .font(.caption).sidebarText(secondary: true)
                     }
-                    .tag(p.id)
-                    .contextMenu {
-                        Button("Use for interviews") { state.settings.activeProfileID = p.id }.disabled(state.isRunning)
-                        Button("Duplicate") { selection = state.profiles.duplicate(p.id)?.id }
-                        Divider()
-                        Button("Delete…", role: .destructive) { pendingDelete = p }
-                            .disabled(state.isRunning && state.settings.activeProfileID == p.id)
+                }
+                Section("Workspace") {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Project Context").font(.headline).sidebarText()
+                            Text(state.projects.isEmpty
+                                 ? "No folders attached"
+                                 : "\(state.projects.count) folder\(state.projects.count == 1 ? "" : "s")")
+                                .font(.caption).sidebarText(secondary: true)
+                        }
+                    } icon: {
+                        Image(systemName: "folder.fill").foregroundStyle(.blue)
                     }
+                    .tag(ProfilesSidebarItem.projects)
                 }
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 240)
@@ -40,34 +68,42 @@ struct ProfilesRootView: View {
                     Button { showQuick = true } label: { Label("New profile", systemImage: "plus") }
                 }
             }
-            .overlay {
+        } detail: {
+            switch selection {
+            case .profile(let id) where state.profiles.profile(id) != nil:
+                ProfileEditor(id: id, onDelete: { pendingDelete = state.profiles.profile(id) }).id(id)
+            case .projects:
+                ProjectsManagerView()
+            default:
                 if state.profiles.profiles.isEmpty {
-                    ContentUnavailableView {
-                        Label("No profiles yet", systemImage: "person.text.rectangle")
-                    } description: {
-                        Text("Drop your resume to create one. Add the job description if you have it.")
-                    } actions: {
+                    EmptySection(symbol: "person.text.rectangle", title: "No profiles yet",
+                                 message: "Drop your resume to create one. Add the job description if you have it.") {
                         Button("New profile") { showQuick = true }
                     }
+                } else {
+                    ContentUnavailableView("Select a profile", systemImage: "sidebar.left")
                 }
-            }
-        } detail: {
-            if let id = selection, state.profiles.profile(id) != nil {
-                ProfileEditor(id: id, onDelete: { pendingDelete = state.profiles.profile(id) }).id(id)
-            } else {
-                ContentUnavailableView("Select a profile", systemImage: "sidebar.left")
             }
         }
         .onAppear {
-            if state.requestedProfileSection != nil {
-                selection = state.settings.activeProfileID ?? selection ?? state.profiles.profiles.first?.id
+            if state.requestedProjectsTab {
+                selection = .projects
+                state.requestedProjectsTab = false
+            } else if state.requestedProfileSection != nil {
+                selection = (state.settings.activeProfileID ?? state.profiles.profiles.first?.id).map { .profile($0) } ?? selection
             } else {
-                selection = selection ?? state.settings.activeProfileID ?? state.profiles.profiles.first?.id
+                selection = selection ?? (state.settings.activeProfileID ?? state.profiles.profiles.first?.id).map { .profile($0) }
             }
         }
         .onChange(of: state.requestedProfileSection) { _, requested in
             if requested != nil, let active = state.settings.activeProfileID {
-                selection = active
+                selection = .profile(active)
+            }
+        }
+        .onChange(of: state.requestedProjectsTab) { _, requested in
+            if requested {
+                selection = .projects
+                state.requestedProjectsTab = false
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { WindowNoticeBanner() }
@@ -85,7 +121,7 @@ struct ProfilesRootView: View {
         }
         .sheet(isPresented: $showQuick) {
             QuickProfileSheet { id in
-                if let id { selection = id } else { newProfile() }
+                if let id { selection = .profile(id) } else { newProfile() }
             }
             .environment(state)
         }
@@ -93,14 +129,92 @@ struct ProfilesRootView: View {
 
     private func newProfile() {
         let p = state.profiles.add()
-        selection = p.id
+        selection = .profile(p.id)
         if state.settings.activeProfileID == nil { state.settings.activeProfileID = p.id }
     }
 
     private func delete(_ id: UUID) {
         state.profiles.delete(id)
         if state.settings.activeProfileID == id { state.settings.activeProfileID = state.profiles.profiles.first?.id }
-        if selection == id { selection = state.profiles.profiles.first?.id }
+        if selection == .profile(id) {
+            selection = state.profiles.profiles.first.map { .profile($0.id) }
+        }
+    }
+}
+
+private struct ProjectsManagerView: View {
+    @Environment(AppState.self) private var state
+    @Local private var confirmClearAll = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Project Context").font(.title2.weight(.semibold))
+                    Text("Attach local repositories so the copilot can answer codebase walkthrough questions.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !state.projects.isEmpty {
+                    Button("Clear All…", role: .destructive) { confirmClearAll = true }
+                }
+                Button(state.projectLoading ? "Indexing…" : "Add Project Folder…") {
+                    state.pickProjectFolder()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(state.projectLoading)
+            }
+            Divider()
+            if state.projects.isEmpty {
+                EmptySection(symbol: "folder.badge.plus", title: "No project folders attached",
+                             message: "Attach a local repository here before an interview (or copy an MCP prompt to summarize a large codebase with zero live tokens).") {
+                    Button("Add Project Folder…") { state.pickProjectFolder() }
+                        .disabled(state.projectLoading)
+                }
+            } else {
+                List(state.projects) { p in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(p.name, systemImage: "folder.fill").font(.headline)
+                            Spacer()
+                            Text("\(p.fileSummary) · \(p.formattedSize)")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(p.rootPath.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+                            .font(.caption.monospaced()).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                        HStack(spacing: 8) {
+                            Button("Reload") { state.reloadProject(p.id) }.disabled(state.projectLoading)
+                            Button("Copy MCP Prompt") { state.copyProjectPrepPrompt(p) }
+                            Button("Walk Through") { state.walkThroughProject(p) }
+                            Spacer()
+                            Button("Remove", role: .destructive) { state.removeProject(p.id) }
+                        }
+                        .controlSize(.small)
+                        if !p.tree.isEmpty {
+                            DisclosureGroup("Indexed files") {
+                                ScrollView {
+                                    Text(p.tree)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .frame(maxHeight: 160)
+                            }
+                            .font(.caption)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .padding()
+        .confirmationDialog("Remove all attached project folders?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+            Button("Clear All Projects", role: .destructive) { state.clearProjects() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The source repositories on disk are not modified; only iView's indexed context is cleared.")
+        }
     }
 }
 
@@ -329,12 +443,12 @@ private struct ProfileImportButton: View {
     }
 
     private func importFile() {
-        guard let url = DocumentImporter.pickURL() else { return }
         importing = true
         error = nil
         importTask?.cancel()
         importTask = Task {
             defer { importing = false }
+            guard let url = await DocumentImporter.pickURLs(allowsMultiple: false).first else { return }
             do {
                 let text = try await DocumentImporter.textAsync(from: url)
                 guard !Task.isCancelled else { return }
@@ -584,9 +698,11 @@ private struct PrepTab: View {
     @Environment(AppState.self) private var state
     @Binding var profile: Profile
     var flush: () -> Void = {}
-    @Local private var generating = false
-    @Local private var received = 0
-    @Local private var error: String?
+    @Local private var confirmRefresh = false
+
+    private var generating: Bool { state.prepInProgress[profile.id] != nil }
+    private var received: Int { state.prepInProgress[profile.id] ?? 0 }
+    private var error: String? { state.prepErrors[profile.id] }
 
     var body: some View {
         if profile.prep == nil && !generating {
@@ -596,7 +712,7 @@ private struct PrepTab: View {
                              message: profile.isEmpty
                                 ? "Add a resume or job description first. The prep pack then gives you a pitch, a gap analysis against the job, likely questions with answers, questions to ask and salary talking points."
                                 : "A pitch, a gap analysis against the job, likely questions with answers, questions to ask and salary talking points. It also adds STAR stories from your resume.") {
-                    Button("Generate Prep Pack") { generate() }
+                    Button("Generate Prep Pack") { startGenerate() }
                         .buttonStyle(.borderedProminent)
                         .disabled(profile.isEmpty)
                 }
@@ -610,7 +726,7 @@ private struct PrepTab: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button(generating ? "Generating… \(received / 1000)k chars" : (profile.prep == nil ? "Generate prep pack" : "Refresh Prep Pack")) {
-                    generate()
+                    if profile.prep == nil { startGenerate() } else { confirmRefresh = true }
                 }
                 .disabled(generating || profile.isEmpty)
                 if profile.isEmpty { Text("Add a resume or job description first.").foregroundStyle(.secondary) }
@@ -631,35 +747,17 @@ private struct PrepTab: View {
             }
         }
         .padding(.top, 8)
+        .confirmationDialog("Replace existing prep pack?", isPresented: $confirmRefresh, titleVisibility: .visible) {
+            Button("Refresh Prep Pack", role: .destructive) { startGenerate() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Regenerating replaces the current pitch, gap analysis, Q&As, and edits in this prep pack.")
+        }
     }
 
-    private func generate() {
+    private func startGenerate() {
         flush()
-        generating = true
-        error = nil
-        received = 0
-        let gen = PrepGenerator(llm: state.llm, answer: state.settings.answer, language: state.settings.language)
-        let snapshot = profile
-        Task {
-            do {
-                let (pack, stories) = try await gen.generate(for: snapshot) { received = $0 }
-                guard var p = state.profiles.profile(snapshot.id) else { generating = false; return }
-                guard PrepGenerator.source(p) == PrepGenerator.source(snapshot), p.prep == snapshot.prep else {
-                    error = "The profile changed during generation. Generate again to use your edits."
-                    generating = false
-                    return
-                }
-                p.prep = pack
-                // Keep the user's own stories; add generated ones that don't duplicate titles.
-                let titles = Set(p.stories.map { $0.title.lowercased() })
-                p.stories += stories.filter { !titles.contains($0.title.lowercased()) }
-                p.prepSourceHash = PrepGenerator.fingerprint(p)
-                state.profiles.update(p)
-            } catch {
-                self.error = error.localizedDescription
-            }
-            generating = false
-        }
+        state.generatePrepPack(for: profile.id)
     }
 }
 
@@ -670,6 +768,10 @@ private struct PrepContent: View {
         List {
             Section("Tell me about yourself") {
                 MarkedTextView.window(prep.pitch)
+                DisclosureGroup("Edit pitch") {
+                    TextArea(text: $prep.pitch, minHeight: 90)
+                }
+                .font(.caption)
             }
             Section("Gap analysis") {
                 ForEach(prep.gapAnalysis) { g in
@@ -710,6 +812,14 @@ private struct PrepContent: View {
                         Text(f.invented ? "invented" : "real").font(.caption)
                             .foregroundStyle(f.invented ? .orange : .blue).frame(width: 54, alignment: .leading)
                         Text("**\(f.topic):** \(f.detail)")
+                        Spacer()
+                        Button(role: .destructive) {
+                            prep.ledger.removeAll { $0.id == f.id }
+                        } label: {
+                            Image(systemName: "trash").font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Remove claim from Story Ledger seed")
                     }
                     .font(.system(size: 12))
                 }
@@ -733,6 +843,8 @@ private struct ReadyTab: View {
     let id: UUID
     @Binding var profile: Profile
     var flush: () -> Void = {}
+    @Local private var confirmRefresh = false
+    @Local private var pendingDelete: ReadyAnswer?
 
     var body: some View {
         if profile.readyAnswers.isEmpty && !state.readyInProgress.contains(id) {
@@ -755,8 +867,12 @@ private struct ReadyTab: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Button(state.readyInProgress.contains(id) ? "Generating…" : (profile.readyAnswers.isEmpty ? "Generate ready answers" : "Refresh Ready Answers")) {
-                    flush()
-                    state.generateReadyAnswers(for: id)
+                    if profile.readyAnswers.isEmpty {
+                        flush()
+                        state.generateReadyAnswers(for: id)
+                    } else {
+                        confirmRefresh = true
+                    }
                 }
                 .disabled(state.readyInProgress.contains(id) || profile.isEmpty)
                 if profile.isEmpty { Text("Add a resume first.").foregroundStyle(.secondary) }
@@ -776,7 +892,7 @@ private struct ReadyTab: View {
                                     prompt: readyBinding(item.id, \.prompt, default: ""),
                                     phase: readyBinding(item.id, \.phase, default: .curveballs),
                                     answer: readyBinding(item.id, \.answer, default: ""),
-                                    onDelete: { profile.readyAnswers.removeAll { $0.id == item.id } }
+                                    onDelete: { pendingDelete = item }
                                 )
                             }
                         }
@@ -785,6 +901,23 @@ private struct ReadyTab: View {
             }
         }
         .padding(.top, 8)
+        .confirmationDialog("Replace existing ready answers?", isPresented: $confirmRefresh, titleVisibility: .visible) {
+            Button("Refresh Ready Answers", role: .destructive) {
+                flush()
+                state.generateReadyAnswers(for: id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Regenerating replaces all existing ready answers and any manual edits you made.")
+        }
+        .confirmationDialog("Delete ready answer “\(pendingDelete?.prompt ?? "")”?", isPresented: Binding(
+            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let item = pendingDelete { profile.readyAnswers.removeAll { $0.id == item.id } }
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        }
     }
 
     private func readyBinding<T>(_ itemID: UUID, _ keyPath: WritableKeyPath<ReadyAnswer, T>, default fallback: T) -> Binding<T> {

@@ -150,4 +150,13 @@ import Foundation
         appendLE(0, to: &out)
         return out
     }
+
+    @Test func markedTextViewParsesMarkdownAcrossMarkersAndGuardsEmptySpokenRange() {
+        let attr = MarkedTextView.buildAttributed(text: "Use **⟪Kafka⟫** and `⟦40%⟧`", spokenWords: 1..<1, readUpTo: nil)
+        let rendered = String(attr.characters)
+        #expect(rendered == "Use Kafka and 40%")
+        #expect(!rendered.contains("**"))
+        #expect(!rendered.contains("⟪"))
+        #expect(!rendered.contains("⟦"))
+    }
 }

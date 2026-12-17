@@ -10,6 +10,7 @@ struct QuickProfileSheet: View {
     let onCreate: (UUID?) -> Void
 
     @Local private var resume: ImportedFile?
+    @Local private var resumePaste = ""
     @Local private var job = ""
     @Local private var jobFile: ImportedFile?
     @Local private var extras: [ImportedFile] = []
@@ -23,33 +24,46 @@ struct QuickProfileSheet: View {
         var text: String
     }
 
+    private var hasResume: Bool {
+        resume != nil || !resumePaste.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("New profile").font(.title2.weight(.semibold))
-            Text("Drop your resume. Add the job description and anything else if you have them; iView fills in the rest and prepares your ready answers.")
+            Text("Drop or paste your resume. Add the job description and anything else if you have them; iView fills in the rest and prepares your ready answers.")
                 .font(.callout).foregroundStyle(.secondary)
 
-            section("Resume", required: true) {
-                DropZone(prompt: "Drop your resume here (PDF, Word, text…)", files: resume.map { [$0] } ?? [],
-                         onFiles: { resume = $0.first; if $0.count > 1 { extras += $0.dropFirst() } },
-                         onRemove: { _ in resume = nil }, allowsMultiple: true, importingCount: $importingCount, report: report)
-            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    section("Resume", required: true) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            DropZone(prompt: "Drop your resume here (PDF, Word, text…)", files: resume.map { [$0] } ?? [],
+                                     onFiles: { resume = $0.first; if $0.count > 1 { extras += $0.dropFirst() } },
+                                     onRemove: { _ in resume = nil }, allowsMultiple: true, importingCount: $importingCount, report: report)
+                            if resume == nil {
+                                TextArea(text: $resumePaste, placeholder: "…or paste your resume text here", minHeight: 70, maxHeight: 110)
+                            }
+                        }
+                    }
 
-            section("Job description", required: false) {
-                VStack(alignment: .leading, spacing: 6) {
-                    TextArea(text: $job, placeholder: "Paste the job description or a link to the posting", minHeight: 80, maxHeight: 80)
-                    DropZone(prompt: "…or drop a file", files: jobFile.map { [$0] } ?? [], onFiles: { jobFile = $0.first },
-                             onRemove: { _ in jobFile = nil }, allowsMultiple: false, compact: true, importingCount: $importingCount, report: report)
-                }
-            }
+                    section("Job description", required: false) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            TextArea(text: $job, placeholder: "Paste the job description or a link to the posting", minHeight: 80, maxHeight: 80)
+                            DropZone(prompt: "…or drop a file", files: jobFile.map { [$0] } ?? [], onFiles: { jobFile = $0.first },
+                                     onRemove: { _ in jobFile = nil }, allowsMultiple: false, compact: true, importingCount: $importingCount, report: report)
+                        }
+                    }
 
-            section("Anything else", required: false) {
-                VStack(alignment: .leading, spacing: 6) {
-                    DropZone(prompt: "Drop notes, project write-ups, the recruiter's email…", files: extras,
-                             onFiles: { extras += $0 }, onRemove: { f in extras.removeAll { $0.id == f.id } },
-                             allowsMultiple: true, compact: true, importingCount: $importingCount, report: report)
-                    TextArea(text: $notes, placeholder: "Or type a note, e.g. \"second round, system design, with the team lead\"",
-                             minHeight: 44, maxHeight: 80)
+                    section("Anything else", required: false) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            DropZone(prompt: "Drop notes, project write-ups, the recruiter's email…", files: extras,
+                                     onFiles: { extras += $0 }, onRemove: { f in extras.removeAll { $0.id == f.id } },
+                                     allowsMultiple: true, compact: true, importingCount: $importingCount, report: report)
+                            TextArea(text: $notes, placeholder: "Or type a note, e.g. \"second round, system design, with the team lead\"",
+                                     minHeight: 44, maxHeight: 80)
+                        }
+                    }
                 }
             }
 
@@ -61,11 +75,12 @@ struct QuickProfileSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Create profile") { create() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(resume == nil || importingCount > 0)
+                    .disabled(!hasResume || importingCount > 0)
             }
         }
         .padding(20)
         .frame(width: 560)
+        .frame(minHeight: 440, maxHeight: 620)
     }
 
     private func section<Content: View>(_ title: String, required: Bool, @ViewBuilder content: () -> Content) -> some View {
@@ -81,11 +96,13 @@ struct QuickProfileSheet: View {
     private func report(_ message: String?) { error = message }
 
     private func create() {
-        guard let resume else { return }
+        let trimmedPaste = resumePaste.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard resume != nil || !trimmedPaste.isEmpty else { return }
+        let chosenResume = resume.map { ($0.name, $0.text) } ?? ("Resume.txt", trimmedPaste)
         let typed = job.trimmingCharacters(in: .whitespacesAndNewlines)
         let isLink = !typed.contains("\n") && (typed.hasPrefix("http://") || typed.hasPrefix("https://"))
         let jobText = [isLink ? "" : typed, jobFile?.text ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        let id = state.createQuickProfile(resume: (resume.name, resume.text), job: jobText, jobURL: isLink ? typed : "",
+        let id = state.createQuickProfile(resume: chosenResume, job: jobText, jobURL: isLink ? typed : "",
                                           extras: extras.map { ($0.name, $0.text) }, notes: notes)
         dismiss()
         onCreate(id)
@@ -151,13 +168,10 @@ private struct DropZone: View {
     }
 
     private func pick() {
-        let panel = NSOpenPanel()
-        applyStealth(panel)
-        panel.allowedContentTypes = DocumentImporter.allowedTypes
-        panel.allowsMultipleSelection = allowsMultiple
-        NSApp.activate()
-        guard panel.runModal() == .OK else { return }
-        load(panel.urls)
+        Task {
+            let urls = await DocumentImporter.pickURLs(allowsMultiple: allowsMultiple)
+            load(urls)
+        }
     }
 
     private func load(_ urls: [URL]) {

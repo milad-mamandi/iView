@@ -264,4 +264,13 @@ struct CompatibilityTests {
         #expect(OpenRouterBilling.nonNegativeInt(1e30) == nil)
         #expect(OpenRouterBilling.nonNegativeInt(12.9) == 12)
     }
+
+    @Test func scriptFontSizeAndFocusHotkeyDecodeSafely() throws {
+        #expect(try decode(AppSettings.self, "{}").scriptFontSize == 13.5)
+        #expect(try decode(AppSettings.self, #"{"scriptFontSize":6}"#).scriptFontSize == 12.0)
+        #expect(try decode(AppSettings.self, #"{"scriptFontSize":99}"#).scriptFontSize == 22.0)
+        #expect(try decode(AppSettings.self, #"{"scriptFontSize":16.5}"#).scriptFontSize == 16.5)
+        let defaults = try decode(AppSettings.self, "{}")
+        #expect(defaults.hotkeys[.toggleFocusMode] == AppSettings.defaultHotkeys[.toggleFocusMode])
+    }
 }

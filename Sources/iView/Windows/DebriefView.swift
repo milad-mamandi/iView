@@ -36,7 +36,11 @@ struct DebriefTab: View {
         guard !Task.isCancelled, session.id == id else { return }
         let tl = TraceTimeline(sessionID: id, events: events, blob: { Tracer.blob(id, $0) })
         timeline = tl
-        model = DebriefModel(RecordedSession(record: session, timeline: tl))
+        let built = DebriefModel(RecordedSession(record: session, timeline: tl))
+        if filter == .problems && built.filtered(.problems).isEmpty && !built.items.isEmpty {
+            filter = .all
+        }
+        model = built
     }
 
     @ViewBuilder
@@ -86,31 +90,35 @@ struct DebriefTab: View {
 
     private func header(_ model: DebriefModel) -> some View {
         let s = model.summary
-        return HStack(spacing: 14) {
-            Picker("Show", selection: $filter) {
-                ForEach(DebriefModel.Filter.allCases) { Text($0.rawValue).tag($0) }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Picker("Show", selection: $filter) {
+                    ForEach(DebriefModel.Filter.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                Spacer()
+                if session.endReason == .interrupted {
+                    Label("Recovered after a crash", systemImage: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
+                }
+                Button(state.qaInProgress.contains(session.id) ? "Reviewing…" : (session.qa == nil ? "Copilot QA" : "Redo QA")) {
+                    state.generateQA(session.id)
+                }
+                .disabled(state.qaInProgress.contains(session.id) || session.inProgress)
+                .help("Ask the main model where the copilot failed in this session and what to change (one model call)")
+                Button("Copy for Claude Code") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(CopilotQA.markdown(session.qa, model: model), forType: .string)
+                    state.show(.info, "Copied the QA findings and trace digest.")
+                }
+                .help("Copies the QA findings, a digest of the trace and the replay command, for fixing iView with Claude Code")
             }
-            .pickerStyle(.segmented)
-            .fixedSize()
-            Label("\(s.manual) flagged by you", systemImage: "flag.fill").foregroundStyle(.red)
-            Label("\(s.auto) automatic", systemImage: "flag").foregroundStyle(.orange)
-            Label("\(s.answers) answers", systemImage: "text.bubble")
-            if let ttft = s.medianTTFT { Label("median first words \(ms(ttft))", systemImage: "timer") }
-            Spacer()
-            if session.endReason == .interrupted {
-                Label("Recovered after a crash", systemImage: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
+            HStack(spacing: 14) {
+                Label("\(s.manual) flagged by you", systemImage: "flag.fill").foregroundStyle(.red)
+                Label("\(s.auto) automatic", systemImage: "flag").foregroundStyle(.orange)
+                Label("\(s.answers) answers", systemImage: "text.bubble")
+                if let ttft = s.medianTTFT { Label("median first words \(ms(ttft))", systemImage: "timer") }
             }
-            Button(state.qaInProgress.contains(session.id) ? "Reviewing…" : (session.qa == nil ? "Copilot QA" : "Redo QA")) {
-                state.generateQA(session.id)
-            }
-            .disabled(state.qaInProgress.contains(session.id) || session.inProgress)
-            .help("Ask the main model where the copilot failed in this session and what to change (one model call)")
-            Button("Copy for Claude Code") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(CopilotQA.markdown(session.qa, model: model), forType: .string)
-                state.show(.info, "Copied the QA findings and trace digest.")
-            }
-            .help("Copies the QA findings, a digest of the trace and the replay command, for fixing iView with Claude Code")
         }
         .font(.caption)
         .labelStyle(.titleAndIcon)
@@ -217,10 +225,13 @@ private struct DebriefInspector: View {
     let editable: Bool
     @Local private var sheet: BlobSheet?
     @Local private var wanted = ""
+    @Local private var wantedDirty = false
+    @Local private var wantedSaveTask: Task<Void, Never>?
     @Local private var noteText = ""
     @Local private var noteFlagID: UUID?
     @Local private var noteDirty = false
     @Local private var noteSaveTask: Task<Void, Never>?
+    @Local private var pendingDeleteFlag: SessionFlag?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -330,11 +341,12 @@ private struct DebriefInspector: View {
             HStack {
                 flagMenu(answer: a.id, utterance: nil, at: a.createdAt)
                 if a.kind == .answer {
-                    let wanted = model.session.rating(for: a.id)?.wanted ?? ""
-                    Button("Save as test case") { saveAnswerCase(a, wanted: wanted) }
-                        .disabled(wanted.isEmpty)
-                        .help(wanted.isEmpty ? "Rate it 👎 and say what you needed instead first; that's what future versions are judged against"
-                                             : "Adds this answer to the regression suite (scripts/eval.sh)")
+                    let liveWanted = (wantedDirty ? wanted : (model.session.rating(for: a.id)?.wanted ?? ""))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    Button("Save as test case") { saveAnswerCase(a, wanted: liveWanted) }
+                        .disabled(liveWanted.isEmpty)
+                        .help(liveWanted.isEmpty ? "Rate it 👎 and say what you needed instead first; that's what future versions are judged against"
+                                                 : "Adds this answer to the regression suite (scripts/eval.sh)")
                 }
             }
         }
@@ -387,11 +399,29 @@ private struct DebriefInspector: View {
                 if current != nil { Button("Clear") { clearRating(a.id) }.buttonStyle(.link) }
             }
             if current?.good == false {
-                TextField("What did you need instead? (used to judge future versions)", text: $wanted, axis: .vertical)
+                TextField("What did you need instead? (used to judge future versions)", text: Binding(
+                    get: { wanted },
+                    set: { v in
+                        wanted = v
+                        wantedDirty = true
+                        wantedSaveTask?.cancel()
+                        wantedSaveTask = Task {
+                            try? await Task.sleep(for: .milliseconds(350))
+                            guard !Task.isCancelled else { return }
+                            flushWanted(for: a.id)
+                        }
+                    }), axis: .vertical)
                     .lineLimit(2...5)
-                    .onAppear { wanted = current?.wanted ?? "" }
-                    .onSubmit { rate(a.id, good: false) }
-                Button("Save") { rate(a.id, good: false) }.disabled(wanted == (current?.wanted ?? ""))
+                    .onAppear {
+                        wanted = current?.wanted ?? ""
+                        wantedDirty = false
+                    }
+                    .onChange(of: current?.wanted) { _, updated in
+                        if !wantedDirty, let updated { wanted = updated }
+                    }
+                    .onSubmit { flushWanted(for: a.id) }
+                    .onDisappear { flushWanted(for: a.id) }
+                    .onReceive(NotificationCenter.default.publisher(for: .iViewFlushPendingSaves)) { _ in flushWanted(for: a.id) }
             }
         }
     }
@@ -406,6 +436,7 @@ private struct DebriefInspector: View {
     }
 
     private func saveAnswerCase(_ a: CopilotAnswer, wanted: String) {
+        flushWanted(for: a.id)
         guard let c = Replayer.answerCases(model.recorded, flaggedOnly: false).first(where: { $0.answer.id == a.id }) else {
             state.show(.warning, "This answer can't be rebuilt from the trace, so it can't become a test case.")
             return
@@ -414,7 +445,23 @@ private struct DebriefInspector: View {
         state.show(.info, "Saved as an answer test case. Run scripts/eval.sh to check it.")
     }
 
+    private func flushWanted(for id: UUID) {
+        wantedSaveTask?.cancel()
+        wantedSaveTask = nil
+        guard wantedDirty else { return }
+        wantedDirty = false
+        let text = wanted
+        state.sessions.update(model.session.id) { s in
+            guard s.rating(for: id)?.good == false else { return }
+            s.ratings.removeAll { $0.answerID == id }
+            s.ratings.append(AnswerRating(answerID: id, good: false, wanted: text))
+        }
+    }
+
     private func rate(_ id: UUID, good: Bool) {
+        wantedSaveTask?.cancel()
+        wantedSaveTask = nil
+        wantedDirty = false
         let newWanted: String
         if good {
             newWanted = ""
@@ -431,6 +478,9 @@ private struct DebriefInspector: View {
     }
 
     private func clearRating(_ id: UUID) {
+        wantedSaveTask?.cancel()
+        wantedSaveTask = nil
+        wantedDirty = false
         wanted = ""
         state.sessions.update(model.session.id) { $0.ratings.removeAll { $0.answerID == id } }
     }
@@ -479,13 +529,32 @@ private struct DebriefInspector: View {
                 .onDisappear { flushNote() }
                 .onReceive(NotificationCenter.default.publisher(for: .iViewFlushPendingSaves)) { _ in flushNote() }
             Button("Remove flag", role: .destructive) {
-                noteSaveTask?.cancel()
-                noteDirty = false
-                state.sessions.update(model.session.id) { $0.flags.removeAll { $0.id == f.id } }
+                let note = (noteFlagID == f.id ? noteText : f.note).trimmingCharacters(in: .whitespacesAndNewlines)
+                if note.isEmpty && f.category == nil {
+                    removeFlag(f.id)
+                } else {
+                    pendingDeleteFlag = f
+                }
+            }
+            .confirmationDialog("Remove this flag?", isPresented: Binding(
+                get: { pendingDeleteFlag?.id == f.id }, set: { if !$0 { pendingDeleteFlag = nil } }), titleVisibility: .visible) {
+                Button("Remove Flag", role: .destructive) {
+                    removeFlag(f.id)
+                    pendingDeleteFlag = nil
+                }
+                Button("Cancel", role: .cancel) { pendingDeleteFlag = nil }
+            } message: {
+                Text("This flag's category and note will be permanently removed.")
             }
         } else {
             Text([f.category?.label, f.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
         }
+    }
+
+    private func removeFlag(_ id: UUID) {
+        noteSaveTask?.cancel()
+        noteDirty = false
+        state.sessions.update(model.session.id) { $0.flags.removeAll { $0.id == id } }
     }
 
     private func flushNote() {
@@ -548,18 +617,28 @@ final class DebriefAudio {
 
     func play(sessionID: UUID, at moment: Date, starts: [Speaker: Date], lead: TimeInterval = 4, length: TimeInterval = 40) {
         stop()
+        var scheduled: [(player: AVAudioPlayer, delay: TimeInterval)] = []
         for (speaker, start) in starts {
             let url = SessionAudioRecorder.url(sessionID: sessionID, speaker: speaker)
             guard let p = try? AVAudioPlayer(contentsOf: url) else { continue }
             let offset = moment.timeIntervalSince(start) - lead
             guard offset < p.duration else { continue }
-            p.currentTime = max(0, offset)
+            let delay: TimeInterval
+            if offset < 0 {
+                delay = -offset
+                guard delay < length else { continue }
+                p.currentTime = 0
+            } else {
+                delay = 0
+                p.currentTime = offset
+            }
             p.prepareToPlay()
-            players.append(p)
+            scheduled.append((p, delay))
         }
-        guard !players.isEmpty else { return }
-        let when = players[0].deviceCurrentTime + 0.05
-        players.forEach { $0.play(atTime: when) }
+        guard !scheduled.isEmpty else { return }
+        players = scheduled.map(\.player)
+        let base = scheduled[0].player.deviceCurrentTime + 0.05
+        for item in scheduled { item.player.play(atTime: base + item.delay) }
         isPlaying = true
         stopTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(length))

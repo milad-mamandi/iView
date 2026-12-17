@@ -4,18 +4,27 @@ import SwiftUI
 /// or as aligned Unicode ASCII (for quick copy-paste or terminal/text readability).
 struct DiagramBlock: View {
     let diagram: ArchDiagram
+    var selectable: Bool = true
     @Local private var showASCII = false
+    @Local private var fitToWidth = true
+    @Local private var containerWidth: CGFloat = 460
 
     var body: some View {
         let layout = diagram.layout()
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Text("ARCHITECTURE").overlayEyebrow()
-                Text("▭ Svc  ⛁ DB  ◇ LB  ⬡ Queue  ◯ Cache")
+                Text("◌ Client  ▭ Svc  ⬡ LB  ▯ Queue  ◯ Cache  ⛁ DB")
                     .font(.system(size: 9.5))
                     .foregroundStyle(OV.dim)
                     .lineLimit(1)
                 Spacer(minLength: 4)
+                if !showASCII && layout.size.width > containerWidth - 16 {
+                    Button(fitToWidth ? "Fit" : "100%") { fitToWidth.toggle() }
+                        .chip()
+                        .accessibilityLabel(fitToWidth ? "Show diagram at 100% scale" : "Fit diagram to width")
+                        .tip(fitToWidth ? "Scaled to fit panel width; click for 100%" : "Full scale; click to fit width")
+                }
                 HStack(spacing: 2) {
                     Button("Visual") { showASCII = false }.segmentTab(selected: !showASCII)
                     Button("ASCII") { showASCII = true }.segmentTab(selected: showASCII)
@@ -30,25 +39,30 @@ struct DiagramBlock: View {
                     Text(diagram.ascii())
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(Color(red: 0.86, green: 0.9, blue: 0.98))
-                        .textSelection(.enabled)
+                        .textSelectionIf(selectable)
                         .padding(8)
                 }
             } else {
+                let scale: CGFloat = fitToWidth ? min(1.0, max(0.55, (containerWidth - 16) / max(1, layout.size.width))) : 1.0
                 ScrollView(.horizontal) {
                     Canvas { context, _ in
-                        drawEdges(layout.edges, in: &context)
+                        context.scaleBy(x: scale, y: scale)
+                        drawEdges(layout.edges, layoutSize: layout.size, in: &context)
                         drawNodes(layout.nodes, in: &context)
                     }
-                    .frame(width: layout.size.width, height: layout.size.height)
+                    .frame(width: layout.size.width * scale, height: layout.size.height * scale)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Architecture diagram: \(diagram.nodes.map(\.label).joined(separator: ", "))")
                 }
             }
         }
         .padding(8)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
     }
 
-    private func drawEdges(_ edges: [ArchDiagram.PlacedEdge], in context: inout GraphicsContext) {
+    private func drawEdges(_ edges: [ArchDiagram.PlacedEdge], layoutSize: CGSize, in context: inout GraphicsContext) {
         let strokeColor = Color.white.opacity(0.42)
         for placed in edges {
             var path = Path()
@@ -77,14 +91,17 @@ struct DiagramBlock: View {
                         .foregroundStyle(Color.white.opacity(0.85))
                 )
                 let textSize = resolved.measure(in: CGSize(width: 120, height: 20))
-                let pill = CGRect(
+                let rawPill = CGRect(
                     x: placed.labelPoint.x - textSize.width / 2 - 4,
                     y: placed.labelPoint.y - textSize.height / 2 - 1.5,
                     width: textSize.width + 8,
                     height: textSize.height + 3
                 )
+                let clampedX = max(4, min(max(4, layoutSize.width - rawPill.width - 4), rawPill.minX))
+                let clampedY = max(4, min(max(4, layoutSize.height - rawPill.height - 4), rawPill.minY))
+                let pill = CGRect(x: clampedX, y: clampedY, width: rawPill.width, height: rawPill.height)
                 context.fill(Path(roundedRect: pill, cornerRadius: 4), with: .color(Color(white: 0.08).opacity(0.92)))
-                context.draw(resolved, at: placed.labelPoint, anchor: .center)
+                context.draw(resolved, at: CGPoint(x: pill.midX, y: pill.midY), anchor: .center)
             }
         }
     }
@@ -298,8 +315,8 @@ struct DiagramBlock: View {
         case .gateway: OV.them
         case .service: OV.accent
         case .queue: Color(red: 0.72, green: 0.56, blue: 1.0)
-        case .cache: Color(red: 0.35, green: 0.88, blue: 0.84)
-        case .database: Color(red: 0.28, green: 0.78, blue: 0.88)
+        case .cache: Color(red: 0.30, green: 0.88, blue: 0.68)
+        case .database: Color(red: 0.44, green: 0.66, blue: 1.0)
         }
     }
 }

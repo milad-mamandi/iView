@@ -42,6 +42,30 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
     /// Pause after which words are made final (`endpointing`).
     static let endpointingSeconds: TimeInterval = 0.4
 
+    static func testKey(_ apiKey: String) async throws {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw NSError(domain: "Deepgram", code: 400, userInfo: [NSLocalizedDescriptionKey: "Enter a Deepgram API key first."])
+        }
+        var request = URLRequest(url: URL(string: "https://api.deepgram.com/v1/projects")!, timeoutInterval: 10)
+        request.setValue("Token \(trimmed)", forHTTPHeaderField: "Authorization")
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 15
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "Deepgram", code: -1, userInfo: [NSLocalizedDescriptionKey: "Unexpected response from Deepgram."])
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let msg = (http.statusCode == 401 || http.statusCode == 403)
+                ? "Invalid Deepgram API key."
+                : "Deepgram returned HTTP \(http.statusCode)."
+            throw NSError(domain: "Deepgram", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+    }
+
     static func url(language: String, keyterms: [String] = []) -> URL {
         var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
         let dgModel = model(for: language)

@@ -41,6 +41,15 @@ struct SectionTabs<Item: Hashable & Identifiable>: View {
     let title: (Item) -> String
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            picker
+            ScrollView(.horizontal, showsIndicators: false) {
+                picker
+            }
+        }
+    }
+
+    private var picker: some View {
         Picker("Section", selection: $selection) {
             ForEach(items) { Text(title($0)).tag($0) }
         }
@@ -101,7 +110,7 @@ struct StatusLine: View {
             case .failure: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
             case .neutral: Image(systemName: "circle.dashed").foregroundStyle(.secondary)
             }
-            Text(text).foregroundStyle(.secondary).lineLimit(2)
+            Text(text).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled).help(text)
         }
         .font(.caption)
     }

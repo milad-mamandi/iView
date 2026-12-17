@@ -87,7 +87,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter preset presets custom budget intro cheap deepseek"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
         case .speech: "transcription engine deepgram apple on-device echo cancellation microphone"
-        case .overlay: "opacity stealth screen share hidden capture display screenshot quality compression partial area crop"
+        case .overlay: "opacity background stealth screen share hidden capture display screenshot quality compression partial area crop font size text focus"
         case .shortcuts: "hotkeys keyboard keys mouse button click side back forward"
         case .privacy: "data audio record weather delete folder"
         case .flags: "slow silent channel debrief threshold"
@@ -187,6 +187,23 @@ private struct GeneralSettings: View {
 
     var body: some View {
         @Bindable var state = state
+        let hasLLMKey = ProviderID.allCases.contains { $0 != .ollama && LLMService.hasKey($0) }
+            || state.settings.models.values.contains { $0.provider == .ollama }
+        let hasResume = state.activeProfile.map { !$0.resumeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
+        let stealthOK = state.stealth == .hidden
+        if !hasLLMKey || !hasResume || !stealthOK {
+            Section("Setup checklist") {
+                checklistRow(done: hasLLMKey, title: "Add an AI provider key", detail: "Needed to detect questions and write scripts.", action: "AI Providers") {
+                    state.settingsPane = .providers
+                }
+                checklistRow(done: hasResume, title: "Add a profile with your resume", detail: "Tailors scripts to your experience and role.", action: "Profiles & Prep") {
+                    state.windows?.showProfiles(.resume)
+                }
+                checklistRow(done: stealthOK, title: "Verify screen-share stealth", detail: "Takes a quick capture to confirm the overlay stays hidden.", action: state.stealthChecking ? "Checking…" : "Verify", disabled: state.stealthChecking) {
+                    state.runStealthCheck()
+                }
+            }
+        }
         Section("Interview") {
             Picker(selection: $state.settings.activeProfileID) {
                 Text("None").tag(UUID?.none)
@@ -223,6 +240,24 @@ private struct GeneralSettings: View {
             DetailToggle(title: "Double-check answers",
                          detail: "Compare each answer with your resume and earlier claims, and warn on conflicts.",
                          isOn: $state.settings.verifyAnswers)
+        }
+    }
+
+    private func checklistRow(done: Bool, title: String, detail: String, action: String, disabled: Bool = false, perform: @escaping () -> Void) -> some View {
+        LabeledContent {
+            if !done {
+                Button(action, action: perform).disabled(disabled)
+            }
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(done ? .green : .secondary)
+            }
         }
     }
 }
@@ -276,7 +311,7 @@ private struct AnswerStyleSettings: View {
 
 struct ModelsSettings: View {
     @Environment(AppState.self) private var state
-    @Local private var available: [ProviderID: [String]] = [.anthropic: AnthropicProvider.defaultModels]
+    @Local private var available: [ProviderID: [String]] = [:]
     @Local private var loading: Set<ProviderID> = []
 
     var body: some View {
@@ -491,28 +526,34 @@ struct ModelsSettings: View {
 private struct ModelTestButton: View {
     let role: ModelRole
     let settings: AppSettings
-    @Local private var result: StatusLine? = nil
+    @Local private var result: (kind: StatusLine.Kind, text: String)? = nil
     @Local private var testing = false
 
     var body: some View {
         VStack(alignment: .leading) {
             Button("Test") {
                 testing = true
-                result = StatusLine(kind: .progress, text: "Testing…")
+                result = (.progress, "Testing…")
                 Task {
                     defer { testing = false }
                     do {
-                        try await LLMService(settings: settings).checkAvailability(role)
-                        result = StatusLine(kind: .ok, text: "Available")
+                        let tested = try await LLMService(settings: settings).checkAvailability(role)
+                        let configured = LLMService(settings: settings).configured(role)
+                        let msg = tested == configured
+                            ? "Available"
+                            : "Available via \(tested.provider.label) (\(tested.model))"
+                        result = (.ok, msg)
                     } catch {
-                        result = StatusLine(kind: .failure, text: error.localizedDescription)
+                        result = (.failure, error.localizedDescription)
                     }
                 }
             }
             .disabled(testing || LLMService(settings: settings).configured(role).model
                 .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help("Send a short test request to the selected model")
-            result
+            if let result {
+                StatusLine(kind: result.kind, text: result.text)
+            }
         }
     }
 }
@@ -526,6 +567,8 @@ private struct ProvidersSettings: View {
     /// Keys typed since the last save; flushed after a pause and when the pane closes.
     @Local private var edited: Set<SecretKey> = []
     @Local private var results: [String: TestResult] = [:]
+    @Local private var revealed: Set<SecretKey> = []
+    @Local private var testing: Set<String> = []
 
     struct TestResult { var kind: StatusLine.Kind; var text: String }
 
@@ -550,6 +593,7 @@ private struct ProvidersSettings: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: 240)
                     Button("Test") { test(.ollama) }
+                        .disabled(testing.contains(ProviderID.ollama.rawValue))
                 }
             } label: {
                 Text("Ollama")
@@ -563,19 +607,38 @@ private struct ProvidersSettings: View {
             state.refreshOpenRouterKeyInfo()
         }
         .onDisappear { save() }
+        .onReceive(NotificationCenter.default.publisher(for: .iViewFlushPendingSaves)) { _ in save() }
     }
 
     private func keyRow(_ key: SecretKey) -> some View {
-        LabeledContent {
+        let show = revealed.contains(key)
+        return LabeledContent {
             HStack(spacing: 6) {
-                SecureField("", text: binding(key), prompt: Text("Paste API key"))
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-                        .multilineTextAlignment(.leading)
-                    .frame(maxWidth: 240)
+                Group {
+                    if show {
+                        TextField("", text: binding(key), prompt: Text("Paste API key"))
+                    } else {
+                        SecureField("", text: binding(key), prompt: Text("Paste API key"))
+                    }
+                }
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: 240)
+                Button {
+                    if show { revealed.remove(key) } else { revealed.insert(key) }
+                } label: {
+                    Image(systemName: show ? "eye.slash" : "eye").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(show ? "Hide \(name(key)) API key" : "Show \(name(key)) API key")
+                .help(show ? "Hide API key" : "Show API key")
                 if let provider = key.provider {
                     Button("Test") { test(provider) }
-                        .disabled((values[key] ?? "").isEmpty)
+                        .disabled((values[key] ?? "").isEmpty || testing.contains(provider.rawValue))
+                } else if key == .deepgram {
+                    Button("Test") { testDeepgram() }
+                        .disabled((values[key] ?? "").isEmpty || testing.contains(key.rawValue))
                 }
             }
         } label: {
@@ -627,9 +690,11 @@ private struct ProvidersSettings: View {
 
     private func test(_ provider: ProviderID) {
         save()
+        testing.insert(provider.rawValue)
         results[provider.rawValue] = TestResult(kind: .progress, text: "Testing…")
         let settings = state.settings
         Task {
+            defer { testing.remove(provider.rawValue) }
             do {
                 let p = try LLMService.provider(for: provider, settings: settings)
                 let models = try await p.listModels()
@@ -637,6 +702,23 @@ private struct ProvidersSettings: View {
                 results[provider.rawValue] = TestResult(kind: .ok, text: "Connected · \(models.count) models")
             } catch {
                 results[provider.rawValue] = TestResult(kind: .failure, text: error.localizedDescription)
+            }
+        }
+    }
+
+    private func testDeepgram() {
+        save()
+        let keyID = SecretKey.deepgram.rawValue
+        testing.insert(keyID)
+        results[keyID] = TestResult(kind: .progress, text: "Testing…")
+        let rawKey = values[.deepgram] ?? ""
+        Task {
+            defer { testing.remove(keyID) }
+            do {
+                try await DeepgramEngine.testKey(rawKey)
+                results[keyID] = TestResult(kind: .ok, text: "Connected")
+            } catch {
+                results[keyID] = TestResult(kind: .failure, text: error.localizedDescription)
             }
         }
     }
@@ -676,12 +758,18 @@ private struct AudioCheckSection: View {
     @Local private var checking = false
     @Local private var lines: [String] = []
     @Local private var needsPermission = false
+    @Local private var needsMicPermission = false
 
     var body: some View {
         Section {
             HStack {
                 Button(checking ? "Checking…" : "Check audio") { run() }
                     .disabled(checking || state.isRunning)
+                if needsMicPermission {
+                    Button("Open Microphone Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+                    }
+                }
                 if needsPermission {
                     Button("Open Privacy Settings") { NSWorkspace.shared.open(SystemAudioPermission.settingsURL) }
                 }
@@ -705,6 +793,7 @@ private struct AudioCheckSection: View {
         Task {
             let r = await AudioCheck.run(play: true, askPermission: true, echoCancellation: echo)
             lines = r.lines
+            needsMicPermission = !r.micAllowed
             needsPermission = r.needsSystemPermission
             checking = false
         }
@@ -720,12 +809,23 @@ private struct OverlaySettings: View {
     var body: some View {
         @Bindable var state = state
         Section("Appearance") {
-            LabeledContent("Opacity") {
+            LabeledContent("Background opacity") {
                 HStack {
                     Slider(value: $state.settings.overlayOpacity, in: 0.35...1.0)
                         .frame(maxWidth: 220)
                     Text("\(Int((state.settings.overlayOpacity * 100).rounded())) %")
                         .monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                }
+            }
+            LabeledContent("Script font size") {
+                HStack {
+                    Slider(value: $state.settings.scriptFontSize, in: 12.0...22.0, step: 0.5)
+                        .frame(maxWidth: 220)
+                    Text("\(state.settings.scriptFontSize, format: .number.precision(.fractionLength(0...1))) pt")
+                        .monospacedDigit().foregroundStyle(.secondary).frame(width: 44, alignment: .trailing)
+                    if state.settings.scriptFontSize != 13.5 {
+                        Button("Reset") { state.settings.scriptFontSize = 13.5 }
+                    }
                 }
             }
         }
@@ -784,9 +884,10 @@ private struct ShortcutSettings: View {
     @Local private var resignObserver: Any?
     @Local private var activeObserver: Any?
     @Local private var hasAccessibility = HotkeyManager.hasAccessibilityPermission
+    @Local private var confirmRestore = false
 
     private static let groups: [(String, [HotkeyAction])] = [
-        ("Session", [.startStop, .flag, .toggleHidden, .toggleClickThrough]),
+        ("Session", [.startStop, .flag, .toggleHidden, .toggleClickThrough, .toggleFocusMode]),
         ("Answers", [.answer, .recap, .followUps, .readyAnswers]),
         ("Navigation", [.previous, .next, .scrollUp, .scrollDown]),
         ("Screen", [.analyzeScreen, .analyzeRegion, .analyzeDesign, .recaptureRegion, .addScreenshot, .addRegionScreenshot, .analyzeQueue]),
@@ -835,13 +936,18 @@ private struct ShortcutSettings: View {
         }
         Section {
             LabeledContent("") {
-                Button("Restore Defaults") {
-                    state.settings.hotkeys = AppSettings.defaultHotkeys
-                    state.settings.disabledHotkeys = []
-                }
+                Button("Restore Defaults") { confirmRestore = true }
             }
         } footer: {
             Text("Click a shortcut, then press keys (include ⌘, ⌃, ⌥ or an F-key) or a mouse button (Middle, Mouse 4/5, or modifier + click). Esc cancels.")
+        }
+        .confirmationDialog("Restore default shortcuts?", isPresented: $confirmRestore) {
+            Button("Restore Defaults", role: .destructive) {
+                state.settings.hotkeys = AppSettings.defaultHotkeys
+                state.settings.disabledHotkeys = []
+            }
+        } message: {
+            Text("All custom keyboard and mouse shortcuts will be reset to their defaults.")
         }
         .onAppear {
             hasAccessibility = HotkeyManager.hasAccessibilityPermission

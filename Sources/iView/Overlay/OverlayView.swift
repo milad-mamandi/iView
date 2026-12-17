@@ -5,22 +5,29 @@ struct OverlayView: View {
 
     var body: some View {
         ZStack {
-            HUDBackground()
+            HUDBackground(opacity: state.settings.overlayOpacity)
             GeometryReader { geometry in
-                let compact = geometry.size.height < 390 && state.copilot.current != nil
+                let compact = geometry.size.height < 420 || state.focusMode
                 VStack(alignment: .leading, spacing: compact ? 5 : 10) {
                     OverlayToolbar(narrow: geometry.size.width < 480)
                     if let notice = state.notice { NoticeBanner(notice: notice) }
                     if let flag = state.pendingFlag { FlagToast(flag: flag) }
                     if state.mock.active { MockBar() }
-                    TranscriptStrip(maxLines: compact ? 1 : 2, compact: compact)
-                    CopilotPanel(compact: compact)
+                    if !state.focusMode || state.warnedAboutMissingMicWords {
+                        TranscriptStrip(maxLines: compact ? 1 : 2, compact: compact)
+                    }
+                    CopilotPanel(compact: compact, focusMode: state.focusMode)
                 }
                 .padding(compact ? 8 : 12)
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: OV.panelRadius, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        .overlay(
+            RoundedRectangle(cornerRadius: OV.panelRadius, style: .continuous)
+                .strokeBorder(
+                    state.clickThrough ? OV.accent.opacity(0.65) : Color.white.opacity(0.12),
+                    style: state.clickThrough ? StrokeStyle(lineWidth: 1.5, dash: [6, 4]) : StrokeStyle(lineWidth: 1)
+                )
+        )
         .ignoresSafeArea() // the title bar is hidden; use the whole panel
         .environment(\.colorScheme, .dark)
         .foregroundStyle(OV.text)
@@ -33,10 +40,12 @@ struct NoticeBanner: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: icon)
-            Text(notice.text).lineLimit(8).textSelection(.enabled)
+            Text(notice.text).lineLimit(8).textSelectionIf(!state.isRunning)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { state.notice = nil } label: { Image(systemName: "xmark") }
-                .buttonStyle(.plain).foregroundStyle(OV.dim).tip("Dismiss")
+                .buttonStyle(.plain).foregroundStyle(OV.dim)
+                .accessibilityLabel("Dismiss notice")
+                .tip("Dismiss")
         }
         .font(.system(size: 11.5))
         .foregroundStyle(color)
@@ -68,19 +77,35 @@ struct OverlayToolbar: View {
             SessionButton()
             SessionContextMenu(narrow: narrow)
             Spacer(minLength: 4)
+            if state.clickThrough {
+                Text("Click-through")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(OV.accent)
+                    .padding(.horizontal, 7).frame(height: 20)
+                    .background(Capsule(style: .continuous).fill(OV.accent.opacity(0.16)))
+                    .allowsHitTesting(false)
+            }
             StealthBadge()
-            Button { state.toggleReady() } label: { Image(systemName: "text.book.closed") }
-                .iconButton(active: state.overlayPage != .answer)
-                .tip(state.settings.hotkeyLabel("Ready answers: small talk, location, time, weather, curveballs", for: .readyAnswers))
+            Button { state.focusMode.toggle() } label: {
+                Image(systemName: state.focusMode ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+            }
+            .iconButton(active: state.focusMode)
+            .accessibilityLabel(state.focusMode ? "Exit focus mode" : "Focus mode")
+            .tip(state.settings.hotkeyLabel("Focus mode: hide chrome and maximize script", for: .toggleFocusMode))
             if state.isRunning {
                 Button { state.flag(source: .overlay) } label: { Image(systemName: "flag") }
                     .iconButton(OV.invented)
+                    .accessibilityLabel("Flag this moment")
                     .tip(state.settings.hotkeyLabel("Flag this moment to review later", for: .flag))
             }
             Button { state.windows?.showSettings() } label: { Image(systemName: "gearshape") }
-                .iconButton().tip("Settings")
+                .iconButton()
+                .accessibilityLabel("Settings")
+                .tip("Settings")
             Button { state.overlayHidden = true } label: { Image(systemName: "minus") }
-                .iconButton().tip(state.settings.hotkeyLabel("Hide", for: .toggleHidden))
+                .iconButton()
+                .accessibilityLabel("Hide overlay")
+                .tip(state.settings.hotkeyLabel("Hide", for: .toggleHidden))
         }
     }
 }
@@ -234,6 +259,7 @@ struct StealthBadge: View {
         }
         .iconButton(color)
         .fixedSize()
+        .accessibilityLabel("Stealth status: \(help)")
         .tip(help)
     }
 

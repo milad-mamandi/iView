@@ -1,17 +1,22 @@
 import SwiftUI
 import AppKit
 
+private final class ScrollOffsetBox { var y: CGFloat = 0 }
+
 /// Everything below the transcript: actions, the current answer and the input box.
 struct CopilotPanel: View {
     var compact = false
+    var focusMode = false
     @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ActionBar()
-            ViewThatFits(in: .horizontal) {
-                tabsRow(compactProject: false)
-                tabsRow(compactProject: true)
+            if !focusMode {
+                ActionBar()
+                ViewThatFits(in: .horizontal) {
+                    tabsRow(compactProject: false)
+                    tabsRow(compactProject: true)
+                }
             }
             Group {
                 switch state.overlayPage {
@@ -21,14 +26,16 @@ struct CopilotPanel: View {
                     IntroductionPanel()
                 case .answer:
                     if let answer = state.copilot.current {
-                        AnswerCard(answer: answer, compact: compact)
+                        AnswerCard(answer: answer, compact: compact, focusMode: focusMode)
                     } else {
                         EmptyCopilot()
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            InputBar()
+            if !focusMode {
+                InputBar()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -124,7 +131,10 @@ private struct ActionBar: View {
             if let note = copilot.detectionNote {
                 Text(note).font(.system(size: 10)).foregroundStyle(OV.dim).lineLimit(1).transition(.opacity)
             }
-            Toggle(isOn: $state.settings.autoAnswer) {
+            Toggle(isOn: Binding(
+                get: { state.isMockSession ? false : state.settings.autoAnswer },
+                set: { if !state.isMockSession { state.settings.autoAnswer = $0 } }
+            )) {
                 Text("Auto").font(.system(size: 11, weight: .medium)).foregroundStyle(OV.dim)
             }
             .disabled(state.isMockSession) // a mock interview keeps auto-answer off for itself
@@ -179,6 +189,7 @@ private struct ProjectContextButton: View {
                 }
                 Divider()
                 Button("Add Project Folder…") { state.pickProjectFolder() }
+                Button("Manage Projects…") { state.windows?.showProjects() }
                 if state.projects.count > 1 {
                     Button("Clear All Projects", role: .destructive) { state.clearProjects() }
                 }
@@ -221,6 +232,7 @@ struct ScreenButtons: View {
             }
             .iconButton()
             .disabled(state.capturing)
+            .accessibilityLabel("Select area to analyze")
             .tip(state.settings.hotkeyLabel("Select area to analyze", for: .analyzeRegion))
 
             Menu {
@@ -323,25 +335,29 @@ struct AnswerCard: View {
     @Environment(AppState.self) private var state
     let answer: CopilotAnswer
     var compact = false
+    var focusMode = false
     @Local private var position = ScrollPosition(edge: .top)
-    @Local private var offset: CGFloat = 0
+    @Local private var scrollBox = ScrollOffsetBox()
 
     var body: some View {
         let copilot = state.copilot!
+        let fontSize = CGFloat(state.settings.scriptFontSize)
+        let selectable = !state.isRunning
         VStack(alignment: .leading, spacing: 8) {
-            header(copilot)
+            header(copilot, selectable: selectable)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if !answer.instant.isEmpty {
-                        InstantBlock(text: answer.instant)
+                        InstantBlock(text: answer.instant, size: fontSize + 0.5, selectable: selectable)
                     }
                     let stages = answer.supportsStages ? ScriptParser.stages(answer.full) : []
                     if stages.count > 1 {
-                        StagedScript(stages: stages, stageIndex: copilot.stageIndex)
+                        StagedScript(stages: stages, stageIndex: copilot.stageIndex, size: fontSize, selectable: selectable)
                     } else {
-                        ScriptView(text: answer.full, tracking: copilot.teleprompterState, next: copilot.nextPoint)
+                        ScriptView(text: answer.full, size: fontSize, selectable: selectable,
+                                   tracking: copilot.teleprompterState, next: copilot.nextPoint)
                     }
-                    footer
+                    footer(selectable: selectable)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.trailing, 6)
@@ -349,21 +365,26 @@ struct AnswerCard: View {
             .scrollIndicators(.automatic)
             .frame(minHeight: 90) // never squeezed out by the bars around it
             .scrollPosition($position)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offset = y }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrollBox.y = y }
             .onChange(of: state.scrollNudge) {
-                position.scrollTo(y: max(0, offset + CGFloat(state.scrollDirection) * 140))
+                withAnimation(.easeOut(duration: 0.15)) {
+                    position.scrollTo(y: max(0, scrollBox.y + CGFloat(state.scrollDirection) * 140))
+                }
             }
             .onChange(of: copilot.nextPoint) { old, next in
                 guard let old, let next, next > old, copilot.covered.contains(old) else { return }
-                position.scrollTo(id: next)
+                withAnimation(.easeOut(duration: 0.25)) {
+                    position.scrollTo(id: next)
+                }
             }
+            .onChange(of: copilot.stageIndex) { position.scrollTo(edge: .top) }
             .onChange(of: answer.id) { position.scrollTo(edge: .top) }
             SayNextNudge()
-            if !compact || answer.kind != .answer { RefineChips(answer: answer) }
+            if !focusMode && (!compact || answer.kind != .answer) { RefineChips(answer: answer) }
         }
     }
 
-    private func header(_ copilot: Copilot) -> some View {
+    private func header(_ copilot: Copilot, selectable: Bool) -> some View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
@@ -380,13 +401,14 @@ struct AnswerCard: View {
                         ProgressView().controlSize(.mini)
                         Button { copilot.stopStreaming() } label: { Image(systemName: "stop.fill").font(.system(size: 9.5, weight: .bold)) }
                             .iconButton(OV.danger)
+                            .accessibilityLabel("Stop generating")
                             .tip("Stop generating this answer")
                     }
                 }
                 Text(answer.question)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(3)
-                    .textSelection(.enabled)
+                    .textSelectionIf(selectable)
             }
             Spacer(minLength: 4)
             if compact && answer.canCopy {
@@ -408,23 +430,25 @@ struct AnswerCard: View {
             }
             if copilot.answers.count > 1 {
                 HStack(spacing: 0) {
-                    Button { copilot.navigate(-1) } label: { Image(systemName: "chevron.left") }
+                    Button { copilot.navigateAnswer(-1) } label: { Image(systemName: "chevron.left") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) == 0)
+                        .accessibilityLabel("Previous answer")
                         .tip(state.settings.hotkeyLabel("Previous answer", for: .previous))
                     Text("\((copilot.currentIndex ?? 0) + 1) of \(copilot.answers.count)")
                         .font(.system(size: 10.5).monospacedDigit()).foregroundStyle(OV.dim)
                         .fixedSize()
-                    Button { copilot.navigate(1) } label: { Image(systemName: "chevron.right") }
+                    Button { copilot.navigateAnswer(1) } label: { Image(systemName: "chevron.right") }
                         .iconButton().disabled((copilot.currentIndex ?? 0) >= copilot.answers.count - 1)
+                        .accessibilityLabel("Next answer")
                         .tip(state.settings.hotkeyLabel("Next answer", for: .next))
                 }
             }
         }
     }
 
-    @ViewBuilder private var footer: some View {
+    @ViewBuilder private func footer(selectable: Bool) -> some View {
         if answer.status == .failed, let error = answer.error {
-            Label { Text(error).textSelection(.enabled) } icon: { Image(systemName: "xmark.octagon.fill") }
+            Label { Text(error).textSelectionIf(selectable) } icon: { Image(systemName: "xmark.octagon.fill") }
                 .font(.system(size: 11.5)).foregroundStyle(OV.danger)
         }
         if answer.status == .thinking && answer.full.isEmpty && answer.instant.isEmpty {
@@ -469,12 +493,14 @@ private extension AppState {
 private struct InstantBlock: View {
     @Environment(AppState.self) private var state
     let text: String
+    var size: CGFloat = 14
+    var selectable: Bool = true
     var body: some View {
         let teleprompter = state.copilot.teleprompterState
         let isDimmed = teleprompter.isDimmed(ScriptPoint.openerID)
         VStack(alignment: .leading, spacing: 4) {
             Text("OPTIONAL OPENER").overlayEyebrow()
-            MarkedTextView(text: text, size: 14,
+            MarkedTextView(text: text, size: size, selectable: selectable,
                            spokenWords: teleprompter.spokenWords(for: ScriptPoint.openerID),
                            readUpTo: teleprompter.readUpTo(for: ScriptPoint.openerID))
         }
@@ -496,6 +522,7 @@ private struct TeleprompterRow: View {
     let text: String
     var size: CGFloat = 13.5
     var lineSpacing: CGFloat = 2.5
+    var selectable: Bool = true
     var isNext: Bool
     var isDimmed: Bool
     var spokenWords: Range<Int>?
@@ -506,7 +533,7 @@ private struct TeleprompterRow: View {
             Capsule()
                 .fill(isNext ? OV.accent : Color.white.opacity(0.12))
                 .frame(width: 3)
-            MarkedTextView(text: text, size: size,
+            MarkedTextView(text: text, size: size, selectable: selectable,
                            spokenWords: isDimmed ? nil : spokenWords,
                            readUpTo: isDimmed ? nil : readUpTo)
                 .lineSpacing(lineSpacing)
@@ -519,6 +546,8 @@ private struct TeleprompterRow: View {
 /// The full script as points: said points dim, the next point is highlighted.
 struct ScriptView: View {
     let text: String
+    var size: CGFloat = 13.5
+    var selectable: Bool = true
     var tracking = TeleprompterState(dimmed: [], readThrough: [:], phrase: nil)
     var next: Int?
 
@@ -531,10 +560,12 @@ struct ScriptView: View {
                     Text(MarkedText.plain(p.text).uppercased()).overlayEyebrow()
                         .padding(.top, 4)
                 case .code:
-                    CodeBlock(code: p.text)
+                    CodeBlock(code: p.text, selectable: selectable)
                 case .text:
                     TeleprompterRow(
                         text: p.text,
+                        size: size,
+                        selectable: selectable,
                         isNext: p.id == next,
                         isDimmed: tracking.isDimmed(p.id),
                         spokenWords: tracking.spokenWords(for: p.id),
@@ -574,41 +605,43 @@ struct CopyIconButton: View {
         }
         .iconButton(copied ? OV.you : OV.dim)
         .onDisappear { resetTask?.cancel() }
+        .accessibilityLabel(copied ? "Copied" : tip)
         .tip(copied ? "Copied" : tip)
     }
 }
 
 struct CodeBlock: View {
     let code: String
+    var selectable: Bool = true
 
     var body: some View {
         let lines = code.components(separatedBy: "\n")
         let lang = lines.first.map {
             $0.trimmingCharacters(in: .whitespaces).dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased()
         } ?? ""
-        let body = lines.dropFirst().filter { !$0.hasPrefix("```") }.joined(separator: "\n")
+        let body = lines.dropFirst().filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }.joined(separator: "\n")
         if ["diagram", "arch", "architecture"].contains(lang), let diagram = ArchDiagram.parse(body) {
-            DiagramBlock(diagram: diagram)
+            DiagramBlock(diagram: diagram, selectable: selectable)
         } else {
-            ZStack(alignment: .topTrailing) {
-                ScrollView(.horizontal) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if !lang.isEmpty {
-                            Text(lang.uppercased())
-                                .font(.system(size: 9, weight: .bold))
-                                .kerning(0.6)
-                                .foregroundStyle(OV.dim)
-                        }
-                        Text(body)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Color(red: 0.86, green: 0.9, blue: 0.98))
-                            .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    if !lang.isEmpty {
+                        Text(lang.uppercased())
+                            .font(.system(size: 9, weight: .bold))
+                            .kerning(0.6)
+                            .foregroundStyle(OV.dim)
                     }
-                    .padding(10)
-                    .padding(.trailing, 24)
+                    Spacer()
+                    CopyIconButton(text: body, tip: "Copy code")
                 }
-                CopyIconButton(text: body, tip: "Copy code")
-                    .padding(4)
+                .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 2)
+                ScrollView(.horizontal) {
+                    Text(body)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Color(red: 0.86, green: 0.9, blue: 0.98))
+                        .textSelectionIf(selectable)
+                        .padding(.horizontal, 10).padding(.bottom, 10).padding(.top, 2)
+                }
             }
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.black.opacity(0.35)))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.hairline))
@@ -620,6 +653,8 @@ private struct StagedScript: View {
     @Environment(AppState.self) private var state
     let stages: [(title: String, body: String)]
     let stageIndex: Int
+    var size: CGFloat = 13.5
+    var selectable: Bool = true
 
     var body: some View {
         let i = min(stageIndex, stages.count - 1)
@@ -634,6 +669,7 @@ private struct StagedScript: View {
                     .foregroundStyle(idx == i ? Color.black.opacity(0.8) : OV.text)
                     .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(idx == i ? OV.accent : Color.white.opacity(0.08)))
+                    .accessibilityLabel("Stage \(idx + 1): \(s.title)")
                     .tip(s.title)
                 }
                 Text(stages[i].title)
@@ -648,7 +684,8 @@ private struct StagedScript: View {
                         .tip("Jump to architecture diagram")
                 }
             }
-            ScriptView(text: stages[i].body, tracking: state.copilot.teleprompterState, next: state.copilot.nextPoint)
+            ScriptView(text: stages[i].body, size: size, selectable: selectable,
+                       tracking: state.copilot.teleprompterState, next: state.copilot.nextPoint)
             let navHint = [HotkeyAction.previous, .next].map(state.settings.hotkeyDisplay).filter { !$0.isEmpty }.joined(separator: " / ")
             if !navHint.isEmpty {
                 Text("\(navHint) to move between stages")
@@ -726,7 +763,7 @@ private struct InputBar: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let canRefine = state.copilot.current != nil
+        let canRefine = state.copilot.current?.canRefine == true
         let refining = refineMode && canRefine
         HStack(spacing: 6) {
             Button { refineMode.toggle() } label: {
@@ -748,12 +785,17 @@ private struct InputBar: View {
                 .font(.system(size: 12.5))
                 .focused($focused)
                 .onSubmit(submit)
+                .onExitCommand {
+                    focused = false
+                    NSApp.keyWindow?.makeFirstResponder(nil)
+                }
             Button(action: submit) {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 17))
                     .foregroundStyle(text.trimmingCharacters(in: .whitespaces).isEmpty ? OV.dim.opacity(0.6) : OV.accent)
             }
             .buttonStyle(.plain)
             .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            .accessibilityLabel(refining ? "Refine answer" : "Ask question")
             .tip(refining ? "Refine" : "Ask")
         }
         .padding(.leading, 6).padding(.trailing, 5)
@@ -765,8 +807,11 @@ private struct InputBar: View {
     private func submit() {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return }
-        if refineMode, state.copilot.current != nil { state.copilot.refine(t) } else { state.copilot.ask(t) }
+        state.overlayPage = .answer
+        if refineMode, state.copilot.current?.canRefine == true { state.copilot.refine(t) } else { state.copilot.ask(t) }
         text = ""
+        focused = false
+        NSApp.keyWindow?.makeFirstResponder(nil)
     }
 }
 
@@ -775,15 +820,17 @@ private struct SayNextNudge: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            if let text = state.copilot.sayNext(at: context.date) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("SAY NEXT").overlayEyebrow()
-                    Text(text).font(.system(size: 13, weight: .medium)).lineLimit(2)
+        if state.isRunning && state.copilot.current != nil && state.copilot.nextPoint != nil {
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                if let text = state.copilot.sayNext(at: context.date) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("SAY NEXT").overlayEyebrow()
+                        Text(text).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(OV.accent.opacity(0.18)))
                 }
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(OV.accent.opacity(0.18)))
             }
         }
     }
@@ -820,6 +867,8 @@ private struct GenerateReadyButton: View {
 /// Prepared self-introductions for the Introduction section, with quick generation when none exist yet.
 private struct IntroductionPanel: View {
     @Environment(AppState.self) private var state
+    @Local private var position = ScrollPosition(edge: .top)
+    @Local private var scrollBox = ScrollOffsetBox()
 
     var body: some View {
         let context = state.sessionContext
@@ -827,6 +876,8 @@ private struct IntroductionPanel: View {
         let paragraphs = context.introductionParagraphs
         let firstUnread = (0..<paragraphs.count).first { !state.referenceCovered.contains($0) }
         let tracking = state.referenceTeleprompterState
+        let fontSize = CGFloat(state.settings.scriptFontSize)
+        let selectable = !state.isRunning
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if let entry = context.preparedIntroductionEntry {
@@ -853,7 +904,9 @@ private struct IntroductionPanel: View {
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { idx, paragraph in
                         TeleprompterRow(
                             text: paragraph,
+                            size: fontSize,
                             lineSpacing: 3,
+                            selectable: selectable,
                             isNext: idx == firstUnread,
                             isDimmed: tracking.isDimmed(idx),
                             spokenWords: tracking.spokenWords(for: idx),
@@ -865,7 +918,7 @@ private struct IntroductionPanel: View {
                         let isDimmed = tracking.isDimmed(point)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(r.prompt).overlayEyebrow()
-                            MarkedTextView(text: r.answer, size: 13.5,
+                            MarkedTextView(text: r.answer, size: fontSize, selectable: selectable,
                                            spokenWords: tracking.spokenWords(for: point),
                                            readUpTo: tracking.readUpTo(for: point))
                                 .lineSpacing(2.5)
@@ -901,7 +954,7 @@ private struct IntroductionPanel: View {
                     .background(RoundedRectangle(cornerRadius: OV.cardRadius, style: .continuous).fill(OV.invented.opacity(0.1)))
                     Text("QUICK GREETING (FALLBACK)").overlayEyebrow(OV.dim)
                     let isDimmed = tracking.isDimmed(0)
-                    MarkedTextView(text: intro, size: 13.5,
+                    MarkedTextView(text: intro, size: fontSize, selectable: selectable,
                                    spokenWords: tracking.spokenWords(for: 0),
                                    readUpTo: tracking.readUpTo(for: 0))
                         .lineSpacing(3)
@@ -910,6 +963,13 @@ private struct IntroductionPanel: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrollBox.y = y }
+        .onChange(of: state.scrollNudge) {
+            withAnimation(.easeOut(duration: 0.15)) {
+                position.scrollTo(y: max(0, scrollBox.y + CGFloat(state.scrollDirection) * 140))
+            }
+        }
     }
 }
 
@@ -917,12 +977,15 @@ private struct IntroductionPanel: View {
 /// your place, local time and today's weather for small talk.
 struct ReadyPanel: View {
     @Environment(AppState.self) private var state
-
+    @Local private var position = ScrollPosition(edge: .top)
+    @Local private var scrollBox = ScrollOffsetBox()
 
     var body: some View {
         let copilot = state.copilot!
         let all = copilot.readyAnswers
         let phase = state.readyPhase
+        let fontSize = CGFloat(state.settings.scriptFontSize)
+        let selectable = !state.isRunning
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("READY").overlayEyebrow()
@@ -966,7 +1029,7 @@ struct ReadyPanel: View {
                             let isDimmed = tracking.isDimmed(index)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(r.prompt).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(OV.dim)
-                                MarkedTextView(text: r.answer, size: 13,
+                                MarkedTextView(text: r.answer, size: max(12, fontSize - 0.5), selectable: selectable,
                                                spokenWords: tracking.spokenWords(for: index),
                                                readUpTo: tracking.readUpTo(for: index))
                             }
@@ -975,6 +1038,14 @@ struct ReadyPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in scrollBox.y = y }
+                .onChange(of: state.scrollNudge) {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        position.scrollTo(y: max(0, scrollBox.y + CGFloat(state.scrollDirection) * 140))
+                    }
+                }
+                .onChange(of: phase) { position.scrollTo(edge: .top) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
