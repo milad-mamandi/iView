@@ -192,7 +192,13 @@ final class Tracer: @unchecked Sendable {
     }
 
     static func delete(_ sessionID: UUID) {
-        try? FileManager.default.removeItem(at: directory(for: sessionID))
+        let dir = directory(for: sessionID)
+        guard FileManager.default.fileExists(atPath: dir.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: dir)
+        } catch {
+            Log.warning(.trace, "Failed to delete trace \(sessionID): \(error.localizedDescription)")
+        }
     }
 
     /// Session IDs that have a trace folder.
@@ -217,7 +223,10 @@ enum Trace {
     }
 
     /// Runs post-session work (a report, Copilot QA) with its model calls traced into session `id`.
-    static func into<T>(session id: UUID, start: Date, _ work: () async throws -> T) async rethrows -> T {
+    static func into<T>(session id: UUID, start: Date, createIfMissing: Bool = true, _ work: () async throws -> T) async rethrows -> T {
+        if !createIfMissing && !Tracer.exists(id) {
+            return try await work()
+        }
         let tracer = Tracer(sessionID: id, start: start)
         defer { tracer.close() }
         return try await $scoped.withValue(tracer) { try await work() }

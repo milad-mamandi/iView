@@ -164,6 +164,9 @@ enum ReadyAnswers {
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
+            guard c.contains(.readyAnswers) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "Missing readyAnswers"))
+            }
             readyAnswers = (try? c.decode([Lossy<ReadyAnswer>].self, forKey: .readyAnswers))?.compactMap(\.value)
         }
     }
@@ -189,6 +192,8 @@ enum ReadyAnswers {
 
     static func generate(profile: Profile, settings: AppSettings, llm: any LLMClient) async throws -> [ReadyAnswer] {
         let out = try await llm.completeJSON(.main, request(profile: profile, settings: settings), as: Output.self, purpose: .prep)
-        return (out.readyAnswers ?? []).filter { !$0.prompt.isEmpty && !$0.answer.isEmpty }
+        let items = (out.readyAnswers ?? []).filter { !$0.prompt.isEmpty && !$0.answer.isEmpty }
+        guard !items.isEmpty else { throw LLMError.badResponse("The model returned no ready answers.") }
+        return items
     }
 }

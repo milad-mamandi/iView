@@ -49,7 +49,10 @@ enum TraceValue: Codable, Hashable, Sendable {
 
     var string: String? { if case .string(let s) = self { s } else { nil } }
     var double: Double? { if case .number(let n) = self { n } else { nil } }
-    var int: Int? { double.map { Int($0) } }
+    var int: Int? {
+        guard let d = double, d.isFinite, d >= Double(Int.min), d < Double(Int.max) else { return nil }
+        return Int(d)
+    }
     var bool: Bool? { if case .bool(let b) = self { b } else { nil } }
     var object: [String: TraceValue]? { if case .object(let o) = self { o } else { nil } }
     var uuid: UUID? { string.flatMap(UUID.init(uuidString:)) }

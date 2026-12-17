@@ -12,6 +12,37 @@ enum ProfileAutofill {
         var region: String?
         var country: String?
         var stage: String?
+
+        private enum CodingKeys: String, CodingKey, CaseIterable {
+            case profileName, candidateName, targetRole, company, city, region, country, stage
+        }
+
+        init(profileName: String? = nil, candidateName: String? = nil, targetRole: String? = nil, company: String? = nil,
+             city: String? = nil, region: String? = nil, country: String? = nil, stage: String? = nil) {
+            self.profileName = profileName
+            self.candidateName = candidateName
+            self.targetRole = targetRole
+            self.company = company
+            self.city = city
+            self.region = region
+            self.country = country
+            self.stage = stage
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            guard CodingKeys.allCases.contains(where: { c.contains($0) }) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "No profile autofill keys found"))
+            }
+            profileName = try? c.decode(String.self, forKey: .profileName)
+            candidateName = try? c.decode(String.self, forKey: .candidateName)
+            targetRole = try? c.decode(String.self, forKey: .targetRole)
+            company = try? c.decode(String.self, forKey: .company)
+            city = try? c.decode(String.self, forKey: .city)
+            region = try? c.decode(String.self, forKey: .region)
+            country = try? c.decode(String.self, forKey: .country)
+            stage = try? c.decode(String.self, forKey: .stage)
+        }
     }
 
     static let system = """
@@ -53,9 +84,13 @@ enum ProfileAutofill {
         fill(&p.candidateName, f.candidateName)
         fill(&p.targetRole, f.targetRole)
         fill(&p.company, f.company)
-        fill(&p.city, f.city)
-        fill(&p.region, f.region)
-        fill(&p.country, f.country)
+        if p.city.trimmingCharacters(in: .whitespaces).isEmpty
+            && p.region.trimmingCharacters(in: .whitespaces).isEmpty
+            && p.country.trimmingCharacters(in: .whitespaces).isEmpty {
+            fill(&p.city, f.city)
+            fill(&p.region, f.region)
+            fill(&p.country, f.country)
+        }
         if p.stage == .general, let s = f.stage, let stage = InterviewStage(rawValue: s) { p.stage = stage }
     }
 

@@ -48,8 +48,8 @@ extension AppState {
                 if !Task.isCancelled {
                     show(.error, error.localizedDescription)
                     endSession(.startFailed(error.localizedDescription))
+                    stopping = false
                 }
-                stopping = false
             }
         }
     }
@@ -63,11 +63,15 @@ extension AppState {
         if mock.active { mock.end(); return }
         isRunning = false
         weatherTask?.cancel()
+        languageSwitchTask?.cancel()
+        languageSwitchTask = nil
         stopping = true
-        startupTask?.cancel()
+        let starting = startupTask
         startupTask = nil
+        starting?.cancel()
         copilot.cancelAll()
         Task {
+            await starting?.value
             await transcriber.stop()
             endSession(.completed)
             stopping = false
@@ -114,9 +118,12 @@ extension AppState {
     func endSession(_ ending: InterviewSession.Ending) {
         guard let s = session else { return }
         weatherTask?.cancel()
+        languageSwitchTask?.cancel()
+        languageSwitchTask = nil
         clearQueuedShots()
         transcript.finishOpenTurns(notify: false) // finish any open/held turns cleanly without triggering copilot during teardown
         copilot.logTeleprompter()
+        copilot.cancelActiveAnswers(reason: "sessionStop")
         copilot.cancelAll()
         mock.sessionEnded()
         let record = s.finish(ending)
@@ -165,14 +172,18 @@ extension AppState {
         reportsInProgress.insert(id)
         let gen = ReportGenerator(llm: llm, profile: profiles.profile(session.profileID), language: session.language)
         Task {
-            defer { reportsInProgress.remove(id) }
+            defer {
+                reportsInProgress.remove(id)
+                if sessions.session(id) != nil { costs.refresh(id) }
+            }
             do {
                 // Traced into the session, so its cost counts toward the session's.
-                let report = try await Trace.into(session: id, start: session.startedAt) { try await gen.generate(for: session) }
+                let report = try await Trace.into(session: id, start: session.startedAt, createIfMissing: false) {
+                    try await gen.generate(for: session)
+                }
                 guard var s = sessions.session(id) else { return }
                 s.report = report
                 sessions.save(s)
-                costs.refresh(id)
             } catch {
                 show(.error, "Report failed: \(error.localizedDescription)")
             }
@@ -204,14 +215,16 @@ extension AppState {
         let model = DebriefModel(.load(session))
         let llm = self.llm
         Task {
-            defer { qaInProgress.remove(id) }
+            defer {
+                qaInProgress.remove(id)
+                if sessions.session(id) != nil { costs.refresh(id) }
+            }
             do {
-                let report = try await Trace.into(session: id, start: session.startedAt) {
+                let report = try await Trace.into(session: id, start: session.startedAt, createIfMissing: false) {
                     try await CopilotQA.generate(model: model, llm: llm)
                 }
                 guard sessions.session(id) != nil else { return }
                 sessions.update(id) { $0.qa = report }
-                costs.refresh(id)
             } catch {
                 show(.error, "Copilot QA failed: \(error.localizedDescription)")
             }

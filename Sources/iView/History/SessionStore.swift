@@ -276,8 +276,8 @@ final class SessionStore {
 
     func delete(_ id: UUID) {
         sessions.removeAll { $0.id == id }
-        Store.delete(url(id))
         Tracer.delete(id)
+        Store.delete(url(id))
     }
 
     /// Applies a change to a saved session and writes it.

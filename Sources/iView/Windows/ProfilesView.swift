@@ -128,6 +128,7 @@ struct ProfileEditor: View {
     @Environment(AppState.self) private var state
     @Local private var section: ProfileSection
     @Local private var draft: Profile?
+    @Local private var base: Profile?
     @Local private var dirty = false
     @Local private var saveTask: Task<Void, Never>?
     let id: UUID
@@ -177,13 +178,23 @@ struct ProfileEditor: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .onAppear {
-            draft = state.profiles.profile(id)
+            let loaded = state.profiles.profile(id)
+            draft = loaded
+            base = loaded
             dirty = false
             applyRequestedSection()
         }
         .onChange(of: state.requestedProfileSection) { _, _ in applyRequestedSection() }
         .onChange(of: state.profiles.profile(id)) { _, updated in
-            if let updated, !dirty, updated != draft { draft = updated }
+            if let updated {
+                if dirty, let currentDraft = draft, let currentBase = base {
+                    draft = updated.mergingEdits(from: currentDraft, since: currentBase)
+                    base = updated
+                } else if updated != draft {
+                    draft = updated
+                    base = updated
+                }
+            }
         }
         .onChange(of: section) { flushSave() }
         .onDisappear { flushSave() }
@@ -216,10 +227,13 @@ struct ProfileEditor: View {
     private func flushSave() {
         saveTask?.cancel()
         saveTask = nil
-        guard dirty, let draft else { return }
+        guard dirty, let currentDraft = draft else { return }
         dirty = false
-        guard state.profiles.profile(id) != nil else { return }
-        state.profiles.update(draft)
+        guard let latest = state.profiles.profile(id) else { return }
+        let merged = latest.mergingEdits(from: currentDraft, since: base ?? currentDraft)
+        draft = merged
+        base = merged
+        state.profiles.update(merged)
     }
 }
 
