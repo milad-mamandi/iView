@@ -1,0 +1,167 @@
+import Foundation
+
+/// Extracts high-signal technical vocabulary from the active profile and attached projects
+/// for Deepgram Nova-3 `keyterm` prompting (zero LLM calls).
+enum STTKeyterms {
+    static let maxTerms = 50
+    /// Conservative character cap so combined keyterms stay well below Nova-3's 500-token limit
+    /// and WebSocket URL length limits.
+    static let maxTotalChars = 900
+
+    private static let ignoredAcronyms: Set<String> = [
+        "US", "UK", "EU", "NY", "CA", "TX", "FL", "WA", "MA", "IL",
+        "LLC", "INC", "LTD", "CO", "CORP", "AM", "PM", "EST", "EDT", "PST", "PDT", "UTC", "GMT",
+        "HR", "PR", "CEO", "CTO", "CFO", "COO", "VP", "SVP", "EVP", "GM",
+        "OK", "ID", "NO", "OR", "IN", "ON", "AT", "TO", "OF", "BY", "AS", "IS", "IT", "IF",
+        "DO", "SO", "WE", "HE", "ME", "MY", "UP", "AN", "BE", "VS", "EG", "IE", "ET", "AL",
+        "QA", "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII",
+        "SUMMARY", "REQUIRED", "PREFERRED", "OVERVIEW", "ABOUT", "SKILLS", "BENEFITS",
+        "REMOTE", "HYBRID", "ONSITE", "SENIOR", "STAFF", "FULL", "TIME", "PART", "PLUS", "ROLE", "TEAM", "WORK",
+        "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN",
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    ]
+
+    /// Canonical terms whose spoken forms or lowercase occurrences often appear in resumes/JDs
+    /// and get misheard by STT (e.g. "Gradle", "Eclipse", "JUnit", "pods", "optimistic locking").
+    private static let curatedTerms: [String] = [
+        "Kafka", "Kubernetes", "Docker", "Gradle", "Maven", "Hibernate", "Eclipse", "IntelliJ",
+        "Spring Boot", "Spring", "Java", "Python", "Rust", "Swift", "TypeScript", "JavaScript",
+        "React", "Angular", "Next.js", "Node.js", "Redis", "PostgreSQL", "Postgres", "MySQL",
+        "MongoDB", "DynamoDB", "Snowflake", "Databricks", "Spark", "Airflow", "Terraform",
+        "Jenkins", "GitHub", "GitLab", "Datadog", "Prometheus", "Grafana", "Elasticsearch",
+        "RabbitMQ", "GraphQL", "gRPC", "WebSocket", "MapStruct", "JUnit", "IDE",
+        "idempotent", "idempotency", "optimistic locking", "pessimistic locking",
+        "microservices", "transactional", "serialization", "sharding", "partitioning",
+        "pods", "dead-letter", "consumer group",
+    ]
+
+    static func extract(profile: Profile?, projects: [ProjectContext] = [], limit: Int = maxTerms) -> [String] {
+        let cap = min(max(0, limit), maxTerms)
+        guard cap > 0 else { return [] }
+
+        var sources: [String] = []
+        if let profile {
+            for text in [profile.jobDescription, profile.targetRole, profile.company, profile.resumeText, profile.companyNotes]
+                where !text.isEmpty {
+                sources.append(text)
+            }
+        }
+        for project in projects {
+            if !project.name.isEmpty { sources.append(project.name) }
+            if !project.overview.isEmpty { sources.append(String(project.overview.prefix(4_000))) }
+        }
+        guard !sources.isEmpty else { return [] }
+
+        var accumulator = TermAccumulator(maxCount: cap, maxChars: maxTotalChars)
+        for source in sources {
+            let lowerSource = source.lowercased()
+            for term in curatedTerms where containsWholeTerm(term.lowercased(), in: lowerSource) {
+                accumulator.add(term)
+                if accumulator.isFull { return accumulator.terms }
+            }
+            for token in extractTechnicalTokens(from: source) {
+                accumulator.add(token)
+                if accumulator.isFull { return accumulator.terms }
+            }
+        }
+        return accumulator.terms
+    }
+
+    static func bounded(_ terms: [String], maxCount: Int = maxTerms, maxChars: Int = maxTotalChars) -> [String] {
+        var accumulator = TermAccumulator(maxCount: maxCount, maxChars: maxChars)
+        for raw in terms {
+            accumulator.add(raw)
+            if accumulator.isFull { break }
+        }
+        return accumulator.terms
+    }
+
+    private struct TermAccumulator {
+        let maxCount: Int
+        let maxChars: Int
+        private(set) var terms: [String] = []
+        private var seen: Set<String> = []
+        private var chars = 0
+
+        var isFull: Bool { terms.count >= maxCount || chars >= maxChars }
+
+        mutating func add(_ raw: String) {
+            guard terms.count < maxCount else { return }
+            guard let clean = sanitize(raw) else { return }
+            let key = clean.lowercased()
+            guard !seen.contains(key), chars + clean.count <= maxChars else { return }
+            seen.insert(key)
+            terms.append(clean)
+            chars += clean.count
+        }
+    }
+
+    private static func containsWholeTerm(_ lowerTerm: String, in lowerText: String) -> Bool {
+        var searchStart = lowerText.startIndex
+        while let range = lowerText.range(of: lowerTerm, range: searchStart..<lowerText.endIndex) {
+            let beforeOK = range.lowerBound == lowerText.startIndex
+                || !isWordChar(lowerText[lowerText.index(before: range.lowerBound)])
+            let afterOK = range.upperBound == lowerText.endIndex
+                || !isWordChar(lowerText[range.upperBound])
+            if beforeOK && afterOK { return true }
+            searchStart = range.upperBound
+        }
+        return false
+    }
+
+    private static func extractTechnicalTokens(from text: String) -> [String] {
+        var out: [String] = []
+        for rawSlice in text.split(whereSeparator: { $0.isWhitespace }) {
+            let raw = String(rawSlice)
+            let lower = raw.lowercased()
+            if lower.contains("://") || lower.hasPrefix("www.") || (raw.contains("@") && !raw.hasPrefix("@")) {
+                continue
+            }
+            var token = raw
+            if token.hasPrefix("@") { token.removeFirst() }
+            guard let clean = sanitize(token) else { continue }
+            if isAcronym(clean) || isMixedOrSymbolicTech(clean) {
+                out.append(clean)
+            }
+        }
+        return out
+    }
+
+    private static func isAcronym(_ s: String) -> Bool {
+        guard (2...8).contains(s.count), !ignoredAcronyms.contains(s) else { return false }
+        let letters = s.filter(\.isLetter)
+        guard letters.count >= 2 else { return false }
+        return s.allSatisfy { ($0.isLetter && $0.isUppercase) || $0.isNumber }
+    }
+
+    private static func isMixedOrSymbolicTech(_ s: String) -> Bool {
+        if s.contains("#") || s.contains("++") { return s.contains(where: \.isLetter) }
+        guard s.filter(\.isLetter).count >= 2 else { return false }
+        if s.contains("."), !s.hasSuffix(".") {
+            let lower = s.lowercased()
+            if lower.hasSuffix(".js") || lower.hasSuffix(".ts") || lower.hasSuffix(".py") || lower.hasSuffix(".io") {
+                return true
+            }
+            return false
+        }
+        // CamelCase / PascalCase / internal uppercase (e.g. SpringBoot, IntelliJ, JUnit, GraphQL)
+        let afterFirst = s.dropFirst()
+        let hasInternalUpper = afterFirst.contains { $0.isLetter && $0.isUppercase }
+        let hasLower = s.contains { $0.isLetter && $0.isLowercase }
+        return hasInternalUpper && hasLower
+    }
+
+    private static func sanitize(_ raw: String) -> String? {
+        var chars = Array(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        while let first = chars.first, !first.isLetter && !first.isNumber { chars.removeFirst() }
+        while let last = chars.last, !last.isLetter && !last.isNumber && last != "+" && last != "#" { chars.removeLast() }
+        let clean = String(chars)
+        guard clean.count >= 2, clean.count <= 32 else { return nil }
+        guard clean.contains(where: \.isLetter) else { return nil }
+        return clean
+    }
+
+    private static func isWordChar(_ c: Character) -> Bool {
+        c.isLetter || c.isNumber || c == "_" || c == "-"
+    }
+}

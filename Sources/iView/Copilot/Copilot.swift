@@ -316,7 +316,9 @@ final class Copilot {
     /// The turn answered early has ended; returns the answer now shown and how the early one was settled.
     /// - The whole question is the one answered, with no more parts (or detection found nothing better): the
     ///   early answer stays.
-    /// - The question grew: the early answer is rewritten in place from its draft, even one still
+    /// - If the candidate hasn't started speaking this early answer yet and the mode changed or the finished
+    ///   question drifted away from the early guess, replace it cleanly instead of preserving a mismatched opening.
+    /// - Otherwise when the question grew: the early answer is rewritten in place from its draft, even one still
     ///   streaming (it stops, and the rewrite continues from what was written). Only an early answer
     ///   with no text yet is replaced by a new one.
     /// - The early answer is gone (cut off by something newer, or failed): the turn is decided as usual.
@@ -324,8 +326,14 @@ final class Copilot {
         guard let a = answers.first(where: { $0.id == e.answer }), a.status != .cancelled, a.status != .failed else {
             return (act(on: detection, answerNow: false), nil)
         }
-        guard case .answered(let question, let mode, let isFollowUp) = detection,
-              !QuestionDetector.isSameQuestion(question, as: e.question) else { return (e.answer, .kept) }
+        guard case .answered(let question, let mode, let isFollowUp) = detection else { return (e.answer, .kept) }
+        let effectiveMode = modeLock ?? mode
+        let hasSpoken = a.id == current?.id && (!covered.isEmpty || !dimmed.isEmpty)
+        let modeChanged = modeLock == nil && effectiveMode != a.mode
+        if !hasSpoken && (modeChanged || QuestionDetector.earlyDrift(early: e.question, full: question)) {
+            return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
+        }
+        guard !QuestionDetector.isSameQuestion(question, as: e.question) else { return (e.answer, .kept) }
         if rewriteFromDraft(e.answer, for: question, mode: mode, isFollowUp: isFollowUp) { return (e.answer, .updated) }
         return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
     }
@@ -443,10 +451,13 @@ final class Copilot {
               !answers[i].full.isEmpty || !answers[i].instant.isEmpty else { return false }
         let draft = answers[i].full
         let effectiveMode = modeLock ?? mode
-        if effectiveMode != answers[i].mode || isFollowUp {
-            let upgraded = answerPrompt(host.copilotSettings).plan(question: question, mode: effectiveMode, kind: .answer,
-                                                                  isFollowUp: isFollowUp, previousTier: plan.tier)
-            if upgraded.tier > plan.tier || (modeLock == nil && effectiveMode.defaultTier == .deep && effectiveMode != answers[i].mode) {
+        let modeChanged = modeLock == nil && effectiveMode != answers[i].mode
+        if modeChanged || isFollowUp {
+            let upgraded = answerPrompt(host.copilotSettings).plan(
+                question: question, mode: effectiveMode, kind: .answer,
+                isFollowUp: isFollowUp, previousTier: modeChanged ? nil : plan.tier
+            )
+            if modeChanged || upgraded.tier > plan.tier {
                 plan = upgraded
                 plans[id] = plan
                 answers[i].mode = effectiveMode

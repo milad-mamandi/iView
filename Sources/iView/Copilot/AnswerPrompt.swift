@@ -202,8 +202,10 @@ struct AnswerPrompt {
 
     static let questionUpdateInstruction = """
     The interviewer has now finished asking. The candidate may already be saying the start of your answer, so keep its \
-    opening sentences word for word where they still fit. Then answer everything the full question asks, and drop anything \
-    it rules out. Return the complete revised answer only, same format and markers.
+    opening sentences word for word where they still fit the full question. If the full question asks something different \
+    from what the draft answered, drop the mismatched opening and answer the actual question directly. Then answer \
+    everything the full question asks, and drop anything it rules out. Return the complete revised answer only, same \
+    format and markers.
     """
 
     /// The message that asks for an early answer's rewrite (registered with `{question}` in place).

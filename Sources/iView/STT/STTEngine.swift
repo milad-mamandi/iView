@@ -24,7 +24,7 @@ protocol STTEngine: AnyObject {
 /// tests supply fakes to exercise the fallback rules without a network or a microphone.
 struct STTEngines {
     enum Kind: Equatable {
-        case deepgram(apiKey: String)
+        case deepgram(apiKey: String, keyterms: [String] = [])
         case onDevice
     }
 
@@ -34,7 +34,7 @@ struct STTEngines {
 
     static let live = STTEngines(deepgramKey: { Secrets.get(.deepgram) }, make: { kind, language in
         switch kind {
-        case .deepgram(let key): DeepgramEngine(apiKey: key, language: language)
+        case .deepgram(let key, let keyterms): DeepgramEngine(apiKey: key, language: language, keyterms: keyterms)
         case .onDevice: AppleSpeechEngine(language: language)
         }
     })

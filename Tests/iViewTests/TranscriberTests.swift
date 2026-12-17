@@ -256,5 +256,41 @@ extension DataFolderTests {
         #expect(notices.contains { $0.0 == .error && $0.1.contains("language") })
         await t.stop()
     }
+
+    @Test func sttKeytermsExtractsProfileTechTermsAndRespectsDeepgramModelAndCaps() {
+        var profile = Profile()
+        profile.targetRole = "Senior Java Backend Engineer"
+        profile.jobDescription = "Experience with Spring Boot, Kafka, Kubernetes pods, Gradle, Maven, Hibernate, JPA, DTOs, JUnit, IntelliJ IDEA or Eclipse, and optimistic locking. US LLC PM."
+        profile.resumeText = "Built microservices with SpringBoot, PostgreSQL, C++, C#, and GraphQL. IDE workflow."
+        let project = ProjectContext(
+            name: "LedgerService",
+            rootPath: "/tmp/ledger",
+            tree: "pom.xml",
+            overview: "Uses MapStruct and Redis.",
+            files: [],
+            totalFilesScanned: 1,
+            skippedFiles: 0
+        )
+
+        let terms = STTKeyterms.extract(profile: profile, projects: [project])
+        let lower = Set(terms.map { $0.lowercased() })
+        for expected in ["spring boot", "kafka", "kubernetes", "pods", "gradle", "maven", "hibernate", "jpa", "junit", "intellij", "eclipse", "optimistic locking", "ide", "c++", "c#", "mapstruct", "redis"] {
+            #expect(lower.contains(expected), "Expected keyterm \(expected) in \(terms)")
+        }
+        for excluded in ["us", "llc", "pm"] {
+            #expect(!lower.contains(excluded), "Did not expect \(excluded)")
+        }
+        #expect(terms.count <= STTKeyterms.maxTerms)
+        #expect(terms.reduce(0) { $0 + $1.count } <= STTKeyterms.maxTotalChars)
+
+        // Nova-3 URL includes keyterms; Nova-2 omits them.
+        let nova3 = DeepgramEngine.url(language: "en-US", keyterms: terms)
+        let nova3Items = URLComponents(url: nova3, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "keyterm" } ?? []
+        #expect(nova3Items.count == terms.count)
+
+        let nova2 = DeepgramEngine.url(language: "ko-KR", keyterms: terms)
+        let nova2Items = URLComponents(url: nova2, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "keyterm" } ?? []
+        #expect(nova2Items.isEmpty)
+    }
 }
 }

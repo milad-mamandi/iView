@@ -109,6 +109,14 @@ struct QuestionDetector {
         isRepeat(question, of: earlier) && parts(question) <= parts(earlier)
     }
 
+    /// True when the finished question shifted away from what an early check answered (rather than
+    /// keeping that question and adding a second part).
+    static func earlyDrift(early: String, full: String) -> Bool {
+        let e = Set(Retriever.tokens(early)), f = Set(Retriever.tokens(full))
+        guard !e.isEmpty, !f.isEmpty else { return false }
+        return Double(e.intersection(f).count) / Double(e.count) < 0.5
+    }
+
     static func isTrivial(_ text: String) -> Bool {
         if isShortQuestion(text) { return false }
         let t = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
@@ -134,7 +142,7 @@ struct QuestionDetector {
         Speech-to-text may split one question across several turns or contain recognition errors.
 
         Decide whether the candidate should respond specifically to the interviewer's LATEST turn (use earlier turns only to resolve references or merge split fragments of the current question). \
-        If so, restate it as one clean, complete question (merge fragments from the interviewer's recent turns; fix obvious transcription errors; keep technical details, numbers and constraints exactly).
+        If so, restate it as one clean, complete question (merge fragments from the interviewer's recent turns; fix obvious speech-to-text errors using surrounding technical context — for example "ID" → "IDE", "parts" → "pods", "clocking" → "locking", or misheard tool/framework names; keep technical details, numbers and constraints exactly).
 
         When the interviewer asks several things at once, keep every part, in the order asked, in that one question \
         ("What is dependency injection, and how have you used it in your projects?"); never drop a part. \
@@ -143,9 +151,10 @@ struct QuestionDetector {
 
         needsAnswer is false for:
         - acknowledgements ("okay", "great", "makes sense") or short reassurances ("that's totally fine, we can work around that");
+        - short commentary or rhetorical tag-questions ("That's a very common issue, right?", "Makes sense, right?") that do not ask a new question or add a new constraint;
         - the interviewer thinking aloud or describing company background, role responsibilities, team culture, benefits or process steps without asking a question or inviting an answer in the latest turn (never invent a question out of a declarative pitch);
         - agenda or permission checks before they start explaining ("I'd like to talk about the role and your background — does that sound good?");
-        - an incomplete or cut-off question fragment that has not finished stating what it is asking ("Can you tell me which…", "How would you manage…", "If AI can write code for you, …"): wait for the interviewer to finish; never emit a question ending in "..." or ask them to restate it;
+        - an incomplete or cut-off question fragment or unfinished lead-in clause that has not finished stating what it is asking ("Can you tell me which…", "How would you manage…", "If AI can write code for you, …"): wait for the interviewer to finish; never emit a question ending in "..." or ask them to restate it;
         - a turn that merely repeats, rephrases, or adds commentary after PREVIOUS QUESTION ALREADY ANSWERED without asking a genuinely new question or adding a new part (never re-ask an earlier question just because no candidate reply appears in the transcript yet; however, a hint, challenge, or new constraint on the previous answer IS a new probe and needs an answer).
         needsAnswer is true for real questions (even when preceded by background context), requests ("walk me through…", "design…", "debug…", "review…"), hints, pushback or mid-problem constraint changes ("What if writes are 100x reads?", "Are you sure that handles duplicates?", "Think about two threads hitting that map" — focus the restated question on the new constraint, challenge or hint and set isFollowUp: true), and statements that invite a response ("so you worked on payments at Acme.").
 
@@ -178,6 +187,9 @@ struct QuestionDetector {
         var transcript: String
         /// The question of the most recent answer.
         var lastQuestion: String?
+        /// True when the candidate already took a substantive turn since `lastQuestion` was generated, so
+        /// a re-ask from the interviewer should not be suppressed as a repeat.
+        var candidateRespondedSinceLastAnswer: Bool = false
     }
 
     static let transcriptChars = 3_500
@@ -185,13 +197,27 @@ struct QuestionDetector {
     static let fallbackScore = 0.6
     /// The heuristic score of text that holds a question starter or phrase (length alone scores less).
     static let questionScore = 0.3
+    /// Minimum words the candidate must speak after the last answer for a re-ask to bypass `isRepeat`.
+    static let minCandidateWordsForReask = 6
 
     /// Builds the input the same way live and in replay. The transcript holds finished lines only (no
     /// "still speaking" text), so a past moment can be rebuilt exactly from its trace. The last question
     /// is the most recent *answer's*: a recap or other response in between doesn't count.
     static func input(turn: Utterance?, conversation: [Utterance], answers: [CopilotAnswer]) -> Input {
-        Input(turn: turn?.text ?? "", transcript: Transcript.format(conversation, maxChars: transcriptChars),
-              lastQuestion: answers.last { $0.kind == .answer }?.question)
+        let lastAnswer = answers.last { $0.kind == .answer }
+        var candidateResponded = false
+        if let lastAnswer {
+            let words = conversation
+                .filter { $0.speaker == .me && $0.end > lastAnswer.createdAt && (turn == nil || $0.start < turn!.start) }
+                .reduce(0) { $0 + $1.text.split(whereSeparator: { $0.isWhitespace }).count }
+            candidateResponded = words >= minCandidateWordsForReask
+        }
+        return Input(
+            turn: turn?.text ?? "",
+            transcript: Transcript.format(conversation, maxChars: transcriptChars),
+            lastQuestion: lastAnswer?.question,
+            candidateRespondedSinceLastAnswer: candidateResponded
+        )
     }
 
     /// The free check before any model call: why the turn is skipped, or nil when it's worth classifying.
@@ -226,7 +252,8 @@ struct QuestionDetector {
             let r = try await classify(transcript: input.transcript, lastQuestion: input.lastQuestion, answerNow: answerNow)
             guard r.needsAnswer, !r.question.isEmpty else { return .noQuestion }
             if !answerNow && Self.isIncompleteStub(r.question) { return .noQuestion }
-            if !answerNow, let last = input.lastQuestion, !Self.asksForMore(input.turn), Self.isRepeat(r.question, of: last) {
+            if !answerNow, let last = input.lastQuestion, !input.candidateRespondedSinceLastAnswer,
+               !Self.asksForMore(input.turn), Self.isRepeat(r.question, of: last) {
                 return .repeatQuestion(question: r.question)
             }
             return .answered(question: r.question, mode: r.interviewMode, isFollowUp: r.isFollowUp ?? false)

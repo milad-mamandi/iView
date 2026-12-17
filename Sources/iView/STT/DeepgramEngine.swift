@@ -9,6 +9,7 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
 
     private let apiKey: String
     private let language: String
+    private let keyterms: [String]
     private let resampler = AudioResampler(target: AudioResampler.speech16k)
     private var session: URLSession?
     /// Read from the audio thread in `append`, so access goes through `lock`.
@@ -24,9 +25,10 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
     private var errorReported = false
     private var consecutiveSendErrors = 0
 
-    init(apiKey: String, language: String) {
+    init(apiKey: String, language: String, keyterms: [String] = []) {
         self.apiKey = apiKey
         self.language = language
+        self.keyterms = keyterms
     }
 
     /// Nova-3 covers English and the major European languages; Nova-2 has the widest coverage.
@@ -40,10 +42,11 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
     /// Pause after which words are made final (`endpointing`).
     static let endpointingSeconds: TimeInterval = 0.4
 
-    static func url(language: String) -> URL {
+    static func url(language: String, keyterms: [String] = []) -> URL {
         var c = URLComponents(string: "wss://api.deepgram.com/v1/listen")!
-        c.queryItems = [
-            .init(name: "model", value: model(for: language)),
+        let dgModel = model(for: language)
+        var items: [URLQueryItem] = [
+            .init(name: "model", value: dgModel),
             .init(name: "language", value: language),
             .init(name: "encoding", value: "linear16"),
             .init(name: "sample_rate", value: "16000"),
@@ -55,11 +58,18 @@ final class DeepgramEngine: NSObject, STTEngine, URLSessionWebSocketDelegate {
             .init(name: "utterance_end_ms", value: String(Int(turnEndSeconds * 1000))),
             .init(name: "vad_events", value: "true"),
         ]
+        // Only Nova-3 accepts `keyterm` (Nova-2 rejects it).
+        if dgModel == "nova-3" {
+            for term in STTKeyterms.bounded(keyterms) {
+                items.append(.init(name: "keyterm", value: term))
+            }
+        }
+        c.queryItems = items
         return c.url!
     }
 
     func start() async throws {
-        var request = URLRequest(url: Self.url(language: language))
+        var request = URLRequest(url: Self.url(language: language, keyterms: keyterms))
         request.setValue("Token \(apiKey)", forHTTPHeaderField: "Authorization")
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
         let socket = session.webSocketTask(with: request)
