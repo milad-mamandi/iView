@@ -186,6 +186,30 @@ extension DataFolderTests {
         #expect(aroundErr)
     }
 
+    @Test func listFlagsAcceptsManualAndStrictProtocolChecks() throws {
+        useFreshDataDir()
+        let s = MCPServer()
+
+        let (_, manualErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"list_flags","arguments":{"source":"manual"}}}"#))
+        #expect(!manualErr)
+        let (_, autoErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"list_flags","arguments":{"source":"auto"}}}"#))
+        #expect(!autoErr)
+
+        let (_, relErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"relative/resume.txt"}}}"#))
+        #expect(relErr)
+        let (_, libErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"import_file","arguments":{"path":"~/Library/Preferences/com.apple.Finder.plist"}}}"#))
+        #expect(libErr)
+        let (_, projErr) = toolText(try call(s, #"{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"add_project","arguments":{"path":"~/Library"}}}"#))
+        #expect(projErr)
+
+        let nullIdRes = try call(s, #"{"jsonrpc":"2.0","id":null,"method":"tools/list"}"#)
+        #expect((nullIdRes["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let boolIdRes = try call(s, #"{"jsonrpc":"2.0","id":true,"method":"tools/list"}"#)
+        #expect((boolIdRes["error"] as? [String: Any])?["code"] as? Int == -32600)
+        let badArgsRes = try call(s, #"{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"list_flags","arguments":[1,2]}}"#)
+        #expect((badArgsRes["error"] as? [String: Any])?["code"] as? Int == -32602)
+    }
+
     @Test func addDocumentReplaceOption() throws {
         useFreshDataDir()
         let s = MCPServer()
@@ -342,6 +366,31 @@ extension DataFolderTests {
         #expect(specific.contains("/tmp/demo"))
         #expect(specific.contains("“Demo”"))
         #expect(specific.contains("name: \"Project: Demo\", replace: true"))
+    }
+
+    @Test func installPreservesExistingKeysAndSetsPrivatePermissions() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iview-mcp-cfg-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let configURL = dir.appendingPathComponent("claude_desktop_config.json")
+        let initial = #"{"mcpServers":{"iview":{"command":"/old/iView","args":["--mcp"],"env":{"CUSTOM":"1"}},"other":{"command":"x"}}}"#
+        try initial.write(to: configURL, atomically: true, encoding: .utf8)
+
+        try ConnectorInstaller.installInClaudeDesktop(configURL: configURL, executable: "/new/iView")
+
+        let data = try Data(contentsOf: configURL)
+        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let servers = root?["mcpServers"] as? [String: Any]
+        let iview = servers?["iview"] as? [String: Any]
+        #expect(iview?["command"] as? String == "/new/iView")
+        #expect((iview?["env"] as? [String: String])?["CUSTOM"] == "1")
+        #expect((servers?["other"] as? [String: Any])?["command"] as? String == "x")
+
+        let cfgAttrs = try FileManager.default.attributesOfItem(atPath: configURL.path)
+        let bakAttrs = try FileManager.default.attributesOfItem(atPath: configURL.appendingPathExtension("bak").path)
+        #expect((cfgAttrs[.posixPermissions] as? Int) == 0o600)
+        #expect((bakAttrs[.posixPermissions] as? Int) == 0o600)
     }
 }
 

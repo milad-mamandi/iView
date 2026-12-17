@@ -56,4 +56,98 @@ import Foundation
         #expect(out.questions?.first?.stage == "general")
         #expect(out.ledger?.first?.invented == true)
     }
+
+    @Test func profileMergingEditsKeepsLocalChangesAndExternalUpdates() {
+        var base = Profile()
+        base.name = "Acme"
+        base.role = "SWE"
+        base.resumeText = "Old resume"
+        base.jobDescription = "Old JD"
+
+        var draft = base
+        draft.jobDescription = "Edited JD"
+        draft.role = "Staff SWE"
+
+        var latest = base
+        latest.resumeText = "Imported resume"
+        latest.role = "Senior SWE"
+
+        let merged = latest.mergingEdits(from: draft, since: base)
+        #expect(merged.jobDescription == "Edited JD")
+        #expect(merged.resumeText == "Imported resume")
+        #expect(merged.role == "Staff SWE")
+    }
+
+    @Test func jsonExtractRejectsUnknownObjectPayloads() {
+        #expect(throws: (any Error).self) {
+            try JSONExtract.decode(PrepGenerator.Output.self, from: #"{"unrelated":"only"}"#)
+        }
+        #expect(throws: (any Error).self) {
+            try JSONExtract.decode(ReadyAnswers.Output.self, from: #"{"unrelated":"only"}"#)
+        }
+        #expect(throws: (any Error).self) {
+            try JSONExtract.decode(ProfileAutofill.Fields.self, from: #"{"unrelated":"only"}"#)
+        }
+    }
+
+    @Test func htmlToTextDecodesJSONLDEntitiesAndGraph() {
+        let html = #"<script type="application/ld+json">{"@graph":[{"@type":"WebPage","name":"Careers"},{"@type":"JobPosting","title":"Backend Engineer","hiringOrganization":{"name":"Initech"},"description":"&lt;p&gt;Build APIs &amp; queues&lt;/p&gt;"}]}</script><body>Cookie notice</body>"#
+        let text = DocumentImporter.clean(DocumentImporter.htmlToText(html))
+        #expect(text.contains("Backend Engineer — Initech"))
+        #expect(text.contains("Build APIs & queues"))
+        #expect(!text.contains("<p>"))
+        #expect(!text.contains("Cookie notice"))
+    }
+
+    @Test func docxReaderRejectsEntityDeclarationsAndReadsValidStoredZip() {
+        let validXML = #"<w:document><w:body><w:p><w:r><w:t>Hello Docx</w:t></w:r></w:p></w:body></w:document>"#
+        let validZip = Self.storedZip(path: "word/document.xml", content: Data(validXML.utf8))
+        #expect(DocxReader.text(from: validZip) == "Hello Docx")
+
+        let entityXML = #"<!DOCTYPE w:document [<!ENTITY xxe "secret">]><w:document><w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>"#
+        let entityZip = Self.storedZip(path: "word/document.xml", content: Data(entityXML.utf8))
+        #expect(DocxReader.text(from: entityZip) == nil)
+    }
+
+    private static func storedZip(path: String, content: Data) -> Data {
+        func appendLE(_ value: UInt16, to data: inout Data) {
+            var v = value.littleEndian
+            data.append(Data(bytes: &v, count: 2))
+        }
+        func appendLE32(_ value: UInt32, to data: inout Data) {
+            var v = value.littleEndian
+            data.append(Data(bytes: &v, count: 4))
+        }
+
+        let nameData = Data(path.utf8)
+        let size = UInt32(content.count)
+        let nameLen = UInt16(nameData.count)
+
+        var out = Data()
+        appendLE32(0x04034b50, to: &out)
+        appendLE(20, to: &out); appendLE(0, to: &out); appendLE(0, to: &out)
+        appendLE32(0, to: &out); appendLE32(0, to: &out)
+        appendLE32(size, to: &out); appendLE32(size, to: &out)
+        appendLE(nameLen, to: &out); appendLE(0, to: &out)
+        out.append(nameData)
+        out.append(content)
+
+        let cdOffset = UInt32(out.count)
+        appendLE32(0x02014b50, to: &out)
+        appendLE(20, to: &out); appendLE(20, to: &out); appendLE(0, to: &out); appendLE(0, to: &out)
+        appendLE32(0, to: &out); appendLE32(0, to: &out)
+        appendLE32(size, to: &out); appendLE32(size, to: &out)
+        appendLE(nameLen, to: &out); appendLE(0, to: &out); appendLE(0, to: &out)
+        appendLE(0, to: &out); appendLE(0, to: &out)
+        appendLE32(0, to: &out); appendLE32(0, to: &out)
+        out.append(nameData)
+
+        let cdSize = UInt32(out.count) - cdOffset
+        appendLE32(0x06054b50, to: &out)
+        appendLE(0, to: &out); appendLE(0, to: &out)
+        appendLE(1, to: &out); appendLE(1, to: &out)
+        appendLE32(cdSize, to: &out); appendLE32(cdOffset, to: &out)
+        appendLE(0, to: &out)
+        return out
+    }
 }

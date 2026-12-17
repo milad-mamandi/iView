@@ -46,7 +46,7 @@ All JSON is plain and human-readable, and decoding is tolerant: files from older
 - **Audio**, unless you turn on **Record interview audio** (off by default).
 - **Keys** in settings, logs or traces (only in `secrets.json`).
 - **Transcript and prompt text in logs.** Logs describe events ("Deepgram failed mid-session"), never content. Content lives only in the session's local trace.
-- **Project secrets and build artifacts.** When you attach a project folder, `ProjectImporter` skips `.env` / `.env.*` (allowing only `.env.example`, `.env.sample`, `.env.template`), private keys and certificates (`.pem`, `.key`, `.p12`, `.pfx`, `.crt`, `id_rsa`, `secrets.json`, `credentials.json`, `*service-account*.json`), lockfiles, binaries, symlinks, `.gitignore` matches, and build/dependency folders (`node_modules`, `.git`, `.build`, `DerivedData`, `.venv`, etc.).
+- **Project secrets and build artifacts.** When you attach a project folder, `ProjectImporter` skips `.env` / `.env.*` (allowing only `.env.example`, `.env.sample`, `.env.template`), private keys and certificates (`.pem`, `.key`, `.p12`, `.pfx`, `.crt`, `id_rsa`, `secrets.*`, `credentials.*`, `*.tfvars`, `kubeconfig*`, `*service-account*.json`, `client_secret*.json`, `firebase-adminsdk*.json`, `GoogleService-Info.plist`, `google-services.json`, `local.settings.json`, `appsettings.*.json`), lockfiles, binaries, symlinks, `.gitignore` matches, and build/dependency folders (`node_modules`, `.git`, `.build`, `DerivedData`, `.venv`, etc.).
 
 ## Deleting data
 

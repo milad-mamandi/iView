@@ -134,4 +134,27 @@ struct RecordedSessionTests {
         #expect(flags.contains { $0.signal == "supersededQuickly" && $0.answerID == first })
         #expect(flags.contains { $0.signal == "silentChannel" && $0.note.contains("40 s") })
     }
+
+    @Test func mergeBackfillsAnswerContentFromSavedRecordWhenTraceTruncated() {
+        var savedAns = CopilotAnswer(kind: .answer, question: "Tell me about yourself", mode: .general)
+        savedAns.instant = "Saved instant line"
+        savedAns.full = "Saved full script"
+        savedAns.status = .done
+
+        var b = TraceBuilder()
+        b.add(TraceType.answerStart, at: 4, answer: savedAns.id, ["kind": "answer", "question": "Tell me about yourself"])
+
+        var saved = SessionRecord(
+            startedAt: b.start, endedAt: b.at(10), profileID: nil, profileName: "P",
+            role: "", company: "", language: "en-US", utterances: [], answers: [savedAns], ledger: []
+        )
+        saved.id = b.id
+        saved.endReason = .completed
+
+        let s = RecordedSession(record: saved, timeline: b.timeline)
+        #expect(s.answers.count == 1)
+        #expect(s.answers.first?.instant == "Saved instant line")
+        #expect(s.answers.first?.full == "Saved full script")
+        #expect(s.answers.first?.status == .done)
+    }
 }
