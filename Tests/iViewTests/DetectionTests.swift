@@ -161,6 +161,18 @@ import Foundation
             #expect(QuestionDetector.heuristicScore(prompt) >= QuestionDetector.questionScore, "\(prompt)")
             #expect(QuestionDetector.prefilter(prompt) == nil, "\(prompt)")
         }
+        // Thai, Hebrew, and short non-English Latin questions pass prefilter.
+        #expect(QuestionDetector.prefilter("คุณออกแบบระบบนี้อย่างไร?", language: "th-TH") == nil)
+        #expect(QuestionDetector.prefilter("איך בנית את המערכת?", language: "he-IL") == nil)
+        #expect(QuestionDetector.prefilter("Warum?", language: "de-DE") == nil)
+        #expect(QuestionDetector.prefilter("Erzähl mir von deinem letzten Projekt.", language: "de-DE") == nil)
+    }
+
+    @Test func resultDecodesMissingOrNullQuestion() throws {
+        let missing = try JSONDecoder().decode(QuestionDetector.Result.self, from: Data(#"{"needsAnswer": false}"#.utf8))
+        #expect(!missing.needsAnswer && missing.question.isEmpty)
+        let nullQ = try JSONDecoder().decode(QuestionDetector.Result.self, from: Data(#"{"needsAnswer": false, "question": null}"#.utf8))
+        #expect(!nullQ.needsAnswer && nullQ.question.isEmpty)
     }
 }
 

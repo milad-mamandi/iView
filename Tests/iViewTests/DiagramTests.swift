@@ -111,4 +111,16 @@ import CoreGraphics
         #expect(ascii.contains("⛁ Store"))
         #expect(ascii.contains("──▶"))
     }
+
+    @Test func preservesNodesWhenEdgeLabelsContainParentheses() throws {
+        let raw = """
+        (Client) -> [API]: REST (JSON)
+        [API] -> [(DB)]: SQL (read)
+        """
+        let diagram = try #require(ArchDiagram.parse(raw))
+        #expect(diagram.nodes.map(\.id) == ["client", "api", "db"])
+        #expect(diagram.edges.count == 2)
+        #expect(diagram.edges[0].label == "REST (JSON)")
+        #expect(diagram.edges[1].label == "SQL (read)")
+    }
 }

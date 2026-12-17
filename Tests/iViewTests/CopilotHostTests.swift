@@ -362,6 +362,49 @@ extension DataFolderTests {
         try await waitUntil { copilot.current?.status == .failed }
         #expect(copilot.current?.full == "First working script.")
         #expect(copilot.current?.error != nil)
+        #expect(copilot.current?.canCopy == true)
+        #expect(copilot.current?.canRefine == true)
+        #expect(copilot.current?.refinements.isEmpty == true)
+    }
+
+    @Test func continueFromInstantUsesValidAlternatingRoles() {
+        let prompt = AnswerPrompt(profile: nil, settings: AppSettings(), ledger: [], conversation: "", lastInterviewerLine: "")
+        let plan = prompt.plan(question: "How would you scale?", mode: .systemDesign, kind: .answer, isFollowUp: false)
+        let req = plan.continueFromInstantRequest(instant: "First line.", question: "How would you scale globally?")
+        #expect(req.messages.map(\.role) == [.user, .assistant, .user])
+        #expect(req.messages[1].text == "First line.")
+        #expect(req.messages[2].text.hasPrefix("THE FULL QUESTION:"))
+    }
+
+    @Test func typedQuestionIsNotCancelledByInterviewerDetection() async throws {
+        let host = TestHost()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if req.system == QuestionDetector.systemPrompt, (req.messages.last?.text ?? "").contains("Design a cache") {
+                return #"{"needsAnswer": true, "question": "Design a cache", "mode": "systemDesign", "isFollowUp": false}"#
+            }
+            return FakeLLM.defaultResponse(role, req)
+        })
+        let copilot = host.copilot()
+        copilot.ask("Design a cache")
+        host.interviewer("How did you test your last API?")
+        try await waitUntil { copilot.answers.contains { $0.question == "Design a cache" && $0.status == .done } }
+        #expect(copilot.answers.contains { $0.question == "Design a cache" && $0.status == .done })
+    }
+
+    @Test func verifyDoesNotTreatOkayAsOK() async throws {
+        let host = TestHost()
+        host.copilotSettings.verifyAnswers = true
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if (req.messages.last?.text ?? "").contains("Reply with exactly \"OK\"") {
+                return "Okay, there is a contradiction with your resume."
+            }
+            return FakeLLM.defaultResponse(role, req)
+        })
+        let copilot = host.copilot()
+        copilot.startAnswer(question: "Tell me about a project", mode: .behavioral, isFollowUp: false)
+        try await waitUntil { copilot.current?.verification != nil }
+        #expect(copilot.current?.verification == "Okay, there is a contradiction with your resume.")
+        #expect(copilot.current?.verification != CopilotAnswer.consistent)
     }
 
     @Test func stopStreamingCancelsActiveAnswerAndKeepsDraft() async throws {

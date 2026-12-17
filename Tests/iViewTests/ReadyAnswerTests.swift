@@ -109,11 +109,24 @@ struct ReadyAnswerTests {
     }
 
     @Test func matchesPhrasingsButNotUnrelatedQuestions() {
-        let answers = ReadyAnswers.live(facts) + [ReadyAnswer(phase: .curveballs, prompt: "What's your greatest weakness?", answer: "I over-polish.")]
+        let answers = ReadyAnswers.live(facts) + [
+            ReadyAnswer(phase: .introduction, prompt: "Tell me about yourself", answer: "I'm Jane."),
+            ReadyAnswer(phase: .curveballs, prompt: "What's your greatest weakness?", answer: "I over-polish."),
+        ]
         #expect(ReadyAnswers.match("So where are you calling from today?", in: answers)?.answer == "I'm in Lisbon, Portugal.")
+        #expect(ReadyAnswers.match("What time is it there right now?", in: answers)?.answer.contains("here,") == true)
         #expect(ReadyAnswers.match("How's the weather over there?", in: answers)?.answer.contains("clear skies") == true)
+        #expect(ReadyAnswers.match("Can you tell me about yourself?", in: answers)?.answer == "I'm Jane.")
         #expect(ReadyAnswers.match("What would you say is your greatest weakness?", in: answers)?.phase == .curveballs)
         #expect(ReadyAnswers.match("Design a rate limiter for our API", in: answers) == nil)
+        // Single-content-word prompts must not hijack unrelated behavioral or technical questions.
+        #expect(ReadyAnswers.match("Tell me about a time you failed", in: answers) == nil)
+        #expect(ReadyAnswers.match("What's the time complexity?", in: answers) == nil)
+        #expect(ReadyAnswers.match("Did you build it yourself?", in: answers) == nil)
+        #expect(ReadyAnswers.match("Design a weather API", in: answers) == nil)
+        // Mode gating blocks opening/introduction ready answers in incompatible modes.
+        #expect(ReadyAnswers.match("What time is it there?", in: answers, mode: .coding) == nil)
+        #expect(ReadyAnswers.match("What time is it there?", in: answers, mode: .smallTalk)?.phase == .opening)
     }
 
     @Test func phaseFollowsTheConversation() {
