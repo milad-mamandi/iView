@@ -238,4 +238,30 @@ struct CompatibilityTests {
         let answer = try decode(CopilotAnswer.self, #"{"question":"Walk through","walkthroughProject":"api"}"#)
         #expect(answer.walkthroughProject == "api")
     }
+
+    @Test func rejectsCorruptHotkeysAndClampsRatesAndOverflowInts() throws {
+        #expect(throws: (any Error).self) {
+            try decode(KeyCombo.self, #"{"keyCode":0,"modifiers":0}"#)
+        }
+        #expect(throws: (any Error).self) {
+            try decode(KeyCombo.self, #"{"mouseButton":"middle"}"#)
+        }
+        #expect(throws: (any Error).self) {
+            try decode(KeyCombo.self, #"{"mouseButton":1.5}"#)
+        }
+        let f1 = try decode(KeyCombo.self, #"{"keyCode":122,"modifiers":0}"#)
+        #expect(f1.keyCode == 122 && f1.modifiers == 0)
+        let mouse = try decode(KeyCombo.self, #"{"mouseButton":3}"#)
+        #expect(mouse.mouseButton == 3)
+
+        let negSpeech = try decode(AppSettings.self, #"{"speechPricePerMinute":-0.5}"#)
+        #expect(negSpeech.speechPricePerMinute == nil)
+        let book = PriceBook(speechPerMinute: -0.5)
+        #expect(book.speechRate(language: "en") > 0)
+
+        #expect(TraceValue.number(1e30).int == nil)
+        #expect(TraceValue.number(42).int == 42)
+        #expect(OpenRouterBilling.nonNegativeInt(1e30) == nil)
+        #expect(OpenRouterBilling.nonNegativeInt(12.9) == 12)
+    }
 }

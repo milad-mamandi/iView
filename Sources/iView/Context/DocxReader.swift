@@ -5,32 +5,62 @@ import Foundation
 /// footers, text boxes and tables that `NSAttributedString`'s importer drops. Resume templates
 /// often keep the name and contact line in a header or a text box.
 enum DocxReader {
+    enum DocxError: Error {
+        case tooLarge
+    }
+
+    static let maxFileBytes = 50_000_000
+
     static func text(from url: URL) -> String? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return text(from: data)
+        (try? extract(from: url)) ?? nil
     }
 
     static func text(from data: Data) -> String? {
+        (try? extract(from: data)) ?? nil
+    }
+
+    static func extract(from url: URL) throws -> String? {
+        if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > maxFileBytes {
+            throw DocxError.tooLarge
+        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard data.count <= maxFileBytes else { throw DocxError.tooLarge }
+        return try extract(from: data)
+    }
+
+    static func extract(from data: Data) throws -> String? {
+        guard data.count <= maxFileBytes else { throw DocxError.tooLarge }
         guard let zip = ZipArchive(data) else { return nil }
         let maxEntryBytes = 16_000_000
         let maxTotalBytes = 32_000_000
         var totalBytes = 0
-        guard let body = zip.file("word/document.xml", maxBytes: maxEntryBytes) else { return nil }
+        let body: Data
+        switch zip.read("word/document.xml", maxBytes: maxEntryBytes) {
+        case .ok(let d): body = d
+        case .tooLarge: throw DocxError.tooLarge
+        case .missing, .invalid: return nil
+        }
         totalBytes += body.count
-        func parts(_ prefix: String) -> [String] {
+        func parts(_ prefix: String) throws -> [String] {
             var seen = Set<String>()
             var out: [String] = []
             for name in zip.names.filter({ $0.hasPrefix("word/\(prefix)") && $0.hasSuffix(".xml") }).sorted().prefix(20) {
                 let remaining = maxTotalBytes - totalBytes
                 guard remaining > 0 else { break }
-                guard let raw = zip.file(name, maxBytes: min(maxEntryBytes, remaining)) else { continue }
-                totalBytes += raw.count
-                let text = WordXML.text(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty && seen.insert(text).inserted { out.append(text) } // first-page and default headers often repeat
+                switch zip.read(name, maxBytes: min(maxEntryBytes, remaining)) {
+                case .ok(let raw):
+                    totalBytes += raw.count
+                    let text = WordXML.text(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty && seen.insert(text).inserted { out.append(text) } // first-page and default headers often repeat
+                case .tooLarge:
+                    throw DocxError.tooLarge
+                case .missing, .invalid:
+                    continue
+                }
             }
             return out
         }
-        let text = (parts("header") + [WordXML.text(body)] + parts("footer")).joined(separator: "\n")
+        let text = (try parts("header") + [WordXML.text(body)] + parts("footer")).joined(separator: "\n")
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 }
@@ -46,13 +76,20 @@ private final class WordXML: NSObject, XMLParserDelegate {
     private var listItem = false
     private var paraStack: [(line: String, listItem: Bool)] = []
     private var cells: [[String]] = [] // one entry per open table: the current row's cells
+    private var aborted = false
 
     static func text(_ xml: Data) -> String {
+        if let raw = String(data: xml.prefix(8_192), encoding: .utf8),
+           raw.range(of: "<!ENTITY", options: .caseInsensitive) != nil {
+            return ""
+        }
         let reader = WordXML()
         let parser = XMLParser(data: xml)
         parser.delegate = reader
         parser.shouldProcessNamespaces = false
+        parser.shouldResolveExternalEntities = false
         parser.parse()
+        guard !reader.aborted else { return "" }
         reader.endLine()
         return reader.out
     }
@@ -114,6 +151,16 @@ private final class WordXML: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, foundCharacters string: String) {
         if inText, skipDepth == 0 { line += string }
     }
+
+    func parser(_ parser: XMLParser, foundInternalEntityDeclarationWithName name: String, value: String?) {
+        aborted = true
+        parser.abortParsing()
+    }
+
+    func parser(_ parser: XMLParser, foundExternalEntityDeclarationWithName name: String, publicID: String?, systemID: String?) {
+        aborted = true
+        parser.abortParsing()
+    }
 }
 
 /// The minimum of the ZIP format a .docx needs: the central directory, stored and deflated entries.
@@ -156,48 +203,56 @@ struct ZipArchive {
         self.entries = entries
     }
 
+    enum ReadResult { case ok(Data), missing, tooLarge, invalid }
+
     func file(_ name: String, maxBytes: Int = 16_000_000) -> Data? {
-        guard let e = entries[name] else { return nil }
+        if case .ok(let data) = read(name, maxBytes: maxBytes) { return data }
+        return nil
+    }
+
+    func read(_ name: String, maxBytes: Int = 16_000_000) -> ReadResult {
+        guard let e = entries[name] else { return .missing }
         let header = e.offset
-        guard header >= 0, header + 30 <= data.count else { return nil }
+        guard header >= 0, header + 30 <= data.count else { return .invalid }
         let b = data.startIndex
         func u8(_ i: Int) -> Int { Int(data[b + i]) }
         func u16(_ i: Int) -> Int { u8(i) | u8(i + 1) << 8 }
         func u32(_ i: Int) -> Int { u16(i) | u16(i + 2) << 16 }
-        guard u32(header) == 0x0403_4b50 else { return nil }
+        guard u32(header) == 0x0403_4b50 else { return .invalid }
         let start = header + 30 + u16(header + 26) + u16(header + 28)
-        guard start >= header + 30, e.compressed >= 0, start + e.compressed <= data.count else { return nil }
+        guard start >= header + 30, e.compressed >= 0, start + e.compressed <= data.count else { return .invalid }
         let raw = data[(b + start)..<(b + start + e.compressed)]
         switch e.method {
         case 0:
-            guard raw.count <= maxBytes else { return nil }
-            return Data(raw)
+            guard raw.count <= maxBytes else { return .tooLarge }
+            return .ok(Data(raw))
         case 8:
-            return Self.inflate(Data(raw), expectedSize: e.size, maxBytes: maxBytes)
+            return Self.inflateResult(Data(raw), expectedSize: e.size, maxBytes: maxBytes)
         default:
-            return nil
+            return .invalid
         }
     }
 
     /// Raw DEFLATE (what ZIP stores) via streaming Compression framework, bounded by `maxBytes`.
-    private static func inflate(_ src: Data, expectedSize: Int, maxBytes: Int) -> Data? {
-        guard expectedSize >= 0, expectedSize <= maxBytes else { return nil }
-        if src.isEmpty { return expectedSize == 0 ? Data() : nil }
+    private static func inflateResult(_ src: Data, expectedSize: Int, maxBytes: Int) -> ReadResult {
+        guard expectedSize >= 0, expectedSize <= maxBytes else { return .tooLarge }
+        if src.isEmpty { return expectedSize == 0 ? .ok(Data()) : .invalid }
         let dummy = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         defer { dummy.deallocate() }
         var stream = compression_stream(dst_ptr: dummy, dst_size: 0, src_ptr: dummy, src_size: 0, state: nil)
         guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
-            return nil
+            return .invalid
         }
         defer { compression_stream_destroy(&stream) }
         var out = Data()
         let chunkSize = 65_536
         var chunk = [UInt8](repeating: 0, count: chunkSize)
-        return src.withUnsafeBytes { rawSrc -> Data? in
-            guard let srcBase = rawSrc.bindMemory(to: UInt8.self).baseAddress else { return nil }
+        return src.withUnsafeBytes { rawSrc -> ReadResult in
+            guard let srcBase = rawSrc.bindMemory(to: UInt8.self).baseAddress else { return .invalid }
             stream.src_ptr = srcBase
             stream.src_size = rawSrc.count
             while true {
+                let beforeSrc = stream.src_size
                 let status: compression_status = chunk.withUnsafeMutableBufferPointer { dstBuf in
                     stream.dst_ptr = dstBuf.baseAddress!
                     stream.dst_size = chunkSize
@@ -205,13 +260,15 @@ struct ZipArchive {
                 }
                 let produced = chunkSize - stream.dst_size
                 if produced > 0 {
-                    guard out.count + produced <= maxBytes else { return nil }
+                    guard out.count + produced <= maxBytes else { return .tooLarge }
                     out.append(contentsOf: chunk[..<produced])
                 }
                 switch status {
-                case COMPRESSION_STATUS_OK: continue
-                case COMPRESSION_STATUS_END: return out
-                default: return nil
+                case COMPRESSION_STATUS_OK:
+                    guard produced > 0 || stream.src_size < beforeSrc else { return .invalid }
+                    continue
+                case COMPRESSION_STATUS_END: return .ok(out)
+                default: return .invalid
                 }
             }
         }

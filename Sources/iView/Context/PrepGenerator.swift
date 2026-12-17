@@ -15,12 +15,15 @@ struct PrepGenerator {
         var salaryTalkingPoints: [String]?
         var ledger: [LedgerFact]?
 
-        private enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey, CaseIterable {
             case pitch, gapAnalysis, stories, questions, questionsToAsk, salaryTalkingPoints, ledger
         }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
+            guard CodingKeys.allCases.contains(where: { c.contains($0) }) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "No prep pack keys found"))
+            }
             pitch = try? c.decode(String.self, forKey: .pitch)
             gapAnalysis = (try? c.decode([Lossy<GapItem>].self, forKey: .gapAnalysis))?.compactMap(\.value)
             stories = (try? c.decode([Lossy<Story>].self, forKey: .stories))?.compactMap(\.value)
@@ -102,6 +105,10 @@ struct PrepGenerator {
         let pack = PrepPack(pitch: out.pitch ?? "", gapAnalysis: out.gapAnalysis ?? [], questions: out.questions ?? [],
                             questionsToAsk: out.questionsToAsk ?? [], salaryTalkingPoints: out.salaryTalkingPoints ?? [],
                             ledger: out.ledger ?? [])
-        return (pack, out.stories ?? [])
+        let stories = out.stories ?? []
+        guard !pack.pitch.isEmpty || !pack.gapAnalysis.isEmpty || !pack.questions.isEmpty || !stories.isEmpty else {
+            throw LLMError.badResponse("The prep pack reply was empty or truncated.")
+        }
+        return (pack, stories)
     }
 }

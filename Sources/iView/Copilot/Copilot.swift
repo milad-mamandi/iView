@@ -665,7 +665,7 @@ final class Copilot {
         tasks[id] = nil
     }
 
-    private func cancelActiveAnswers(supersededBy next: UUID? = nil, reason: String? = nil) {
+    func cancelActiveAnswers(supersededBy next: UUID? = nil, reason: String? = nil) {
         for a in answers where a.isActive {
             cancel(a.id)
             var fields: [String: TraceValue] = [

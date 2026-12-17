@@ -37,9 +37,11 @@ final class AppState {
             if settings.language != oldValue.language, isRunning {
                 // Answers follow the new language immediately; transcription restarts in it too.
                 let updated = effectiveSettings
+                let sessionID = currentSessionID
                 let prior = languageSwitchTask
                 languageSwitchTask = Task {
                     await prior?.value
+                    guard !Task.isCancelled, isRunning, currentSessionID == sessionID else { return }
                     await transcriber.changeLanguage(to: updated)
                 }
             }
@@ -405,6 +407,10 @@ final class AppState {
 
     /// Called after "Delete all data" so in-memory copies are dropped too.
     func dataWasReset() {
+        weatherTask?.cancel()
+        weatherTask = nil
+        languageSwitchTask?.cancel()
+        languageSwitchTask = nil
         costs.reset()
         openRouterKeyTask?.cancel()
         openRouterKeyTask = nil
@@ -414,7 +420,9 @@ final class AppState {
         priorRounds = []
         localFacts = nil
         projects = []
-        copilot.projectsDidChange()
+        transcript.reset()
+        copilot.reset(context: sessionContext)
+        resetReferenceTracking()
         profiles.reload()
         sessions.reload()
         startWatchingData() // the old watches point at the deleted folders

@@ -184,6 +184,40 @@ struct Profile: Codable, Hashable, Identifiable {
     var prepNeedsRefresh: Bool { prep != nil && prepSourceHash.map { $0 != PrepGenerator.fingerprint(self) } == true }
     var readyNeedsRefresh: Bool { !readyAnswers.isEmpty && readySourceHash.map { $0 != ReadyAnswers.fingerprint(self) } == true }
 
+    /// Returns `self` with only the fields edited in `draft` relative to `base` applied,
+    /// preserving concurrent background updates (autofill, JD fetch, ready answers, prep pack).
+    func mergingEdits(from draft: Profile, since base: Profile) -> Profile {
+        var out = self
+        func apply<T: Equatable>(_ kp: WritableKeyPath<Profile, T>) {
+            if draft[keyPath: kp] != base[keyPath: kp] { out[keyPath: kp] = draft[keyPath: kp] }
+        }
+        apply(\.name)
+        apply(\.candidateName)
+        apply(\.targetRole)
+        apply(\.company)
+        apply(\.stage)
+        apply(\.companyNotes)
+        apply(\.resumeText)
+        apply(\.resumeFileName)
+        apply(\.jobDescription)
+        apply(\.jdSourceURL)
+        apply(\.logistics)
+        apply(\.whyLeaving)
+        apply(\.screening)
+        apply(\.customInstructions)
+        apply(\.extraDocs)
+        apply(\.stories)
+        apply(\.prep)
+        apply(\.city)
+        apply(\.region)
+        apply(\.country)
+        apply(\.timeZone)
+        apply(\.readyAnswers)
+        apply(\.prepSourceHash)
+        apply(\.readySourceHash)
+        return out
+    }
+
     var updatedAt = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
 
     init() {}

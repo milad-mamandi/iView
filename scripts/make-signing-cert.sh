@@ -4,8 +4,9 @@
 # macOS may ask for your login password to trust the certificate.
 set -euo pipefail
 
-NAME="iView Local Signing"
-if security find-identity -v -p codesigning | grep -Fq "\"$NAME\""; then
+NAME="${IVIEW_SIGN_IDENTITY:-iView Local Signing}"
+IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+if grep -Fq "\"$NAME\"" <<<"$IDENTITIES"; then
   echo "\"$NAME\" already exists."
   exit 0
 fi
@@ -28,7 +29,7 @@ EOF
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
   -keyout "$TMP/key.pem" -out "$TMP/cert.pem" -config "$TMP/cert.cnf"
-PASS="iview-$(date +%s)"
+PASS="$(openssl rand -hex 16)"
 openssl pkcs12 -export -legacy -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \
   -out "$TMP/cert.p12" -passout "pass:$PASS" 2>/dev/null \
   || openssl pkcs12 -export -inkey "$TMP/key.pem" -in "$TMP/cert.pem" \

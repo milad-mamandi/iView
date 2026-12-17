@@ -150,6 +150,7 @@ struct PriceBook: Equatable, Sendable {
 
     /// Deepgram's price per stream-minute for an interview language.
     func speechRate(language: String) -> Double {
-        speechPerMinute ?? Self.deepgramPerMinute[DeepgramEngine.model(for: language)] ?? 0.0077
+        let override = speechPerMinute.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        return override ?? Self.deepgramPerMinute[DeepgramEngine.model(for: language)] ?? 0.0077
     }
 }

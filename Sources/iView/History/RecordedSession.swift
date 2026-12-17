@@ -72,6 +72,13 @@ struct RecordedSession {
         var out = traced.map { a in
             var a = a
             if let s = savedByID[a.id] {
+                if a.full.isEmpty { a.full = s.full }
+                if a.instant.isEmpty { a.instant = s.instant }
+                if a.status == .thinking || a.status == .streaming { a.status = s.status }
+                a.error = a.error ?? s.error
+                a.verification = a.verification ?? s.verification
+                if a.refinements.isEmpty { a.refinements = s.refinements }
+                a.screenWasRegion = a.screenWasRegion || s.screenWasRegion
                 a.tier = a.tier ?? s.tier
                 a.model = a.model ?? s.model
                 a.walkthroughProject = a.walkthroughProject ?? s.walkthroughProject

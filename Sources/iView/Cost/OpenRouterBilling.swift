@@ -45,7 +45,8 @@ enum OpenRouterBilling {
     }
 
     static func nonNegativeInt(_ value: Any?) -> Int? {
-        nonNegativeDouble(value).map(Int.init)
+        guard let d = nonNegativeDouble(value), d < Double(Int.max) else { return nil }
+        return Int(d)
     }
 
     static func parseKeyInfo(_ json: [String: Any]) -> OpenRouterKeyInfo? {

@@ -27,6 +27,9 @@ enum SessionRecovery {
                 sessions.delete(id)
                 continue
             }
+            if sessions.session(id) == nil, tl.startEvent == nil {
+                continue
+            }
             handled.insert(id)
             var r = RecordedSession(record: sessions.session(id), timeline: tl).record
             r.endReason = stop?["reason"]?.string == "completed" ? .completed : .interrupted

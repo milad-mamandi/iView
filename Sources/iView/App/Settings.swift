@@ -313,7 +313,8 @@ struct KeyCombo: Codable, Hashable {
     /// so the action falls back to its default.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        if let button = try? c.decode(Int.self, forKey: .mouseButton) {
+        if c.contains(.mouseButton), !(try c.decodeNil(forKey: .mouseButton)) {
+            let button = try c.decode(Int.self, forKey: .mouseButton)
             let mods = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? 0
             guard Self.isValidMouse(button: button, modifiers: mods) else {
                 throw DecodingError.dataCorruptedError(forKey: .mouseButton, in: c, debugDescription: "Invalid mouse shortcut")
@@ -323,8 +324,13 @@ struct KeyCombo: Codable, Hashable {
             mouseButton = button
             return
         }
-        keyCode = try c.decode(UInt32.self, forKey: .keyCode)
-        modifiers = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? UInt32(controlKey | optionKey)
+        let code = try c.decode(UInt32.self, forKey: .keyCode)
+        let mods = (try? c.decode(UInt32.self, forKey: .modifiers)) ?? UInt32(controlKey | optionKey)
+        guard (mods & Self.nonShiftModifierMask) != 0 || Self.isFunctionKey(Int(code)) else {
+            throw DecodingError.dataCorruptedError(forKey: .modifiers, in: c, debugDescription: "Invalid keyboard shortcut")
+        }
+        keyCode = code
+        modifiers = mods
         mouseButton = nil
     }
 
@@ -671,7 +677,8 @@ struct AppSettings: Codable, Equatable {
         useOtherProviders = (try? c.decode(Bool.self, forKey: .useOtherProviders)) ?? d.useOtherProviders
         let prices = (try? c.decode([String: Lossy<ModelPrice>].self, forKey: .priceOverrides)) ?? [:]
         priceOverrides = prices.compactMapValues(\.value)
-        speechPricePerMinute = try? c.decode(Double.self, forKey: .speechPricePerMinute)
+        speechPricePerMinute = (try? c.decode(Double.self, forKey: .speechPricePerMinute))
+            .flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
     }
 
     private static func decodeModels<K: CodingKey>(

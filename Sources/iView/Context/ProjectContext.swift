@@ -174,6 +174,8 @@ enum ProjectImporter {
 
     private static let sensitiveExactNames: Set<String> = [
         "secrets.json", "credentials.json",
+        "googleservice-info.plist", "google-services.json",
+        "local.settings.json", "appsettings.production.json", "appsettings.development.json",
         "id_rsa", "id_ed25519", "id_dsa", "id_ecdsa",
         ".npmrc", ".pypirc", ".netrc", ".htpasswd", ".ds_store",
     ]
@@ -204,7 +206,7 @@ enum ProjectImporter {
         "proto", "thrift", "prisma", "vue", "svelte", "astro",
         "html", "htm", "css", "scss", "sass", "less",
         "json", "yaml", "yml", "toml", "xml", "plist", "ini", "cfg", "conf",
-        "tf", "tfvars", "hcl", "cmake", "gradle", "sbt", "nix",
+        "tf", "hcl", "cmake", "gradle", "sbt", "nix",
         "dockerfile", "mk", "podspec", "xcconfig", "entitlements",
     ]
 
@@ -227,6 +229,14 @@ enum ProjectImporter {
             return true
         }
         if sensitiveExactNames.contains(lower) {
+            return true
+        }
+        if lower.hasPrefix("secrets.") || lower.hasPrefix("credentials.") || lower.hasPrefix("kubeconfig") {
+            return !(lower.hasSuffix(".example") || lower.hasSuffix(".sample") || lower.hasSuffix(".template"))
+        }
+        if lower.hasSuffix(".tfvars")
+            || (lower.hasPrefix("client_secret") && lower.hasSuffix(".json"))
+            || (lower.hasPrefix("firebase-adminsdk") && lower.hasSuffix(".json")) {
             return true
         }
         if (lower.contains("service-account") || lower.contains("service_account")) && lower.hasSuffix(".json") {
@@ -340,12 +350,10 @@ enum ProjectImporter {
         let name = (lower as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension
 
-        // Tier 0: README / architecture / design / agent guides / docs markdown
+        // Tier 0: README / architecture / design / docs markdown
         let isTopDoc = name.hasPrefix("readme")
             || name.hasPrefix("architecture")
             || name.hasPrefix("design")
-            || name == "agents.md"
-            || name == "claude.md"
             || name.hasPrefix("contributing")
             || ((ext == "md" || ext == "markdown" || ext == "txt") && lower.hasPrefix("docs/"))
         if isTopDoc { return 0 }
@@ -377,9 +385,10 @@ enum ProjectImporter {
 
     static func scan(url: URL, limits: Limits = .defaultLimits) throws -> ProjectContext {
         let standardized = url.standardizedFileURL
+        let resolvedRoot = url.resolvingSymlinksInPath().standardizedFileURL
         let folderName = standardized.lastPathComponent.isEmpty ? standardized.path : standardized.lastPathComponent
         var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDir) else {
+        guard FileManager.default.fileExists(atPath: resolvedRoot.path, isDirectory: &isDir) else {
             throw ProjectImportError.unreadable(folderName)
         }
         guard isDir.boolValue else {
@@ -388,7 +397,7 @@ enum ProjectImporter {
 
         let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
         guard let enumerator = FileManager.default.enumerator(
-            at: standardized,
+            at: resolvedRoot,
             includingPropertiesForKeys: keys,
             options: [.skipsPackageDescendants],
             errorHandler: { _, _ in true }
@@ -396,8 +405,8 @@ enum ProjectImporter {
             throw ProjectImportError.unreadable(folderName)
         }
 
-        let rootPrefix = standardized.path.hasSuffix("/") ? standardized.path : standardized.path + "/"
-        let gitIgnoreRules = loadGitIgnore(root: standardized)
+        let rootPrefix = resolvedRoot.path.hasSuffix("/") ? resolvedRoot.path : resolvedRoot.path + "/"
+        let gitIgnoreRules = loadGitIgnore(root: resolvedRoot)
 
         var entriesSeen = 0
         var totalFilesScanned = 0
@@ -415,7 +424,8 @@ enum ProjectImporter {
                 continue
             }
 
-            let itemPath = itemURL.standardizedFileURL.path
+            let rawPath = itemURL.standardizedFileURL.path
+            let itemPath = rawPath.hasPrefix(rootPrefix) ? rawPath : itemURL.resolvingSymlinksInPath().standardizedFileURL.path
             let relativePath = itemPath.hasPrefix(rootPrefix)
                 ? String(itemPath.dropFirst(rootPrefix.count))
                 : itemURL.lastPathComponent

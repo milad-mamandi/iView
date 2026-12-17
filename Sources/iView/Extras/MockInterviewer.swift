@@ -23,7 +23,10 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
     var config = Config()
 
     @ObservationIgnored private let synth = AVSpeechSynthesizer()
-    @ObservationIgnored private var advanceTask: Task<Void, Never>?
+    @ObservationIgnored private var debounceTask: Task<Void, Never>?
+    @ObservationIgnored private var questionTask: Task<Void, Never>?
+    @ObservationIgnored private var closing = false
+    @ObservationIgnored private var pendingTurnAfterSpeech = false
     @ObservationIgnored private var lastMyText = Date()
     @ObservationIgnored private var runID = UUID()
     @ObservationIgnored private var activeUtterance: AVSpeechUtterance?
@@ -42,25 +45,33 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
         asked = 0
         currentQuestion = ""
         speaking = false
+        closing = false
+        pendingTurnAfterSpeech = false
         activeUtterance = nil
         active = true
         app.startSession(mock: true)
         // Start refuses while the last session is still saving: then there's no mock either.
         guard app.isRunning else { active = false; return }
-        advanceTask?.cancel()
-        advanceTask = Task {
+        debounceTask?.cancel()
+        debounceTask = nil
+        questionTask?.cancel()
+        questionTask = Task {
             try? await Task.sleep(for: .seconds(1.5))
-            guard !Task.isCancelled, active, runID == id else { return }
+            guard !Task.isCancelled, active, !closing, runID == id else { return }
             await askNext()
         }
     }
 
     private func resetPlaybackAndTasks() {
         runID = UUID()
-        advanceTask?.cancel()
-        advanceTask = nil
+        debounceTask?.cancel()
+        debounceTask = nil
+        questionTask?.cancel()
+        questionTask = nil
         synth.stopSpeaking(at: .immediate)
         speaking = false
+        closing = false
+        pendingTurnAfterSpeech = false
         activeUtterance = nil
         currentQuestion = ""
     }
@@ -80,46 +91,63 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
 
     /// The candidate finished a turn: move on after a short pause unless they keep talking.
     func candidateFinishedTurn() {
-        guard active, !speaking, !generating else { return }
+        guard active, !closing, !generating else { return }
         lastMyText = Date()
+        if speaking {
+            pendingTurnAfterSpeech = true
+            return
+        }
         let id = runID
-        advanceTask?.cancel()
-        advanceTask = Task {
+        debounceTask?.cancel()
+        debounceTask = Task {
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, active, runID == id, Date().timeIntervalSince(lastMyText) >= 2.9 else { return }
-            await askNext()
+            guard !Task.isCancelled, active, !closing, runID == id, Date().timeIntervalSince(lastMyText) >= 2.9 else { return }
+            debounceTask = nil
+            let prior = questionTask
+            let next = Task {
+                await prior?.value
+                guard !Task.isCancelled, active, !closing, runID == id else { return }
+                await askNext()
+            }
+            questionTask = next
         }
     }
 
     func candidateIsSpeaking() {
         lastMyText = Date()
-        advanceTask?.cancel()
-        advanceTask = nil
+        debounceTask?.cancel()
+        debounceTask = nil
     }
 
     func repeatQuestion() { say(currentQuestion) }
 
     func skip() {
-        guard active else { return }
-        advanceTask?.cancel()
+        guard active, !closing else { return }
+        debounceTask?.cancel()
+        debounceTask = nil
+        let prior = questionTask
+        prior?.cancel()
         synth.stopSpeaking(at: .immediate)
         speaking = false
         activeUtterance = nil
+        pendingTurnAfterSpeech = false
         let id = runID
-        advanceTask = Task {
-            guard !Task.isCancelled, active, runID == id else { return }
+        questionTask = Task {
+            await prior?.value
+            guard !Task.isCancelled, active, !closing, runID == id else { return }
             await askNext()
         }
     }
 
     private func askNext() async {
-        guard active, !generating else { return }
+        guard active, !closing, !generating else { return }
         let id = runID
         if asked >= config.questionCount {
-            let closing = "That's all my questions. Thanks for your time today. Your report will be ready in Session History."
-            currentQuestion = closing
-            _ = app.transcript.addManual(closing, speaker: .interviewer)
-            say(closing)
+            closing = true
+            let closingLine = "That's all my questions. Thanks for your time today. Your report will be ready in Session History."
+            currentQuestion = closingLine
+            _ = app.transcript.addManual(closingLine, speaker: .interviewer)
+            say(closingLine)
             try? await Task.sleep(for: .seconds(config.speak ? 6 : 1))
             guard !Task.isCancelled, active, runID == id else { return }
             end()
@@ -194,6 +222,10 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
             guard self.activeUtterance === utterance else { return }
             self.activeUtterance = nil
             self.speaking = false
+            if self.pendingTurnAfterSpeech, self.active, !self.closing, !self.generating {
+                self.pendingTurnAfterSpeech = false
+                self.candidateFinishedTurn()
+            }
         }
     }
 
@@ -202,6 +234,10 @@ final class MockInterviewer: NSObject, AVSpeechSynthesizerDelegate {
             guard self.activeUtterance === utterance else { return }
             self.activeUtterance = nil
             self.speaking = false
+            if self.pendingTurnAfterSpeech, self.active, !self.closing, !self.generating {
+                self.pendingTurnAfterSpeech = false
+                self.candidateFinishedTurn()
+            }
         }
     }
 }

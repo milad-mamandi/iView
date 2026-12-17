@@ -194,6 +194,44 @@ import Foundation
         #expect(PromptRegistry.entry("copilot.projectContext") != nil)
         #expect(PromptRegistry.entry("copilot.projectWalkthrough") != nil)
     }
+
+    @Test func blocksSensitiveSecretsAndResolvesSymlinkedRoot() throws {
+        for sensitive in [
+            "terraform.tfvars", "secrets.yaml", "credentials.yml", "kubeconfig.yaml",
+            "client_secret_123.json", "firebase-adminsdk-abc.json",
+            "GoogleService-Info.plist", "google-services.json",
+            "local.settings.json", "appsettings.Production.json", "appsettings.Development.json",
+        ] {
+            #expect(ProjectImporter.isSensitiveFile(name: sensitive), "Expected \(sensitive) to be flagged sensitive")
+        }
+        #expect(!ProjectImporter.isSensitiveFile(name: "README.md"))
+        #expect(!ProjectImporter.isSensitiveFile(name: "package.json"))
+
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("iview-proj-sym-\(UUID().uuidString)")
+        let realRoot = parent.appendingPathComponent("real")
+        let linkRoot = parent.appendingPathComponent("link")
+        try FileManager.default.createDirectory(at: realRoot.appendingPathComponent("src"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+
+        try "Demo service".write(to: realRoot.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        try "Agent instructions".write(to: realRoot.appendingPathComponent("AGENTS.md"), atomically: true, encoding: .utf8)
+        try #"{"name":"demo"}"#.write(to: realRoot.appendingPathComponent("package.json"), atomically: true, encoding: .utf8)
+        try "let ok = 1".write(to: realRoot.appendingPathComponent("src/app.swift"), atomically: true, encoding: .utf8)
+        try "secret = 1".write(to: realRoot.appendingPathComponent("terraform.tfvars"), atomically: true, encoding: .utf8)
+        try "api_key: xyz".write(to: realRoot.appendingPathComponent("secrets.yaml"), atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: linkRoot, withDestinationURL: realRoot)
+
+        let project = try ProjectImporter.scan(url: linkRoot)
+        #expect(project.rootPath == linkRoot.standardizedFileURL.path)
+        let paths = project.files.map(\.path)
+        #expect(paths.contains("README.md"))
+        #expect(paths.contains("src/app.swift"))
+        #expect(!paths.contains("terraform.tfvars"))
+        #expect(!paths.contains("secrets.yaml"))
+        if let readmeIdx = paths.firstIndex(of: "README.md"), let agentsIdx = paths.firstIndex(of: "AGENTS.md") {
+            #expect(readmeIdx < agentsIdx)
+        }
+    }
 }
 
 extension DataFolderTests {
