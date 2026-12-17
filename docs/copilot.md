@@ -79,15 +79,15 @@ The **mode lock** (Interview type in the overlay's context pill) overrides the c
 **System prompt** (`AnswerPrompt.system()`). It is stable across a session, so Anthropic caches it. It contains:
 
 1. `copilot.preamble`: speak in the first person, natural spoken language, no preambles, never mention AI or internal context ("the profile", "the prompt", "the story ledger").
-2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers (the salary expectation with its currency, gross or net and period, or "no figure set" when only the terms are; then each screening fact that's set, and other logistics) and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters) and the prepared pitch.
+2. The profile brief: name, role, company, stage, resume, JD, company notes, screening answers (the salary expectation with its currency, gross or net and period, or "no figure set" when only the terms are; then each screening fact that's set, and other logistics) and custom instructions (`Profile.brief()`), then the Story Bank, extra documents (up to 8,000 characters), the prepared pitch, and—when one or more local project folders are attached—project-context rules (`copilot.projectContext`) and each project's structure/documentation/manifest overview (`PromptLibrary.projectsBlock`, up to 10,000 characters).
 3. Creativity rules (`creativity.<level>`), marker rules (`copilot.markers`), spoken-voice rules (`copilot.voice`, `PromptLibrary.spokenVoiceRules`: conversational native transitions/dry wit, brief check-ins, varied non-canned openers, and admitting gaps plainly), question rules (`copilot.questionRules`: answer the exact thing asked first; answer every part of a question that asks several things, in order; give only new points when asked for more; acknowledge pushback, hints and constraint changes and pivot cleanly; avoid recycling the same anecdote across unrelated questions), style rules (format, length, tone, custom instructions), and the language rule for non-English interviews.
 
 **User prompt** (`AnswerPrompt.user(...)`) contains:
 
 1. **Story Ledger:** the last 80 facts already claimed.
-2. **Retrieved excerpts:** the top 6 BM25 chunks (see below) for the question plus the interviewer's last words.
+2. **Retrieved excerpts:** the top 6 BM25 chunks (or top 8 when project context is attached) for the question plus the interviewer's last words.
 3. **Conversation so far:** the last 5,000 characters (`AnswerPrompt.conversationChars`) of finished lines, without "(still speaking)" interim text, so `Replayer` rebuilds exactly this conversation from the trace (`RecordedSession.utterances(asOf:)`).
-4. **Mode playbook** (`isFollowUp`-aware), a screenshots note when images are attached, and the **question**, with `copilot.followUp` when relevant (stay consistent on facts, pivot openly on pushback or constraint changes).
+4. **Mode playbook** (`isFollowUp`-aware), a screenshots note when images are attached, and the **question** (or task, such as `copilot.projectWalkthrough` for **Walk through \<project\>**), with `copilot.followUp` when relevant (stay consistent on facts, pivot openly on pushback or constraint changes).
 
 ## Two-stage answers
 
@@ -144,9 +144,10 @@ The ledger is the list of claims you've made, kept so later answers stay consist
 
 - the resume, JD, company notes and extra documents, split into chunks of about 700 characters at paragraph boundaries;
 - the stories;
-- the prep question bank and gap analysis.
+- the prep question bank and gap analysis;
+- any attached `ProjectContext` folder structures and indexed source/documentation files (split into ~900-character chunks tagged with `Project <name>: <path>`).
 
-It uses BM25 (k1 = 1.4, b = 0.75) over lowercase tokens longer than 2 characters, minus stop words. The index is rebuilt when the active profile changes.
+It uses BM25 (k1 = 1.4, b = 0.75) over `Retriever.indexTokens` (lowercase tokens longer than 2 characters—plus 2+ character tech terms and camelCase/PascalCase split sub-tokens so queries like `"question detector"` match `QuestionDetector.swift`—minus stop words), indexing both each chunk's source label/path and text. The index is rebuilt when the active profile or attached projects change.
 
 ## Verification (optional)
 

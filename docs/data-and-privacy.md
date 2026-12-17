@@ -6,7 +6,7 @@ iView has no backend and no accounts. All data stays on your Mac in one folder, 
 
 | Destination | What is sent | When |
 |---|---|---|
-| Your LLM provider (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek or OpenRouter) | Prompts: the profile brief (resume, job description, notes, stories), recent transcript, retrieved excerpts, screenshots for screen analysis | Each detection, answer, verification, prep, report, QA, replay and eval call. If a role's provider has no key, the call goes to OpenRouter or another provider **you've saved a key for**, never one you haven't (Settings → Models → *Use another provider when a key is missing*; turn it off to keep each role on its own provider). |
+| Your LLM provider (Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek or OpenRouter) | Prompts: the profile brief (resume, job description, notes, stories), attached project overviews and retrieved source excerpts (when a project folder is attached), recent transcript, retrieved excerpts, screenshots for screen analysis | Each detection, answer, verification, prep, report, QA, replay and eval call. If a role's provider has no key, the call goes to OpenRouter or another provider **you've saved a key for**, never one you haven't (Settings → Models → *Use another provider when a key is missing*; turn it off to keep each role on its own provider). |
 | Deepgram (only if selected) | Both audio streams, 16 kHz mono | While a session runs |
 | Ollama / on-device speech | Nothing leaves the Mac | — |
 | Open-Meteo (weather, can be turned off) | The profile's city name (to find it), then its coordinates (for the forecast) | At session start, if the profile has a city |
@@ -22,6 +22,7 @@ The default is `~/Library/Application Support/iView` (mode `0700`). Set `IVIEW_D
 iView/
 ├── settings.json                     AppSettings (no keys)
 ├── secrets.json                      API keys, readable only by you (mode 0600)
+├── projects.json                     Indexed local project snapshots for walkthroughs (secrets & build dirs excluded)
 ├── profiles/<uuid>.json              Profile: resume text, JD, notes, stories, prep pack
 ├── sessions/<uuid>.json              SessionRecord: transcript, answers, ledger, report, flags, ratings, QA
 ├── traces/<uuid>/
@@ -45,6 +46,7 @@ All JSON is plain and human-readable, and decoding is tolerant: files from older
 - **Audio**, unless you turn on **Record interview audio** (off by default).
 - **Keys** in settings, logs or traces (only in `secrets.json`).
 - **Transcript and prompt text in logs.** Logs describe events ("Deepgram failed mid-session"), never content. Content lives only in the session's local trace.
+- **Project secrets and build artifacts.** When you attach a project folder, `ProjectImporter` skips `.env` / `.env.*` (allowing only `.env.example`, `.env.sample`, `.env.template`), private keys and certificates (`.pem`, `.key`, `.p12`, `.pfx`, `.crt`, `id_rsa`, `secrets.json`, `credentials.json`, `*service-account*.json`), lockfiles, binaries, symlinks, `.gitignore` matches, and build/dependency folders (`node_modules`, `.git`, `.build`, `DerivedData`, `.venv`, etc.).
 
 ## Deleting data
 
