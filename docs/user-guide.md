@@ -272,7 +272,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | Answer Style | Length: short, medium or long | Medium | About 20–40 s, 45–75 s or 90–120 s spoken |
 | Answer Style | Tone | Confident | Confident, friendly, formal, casual, humble |
 | Answer Style | Behavioral answer method | STAR | CARL emphasizes what you learned. Freeform omits the labeled structure. |
-| Answer Style | Creativity: strict, balanced or bold | Balanced | How far answers may invent beyond your resume |
+| Answer Style | Creativity: strict, balanced or bold | Balanced | How much illustrative detail to include while grounding actual experience in your resume and speech |
 | Answer Style | Custom instructions | — | Applied to every answer |
 | Models | Preset: Default, Intro / Budget, or Custom | Default | Applies a model set to Fast, Main and Vision at once; Intro / Budget uses `deepseek/deepseek-v4.1-flash` via OpenRouter. Custom choices stay saved under Custom when switching presets. |
 | Models | Provider and model for the fast, main and vision roles | Haiku 5.5 / Sonnet 5.5 / Sonnet 5.5 | Any provider per role; the list button shows the provider's models and can refresh them |
@@ -298,4 +298,4 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 
 At short overlay heights or in Focus mode, the chrome collapses to keep the script readable, and the answer header’s ellipsis menu holds the refinement and copy actions. You can manage attached local project folders from **Profiles & Prep → Workspace → Project Context**. Background résumé autofill preserves profile edits made while the model is responding. History recalculates costs with the latest prices even when an earlier calculation is still running.
 
-With Balanced or Bold creativity, new AI project examples follow the business problem. Follow-up answers stay with the established project.
+With Balanced or Bold creativity, hypothetical AI project examples follow the business problem and invented illustrative details are marked. Follow-up answers stay with the established project.

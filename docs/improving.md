@@ -28,7 +28,7 @@ After the interview, in **Session History → Debrief**:
 - For each answer, rate it 👍/👎. On a 👎, write **what you needed instead**. That text is what future versions are judged against, so it is the most valuable label you can give.
 - Fix a flag's category, add a note, or flag a moment you missed.
 
-Automatic flags come from `SignalDetector`. Each has a stable `signal` name. If one fires too often for how you interview, relax it in Settings → Automatic Flags:
+Automatic flags come from `SignalDetector`. Treat heuristic flags and imported reply-length labels as suspected problems until the actual turn is reviewed. Each has a stable `signal` name. If one fires too often for how you interview, relax it in Settings → Automatic Flags:
 
 | Signal | Meaning |
 |---|---|
@@ -68,6 +68,7 @@ scripts/replay.sh all --flagged                   # only the turns you labeled, 
 scripts/replay.sh <id> --flagged --stage answer   # regenerate flagged / 👎 answers, judge old vs new (2 calls each)
 scripts/replay.sh last --stage answer --model main=anthropic:claude-opus-5-5 --flagged   # try another model
 scripts/eval.sh --from-flags                      # turn labels into test cases, run the regression suite
+scripts/eval.sh --suite reviewed --kind detection --dry-run  # count calls before evaluating reviewed cases
 scripts/import-transcripts.sh transcripts/        # interviews transcribed elsewhere → detection cases (no model calls)
 scripts/eval.sh --suite transcript --kind detection --yes   # run them (one fast-model call per case not skipped free)
 ```
@@ -99,3 +100,5 @@ Connect the MCP server (Settings → Connectors) and run the `improve_copilot` p
 6. reports before and after.
 
 Developer reference for these tools (internals, case formats, CLI options and exit codes): [tuning.md](tuning.md).
+
+Review labels independently of the model output. Use `detectionReview` on a saved detection case when evidence supports a different expectation or is inconclusive, and run `--suite reviewed` before the broader imported suite. The original inferred label remains available, and historical decision comparisons use the reviewed expectation.

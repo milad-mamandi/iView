@@ -25,7 +25,7 @@ struct Replayer {
     }
 
     enum Verdict: String, Codable {
-        case fixed, regressed, stillWrong, stillRight, changed, same
+        case fixed, regressed, stillWrong, stillRight, changed, same, unavailable
         var isProblem: Bool { self == .regressed || self == .stillWrong }
     }
 
@@ -43,8 +43,8 @@ struct Replayer {
     /// One case per interviewer turn, with the conversation as it was when the turn ended, plus one per
     /// early check made while a turn was still going (unlabeled; they show how early answers start).
     /// Turns that arrived while auto-answer was off are left out: detection never ran on them.
-    static func detectionCases(_ s: RecordedSession) -> [DetectionCase] {
-        (turnEndCases(s) + earlyCheckCases(s)).sorted { $0.at < $1.at }
+    static func detectionCases(_ s: RecordedSession, reviews: [UUID: EvalCase] = [:]) -> [DetectionCase] {
+        (turnEndCases(s, reviews: reviews) + earlyCheckCases(s)).sorted { $0.at < $1.at }
     }
 
     /// Detection uses the question as it stood at that moment. A later in-place
@@ -78,7 +78,7 @@ struct Replayer {
         }
     }
 
-    static func turnEndCases(_ s: RecordedSession) -> [DetectionCase] {
+    static func turnEndCases(_ s: RecordedSession, reviews: [UUID: EvalCase] = [:]) -> [DetectionCase] {
         let tl = s.timeline, utterances = s.utterances, flags = s.flags
         let language = s.settings?.language ?? s.record.language
         let turnEnds = tl.events.filter { $0.type == TraceType.sttTurnEnd && $0["speaker"]?.string == "interviewer" && $0["manual"]?.bool != true }
@@ -115,6 +115,11 @@ struct Replayer {
             let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: moment),
                                                answers: priorAnswer(s, before: moment, excluding: early),
                                                language: language, candidateInterim: call?["candidateInterim"]?.string ?? "")
+            if let reviewed = reviews[u.id], reviewed.sessionID == s.id, reviewed.utteranceText == u.text,
+               let review = reviewed.detectionReview {
+                return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
+                                     expected: reviewed.expectedAnswer, labelReason: "reviewed: " + review.reason)
+            }
             return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
                                  expected: expected[u.id]?.0, labelReason: expected[u.id]?.1)
         }
@@ -126,11 +131,11 @@ struct Replayer {
     }
 
     static func verdict(original: Detection, new: Detection, expected: Bool?) -> Verdict {
+        guard original.isAvailable && new.isAvailable else { return .unavailable }
         if let expected {
             let was = original.answers == expected, now = new.answers == expected
             return was == now ? (now ? .stillRight : .stillWrong) : (now ? .fixed : .regressed)
         }
-        if case .unknown = original { return .changed }
         return original.answers == new.answers ? .same : .changed
     }
 
@@ -291,7 +296,8 @@ struct Replayer {
                 let new = try await llm.complete(c.plan.role, c.request, purpose: c.update == nil ? .full : .update)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
-                                                            first: c.baseline ?? c.answer.full, second: new)
+                                                            first: c.baseline ?? c.answer.full, second: new, conversation: c.prompt.conversation,
+                                                            evidence: c.prompt.judgingEvidence(for: c.answer.question))
                 out.append(AnswerResult(c: c, newAnswer: new, winner: winner, reason: cmp.reason))
             } catch {
                 out.append(AnswerResult(c: c, newAnswer: "", winner: nil, reason: "", error: error.localizedDescription))
@@ -317,6 +323,7 @@ struct Replayer {
                 let labeled = detection.filter { $0.c.expected != nil }.count
                 md += "## Detection (\(detection.count) interviewer turns, \(labeled) labeled)\n\n"
                 md += "- Fixed: \(count(.fixed)) · Regressed: \(count(.regressed)) · Still wrong: \(count(.stillWrong)) · Still right: \(count(.stillRight))\n"
+                md += "- Unavailable original or new decisions: \(count(.unavailable))\n"
                 md += "- Unlabeled turns whose decision changed: \(count(.changed)) (review these)\n\n"
                 for r in detection where r.verdict != .same && r.verdict != .stillRight {
                     md += "### \(r.verdict.rawValue)\(r.c.earlyCheck ? " (early check)" : ""): “\(r.c.utterance.text.prefix(160))”\n\n"

@@ -5,6 +5,15 @@ import Foundation
 /// Stored as `evals/cases/<id>.json` in the data folder (they contain personal data; keep them out of git).
 struct EvalCase: Codable, Identifiable, Equatable {
     enum Kind: String, Codable, CaseIterable { case detection, answer }
+    enum ReviewDecision: String, Codable { case answer, noAnswer, uncertain }
+
+    /// A transcript review is independent of the automatically inferred label.
+    struct DetectionReview: Codable, Equatable {
+        var decision: ReviewDecision
+        var reason: String
+
+        fileprivate enum CodingKeys: String, CodingKey { case decision, reason }
+    }
 
     var id = UUID()
     var kind: Kind
@@ -27,6 +36,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
     var language: String = "en"
     var isEarlyCheck = false
     var shouldAnswer: Bool?
+    var detectionReview: DetectionReview?
     var expectedMode: String?
     var expectedQuestion: String?
 
@@ -54,12 +64,29 @@ struct EvalCase: Codable, Identifiable, Equatable {
     fileprivate enum CodingKeys: String, CodingKey {
         case id, kind, createdAt, title, note, sessionID, sourceID, sourcePromptVersion, suite, transcript, utteranceText, lastQuestion
         case candidateRespondedSinceLastAnswer, language, isEarlyCheck
-        case shouldAnswer, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, walkthroughProject, interviewer, conversation, profile, projects, settings
+        case shouldAnswer, detectionReview, expectedMode, expectedQuestion, question, mode, isFollowUp, previousTier, walkthroughProject, interviewer, conversation, profile, projects, settings
         case ledger, wanted, mustInclude, mustAvoid, rightNow, sessionDirective, baseline
     }
 
     init(kind: Kind, title: String) { self.kind = kind; self.title = title }
 
+
+    /// The label for scoring; an uncertain review is intentionally unscored.
+    var expectedAnswer: Bool? {
+        switch detectionReview?.decision {
+        case .answer: true
+        case .noAnswer: false
+        case .uncertain: nil
+        case nil: shouldAnswer ?? ((expectedMode != nil || expectedQuestion != nil) ? true : nil)
+        }
+    }
+
+    var isScorable: Bool { kind != .detection || expectedAnswer != nil }
+
+    var evaluationTitle: String {
+        guard kind == .detection, detectionReview != nil, let expectedAnswer else { return title }
+        return "\(expectedAnswer ? "Answer" : "Don't answer"): “\(utteranceText.prefix(80))”"
+    }
 
     /// The suite prefix of cases imported from a transcript (`transcript:<file name>`).
     static let importedSuitePrefix = "transcript:"
@@ -80,6 +107,7 @@ struct EvalCase: Codable, Identifiable, Equatable {
         switch wanted.lowercased() {
         case "all": return true
         case "transcript": return importedFrom != nil
+        case "reviewed": return kind == .detection && detectionReview != nil
         default:
             guard let file = importedFrom?.lowercased() else { return false }
             let w = wanted.lowercased()
@@ -174,6 +202,7 @@ extension EvalCase {
         language = (try? c.decode(String.self, forKey: .language)) ?? "en"
         isEarlyCheck = (try? c.decode(Bool.self, forKey: .isEarlyCheck)) ?? false
         shouldAnswer = try? c.decode(Bool.self, forKey: .shouldAnswer)
+        detectionReview = try? c.decode(DetectionReview.self, forKey: .detectionReview)
         expectedMode = try? c.decode(String.self, forKey: .expectedMode)
         expectedQuestion = try? c.decode(String.self, forKey: .expectedQuestion)
         question = (try? c.decode(String.self, forKey: .question)) ?? ""
@@ -193,5 +222,14 @@ extension EvalCase {
         rightNow = (try? c.decode(String.self, forKey: .rightNow)) ?? ""
         sessionDirective = (try? c.decode(String.self, forKey: .sessionDirective)) ?? ""
         baseline = (try? c.decode(String.self, forKey: .baseline)) ?? ""
+    }
+}
+
+
+extension EvalCase.DetectionReview {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        decision = (try? c.decode(EvalCase.ReviewDecision.self, forKey: .decision)) ?? .uncertain
+        reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
     }
 }

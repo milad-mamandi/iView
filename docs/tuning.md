@@ -90,7 +90,7 @@ An `EvalCase` stores **context, not prompts**, so every run tests the current pr
 
 | Kind | Stored | Pass when |
 |---|---|---|
-| `detection` | Transcript, interviewer turn, last question, `shouldAnswer`, optional `expectedMode` and `expectedQuestion` | The decision matches `shouldAnswer` (and the mode and question match when set; question word overlap ≥ 0.4) |
+| `detection` | Transcript, interviewer turn, last question, inferred `shouldAnswer`, optional `detectionReview`, `expectedMode` and `expectedQuestion` | The decision matches the effective reviewed or inferred label (and the mode and question match when set; question word overlap ≥ 0.4). Uncertain reviews are unscored. |
 | `answer` | Question, mode, follow-up flag, interviewer words, conversation, profile, settings, ledger, `wanted`, `mustInclude`, `mustAvoid`, `baseline` | `AnswerJudge.grade` passes (score ≥ 7 and meets `wanted`), every `mustInclude` phrase is present, and no `mustAvoid` phrase is |
 
 Cases are created three ways:
@@ -122,7 +122,7 @@ Detection reports count missed turns by prefilter, model decision, repeat check 
 - **Suites.** Each file's cases have `suite` = `transcript:<file name>` and IDs derived from the file name and the turn's start, so re-importing replaces that file's cases (`EvalStore.replace`) and keeps the IDs of unchanged turns, and an eval run can say which cases now pass or fail after a change to turn splitting.
 - **Summary.** Each file prints its minutes, interviewer turns, turns the pre-check skips for free, turns that end mid-sentence, about the early checks live would make (`TranscriptImport.earlyChecks`, by `EarlyCheck` as live, though live checks only when speech becomes final: once the turn has run 5 s with 10 words said, ends at a sentence boundary, and the speech since the last check sounds like a question and passes the pre-check, at least 3 s apart and up to 8 times, as if no check found one) and the label counts. `--dry-run` prints this without saving.
 
-Cases in a suite run only when asked for: plain `--eval` runs your own cases (no suite); `--suite transcript` runs every import, `--suite "<file name>"` one file (case-insensitive), `--suite "Acme*"` the files whose name starts with "Acme", and `--suite all` everything. `--limit N` runs the first N. An eval of more than 200 detection cases asks for `--yes`. Detection cases run six at a time. Each case is compared with the newest earlier run that included it, so running one suite and then another doesn't reset what "now pass" and "now fail" mean.
+Cases in a suite run only when asked for: plain `--eval` runs your own cases (no suite); `--suite reviewed` runs reviewed detection snapshots across imported and recorded sessions; `--suite transcript` runs every import, `--suite "<file name>"` one file (case-insensitive), `--suite "Acme*"` the files whose name starts with "Acme", and `--suite all` everything. `--limit N` runs the first N. An eval of more than 200 model-backed detection cases asks for `--yes`. Detection cases run six at a time. Each case is compared with the newest earlier run that included it. Binary historical decisions are scored against the current expectation, so correcting an inferred label does not count as a model improvement or regression.
 
 `CLI.eval` runs the cases with `EvalRunner` and compares against the previous `*-eval` run, printing the case IDs that now pass or now fail. It writes `evals/runs/<stamp>-eval/` and exits with code 3 if any case fails.
 
@@ -132,8 +132,8 @@ These run from the app binary; the scripts build the app first unless `SKIP_BUIL
 
 ```
 iView --replay <session-id|prefix|last|all> [--stage detect|answer|all] [--flagged] [--limit N]
-               [--model role=provider:model]... [--out DIR] [--yes]
-iView --eval [--kind detection|answer] [--suite NAME] [--limit N] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes]
+               [--model role=provider:model]... [--out DIR] [--yes] [--dry-run]
+iView --eval [--kind detection|answer] [--suite NAME] [--limit N] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes] [--dry-run]
 iView --import-transcript <file.json|folder>... [--candidate SPEAKER] [--dry-run]
 iView --costs
 ```
@@ -144,8 +144,9 @@ iView --costs
 |---|---|
 | `--stage` | `detect` (default, cheap), `answer` (2 calls per answer), `all` |
 | `--flagged` | Only labeled moments |
+| `--dry-run` | (replay/eval) print the planned model-call count without model calls; for imports, print statistics without saving cases. |
 | `--limit N` | (replay) At most N answers; (eval) at most N cases |
-| `--suite` | (eval) Run imported cases: a file name, `transcript` for every import, or `all` |
+| `--suite` | (eval) Run imported cases: a file name, `transcript` for every import, `reviewed` for reviewed cases, or `all` |
 | `--candidate` | (import) The candidate's speaker label in the file; picked automatically otherwise |
 | `--dry-run` | (import) Print what each file gives without saving |
 | `--model` | Override a role, e.g. `main=anthropic:claude-opus-5-5`, `fast=openai:gpt-5-mini` |
@@ -174,3 +175,9 @@ IVIEW_DATA_DIR=$D IVIEW_FAKE_LLM=1 SKIP_BUILD=1 scripts/replay.sh last --stage a
 ```
 
 Fake runs check plumbing only. The fake judge always says "tie", so judge quality needs a real model.
+
+### Reviewed detection labels
+
+Imported labels describe what the candidate did next, and automatic session flags identify suspected misses or premature answers. Both are useful leads. Review the actual turn and context to decide whether a candidate-facing response is useful at that moment. A detection case can contain a `detectionReview` with `decision` (`answer`, `noAnswer`, or `uncertain`) and `reason`. The original `shouldAnswer` label is retained. Explicit “should answer” or “should not answer” labels saved in the debrief update a promoted case in place. The review controls scoring and recorded-session replay when the session and turn match. Uncertain reviews are excluded from scored evals. Re-imports retain reviews for unchanged turns and keep reviewed snapshots whose turn is no longer imported in the reviewed suite. If the text changes at the same timestamp, the reviewed snapshot keeps its original evaluation ID and the revised turn receives a new stable ID.
+
+The evaluation report includes the reviewed subset. Unavailable replay decisions have a separate count, so API failures or absent recorded decisions cannot receive credit. Use `scripts/eval.sh --suite reviewed --kind detection --dry-run` to count model calls, then run that suite for high-confidence cases before the full imported suite. Answer replay and grading include recent spoken conversation and relevant documentary excerpts alongside the profile and question so the judge can assess grounding in the candidate's actual statements.

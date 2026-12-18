@@ -10,8 +10,8 @@ enum CLI {
     static let usage = """
     Usage:
       iView --replay <session-id|last|all> [--stage detect|answer|all] [--flagged] [--limit N]
-                     [--model role=provider:model]... [--out DIR] [--yes]
-      iView --eval [--kind detection|answer] [--suite NAME] [--limit N] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes]
+                     [--model role=provider:model]... [--out DIR] [--yes] [--dry-run]
+      iView --eval [--kind detection|answer] [--suite NAME] [--limit N] [--from-flags] [--model role=provider:model]... [--out DIR] [--yes] [--dry-run]
       iView --import-transcript <file.json|folder>... [--candidate SPEAKER] [--dry-run]
       iView --costs  estimated cost of every saved session, from its trace and your prices (no model calls)
 
@@ -21,10 +21,10 @@ enum CLI {
       --model    e.g. --model main=anthropic:claude-opus-5-5 (roles: fast, main, vision; providers: anthropic, openai, gemini, xai, mistral, deepseek, openrouter, ollama)
       --from-flags  (eval) first turn every labeled flag and 👎 rating into a test case
       --yes      allow more than 10 answer replays or answer cases, or more than 200 detection cases
-      --suite    (eval) run imported cases instead of your own: a file name, "transcript" for every import, or "all"
+      --suite    (eval) run imported cases instead of your own: a file name, "transcript" for every import, "reviewed" for reviewed detection labels, or "all"
       --limit    (eval) at most N cases; (replay) at most N answers
       --candidate  (import) the candidate's speaker label in the file (e.g. speaker_1); picked automatically otherwise
-      --dry-run  (import) print what each file gives without saving cases
+      --dry-run  count replay/eval model calls without making them; for imports, print without saving cases
 
     Environment: IVIEW_DATA_DIR=<folder> (default ~/Library/Application Support/iView), IVIEW_FAKE_LLM=1 (scripted model, no API calls)
     Reports are written to <data folder>/evals/runs/<timestamp>-replay|eval/ (report.md, results.json).
@@ -39,6 +39,7 @@ enum CLI {
         var kind: String?
         var flagged = false
         var fromFlags = false
+        var dryRun = false
         var limit: Int?
         var models: [ModelRole: ModelRef] = [:]
         var out: URL?
@@ -88,7 +89,7 @@ enum CLI {
                 while i + 1 < args.count, !args[i + 1].hasPrefix("--") { o.importing.paths.append(try value(a)) }
                 guard !o.importing.paths.isEmpty else { throw UsageError(description: "--import-transcript needs a file or folder") }
             case "--candidate": o.importing.candidate = try value(a)
-            case "--dry-run": o.importing.dryRun = true
+            case "--dry-run": o.dryRun = true; o.importing.dryRun = true
             case "--suite": o.suite = try value(a)
             case "--stage":
                 o.stage = try value(a)
@@ -246,12 +247,13 @@ enum CLI {
         var detection: [Replayer.DetectionCase] = []
         var answers: [Replayer.AnswerCase] = []
         var used: [SessionRecord] = []
+        let reviews = EvalStore.reviewedTurns()
         for s in sessions {
             let recorded = RecordedSession.load(s)
             guard recorded.hasTrace else { print("Skipping “\(s.title)”: no trace (recorded before tracing)"); continue }
             used.append(s)
             if o.stage != "answer" {
-                let cases = Replayer.detectionCases(recorded)
+                let cases = Replayer.detectionCases(recorded, reviews: reviews)
                 detection += o.flagged ? cases.filter { $0.expected != nil } : cases
             }
             if o.stage != "detect" { answers += replayer.answerCases(recorded, flaggedOnly: o.flagged) }
@@ -263,6 +265,7 @@ enum CLI {
         }
         let calls = Replayer.detectionCalls(detection) + answers.count * 2
         print("Replaying \(detection.count) interviewer turns and \(answers.count) answers from \(used.count) session(s): about \(calls) model calls.")
+        if o.dryRun { return 0 }
         if needsConfirmation(answers.count, over: 10, o, llm,
                              "That's \(answers.count * 2) calls for answers. Re-run with --yes to confirm, or narrow it with --flagged / --limit.")
             || needsConfirmation(Replayer.detectionCalls(detection), over: detectionCasesWithoutConfirm, o, llm,
@@ -275,7 +278,7 @@ enum CLI {
         let dir = try report.write(to: o.out)
         let v = report.detection.map(\.verdict)
         if !detection.isEmpty {
-            print("Detection: \(v.filter { $0 == .fixed }.count) fixed, \(v.filter { $0 == .regressed }.count) regressed, \(v.filter { $0 == .stillWrong }.count) still wrong, \(v.filter { $0 == .stillRight }.count) still right, \(v.filter { $0 == .changed }.count) changed (unlabeled)")
+            print("Detection: \(v.filter { $0 == .fixed }.count) fixed, \(v.filter { $0 == .regressed }.count) regressed, \(v.filter { $0 == .stillWrong }.count) still wrong, \(v.filter { $0 == .stillRight }.count) still right, \(v.filter { $0 == .changed }.count) changed (unlabeled), \(v.filter { $0 == .unavailable }.count) unavailable")
         }
         if !answers.isEmpty {
             let w = report.answers.map(\.winner)
@@ -287,10 +290,14 @@ enum CLI {
 
     static func eval(_ o: Options, llm: any LLMClient) async throws -> Int32 {
         let runner = EvalRunner(llm: llm)
-        if o.fromFlags {
+        if o.fromFlags && o.dryRun { print("Dry run counts saved cases; new flags have not been promoted.") }
+        if o.fromFlags && !o.dryRun {
             print("Added \(EvalStore.promoteLabels(sessions: loadSessions())) test case(s) from your labels.")
         }
         var cases = EvalStore.all().filter { $0.inSuite(o.suite) }
+        let excluded = cases.filter { !$0.isScorable }.count
+        cases = cases.filter(\.isScorable)
+        if excluded > 0 { print("Excluded \(excluded) cases without a definite label.") }
         if let k = o.kind {
             guard let kind = EvalCase.Kind(rawValue: k) else { throw UsageError(description: "--kind must be detection or answer") }
             cases = cases.filter { $0.kind == kind }
@@ -306,13 +313,15 @@ enum CLI {
         }
         let answerCount = cases.filter { $0.kind == .answer }.count
         let detectionCount = cases.count - answerCount
-        print("Running \(cases.count) case(s): \(cases.count - answerCount) detection, \(answerCount) answer (≈\(cases.count - answerCount + answerCount * 2) model calls).")
+        let detectionCalls = cases.filter { $0.kind == .detection && QuestionDetector.automaticDecisionWithoutModel($0.detectionInput) == nil }.count
+        print("Running \(cases.count) case(s): \(detectionCount) detection, \(answerCount) answer (approximately \(detectionCalls + answerCount * 2) model calls, \(detectionCount - detectionCalls) free detection skips).")
+        if o.dryRun { return 0 }
         if needsConfirmation(answerCount, over: 10, o, llm, "That's \(answerCount * 2) calls for answer cases. Re-run with --yes, or use --kind detection.")
-            || needsConfirmation(detectionCount, over: detectionCasesWithoutConfirm, o, llm,
-                                 "That's up to \(detectionCount) fast-model calls for detection cases. Re-run with --yes, or sample with --limit N.") {
+            || needsConfirmation(detectionCalls, over: detectionCasesWithoutConfirm, o, llm,
+                                 "That's \(detectionCalls) fast-model calls for detection cases. Re-run with --yes, or sample with --limit N.") {
             return 2
         }
-        let previous = EvalStore.lastRun()
+        let previous = EvalStore.lastRun(scoring: cases)
         let results = await runner.run(cases, jobs: detectionJobs)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]

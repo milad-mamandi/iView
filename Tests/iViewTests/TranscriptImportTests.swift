@@ -118,6 +118,38 @@ struct TranscriptImportTests {
         #expect(cases.map(\.lastQuestion) == [nil, "What are you working on now?"])
     }
 
+    @Test func reviewedLabelsAreScoredAndUncertainLabelsAreNotSent() async {
+        let requests = Recorder<Int>()
+        let llm = FakeLLM(delay: .zero, responder: { _, _ in
+            requests.add(1)
+            return #"{"needsAnswer":false,"question":""}"#
+        })
+        var c = EvalCase(kind: .detection, title: "Inferred question")
+        c.utteranceText = "We have a distributed team and use the cloud, right?"
+        c.transcript = "INTERVIEWER: " + c.utteranceText
+        c.shouldAnswer = true
+        c.detectionReview = .init(decision: .noAnswer, reason: "Commentary")
+        let runner = EvalRunner(llm: llm)
+        let result = await runner.run(c)
+        #expect(c.inSuite("reviewed") && result.pass && result.reviewed == true)
+        #expect(result.expectedAnswer == false && result.answered == false)
+        c.detectionReview = .init(decision: .uncertain, reason: "Unclear")
+        #expect(!c.isScorable)
+        _ = await runner.run(c)
+        #expect(requests.all.count == 1)
+    }
+
+    @Test func unavailableDetectionCannotPassANoAnswerCase() async {
+        let llm = FakeLLM(delay: .zero, responder: { _, _ in "invalid JSON" })
+        var c = EvalCase(kind: .detection, title: "Commentary")
+        c.utteranceText = "We have a distributed team and work across a few offices."
+        c.transcript = "INTERVIEWER: " + c.utteranceText
+        c.shouldAnswer = false
+        let result = await EvalRunner(llm: llm).run(c)
+        #expect(!result.pass && result.detectedAnswer == nil)
+        #expect(result.detectionFailure == "Missed · detection unavailable")
+    }
+
     @Test func suitesRunOnlyWhenAskedFor() {
         let mine = EvalCase(kind: .detection, title: "mine")
         var imported = EvalCase(kind: .detection, title: "imported")
@@ -133,8 +165,8 @@ struct TranscriptImportTests {
         let o = try CLI.parse(["--import-transcript", "a.json", "dir", "--candidate", "speaker_1", "--dry-run"])
         #expect(o.importing == CLI.ImportOptions(paths: ["a.json", "dir"], candidate: "speaker_1", dryRun: true))
         #expect(throws: CLI.UsageError.self) { try CLI.parse(["--import-transcript", "--dry-run"]) }
-        let e = try CLI.parse(["--eval", "--suite", "transcript", "--limit", "20"])
-        #expect(e.suite == "transcript" && e.limit == 20)
+        let e = try CLI.parse(["--eval", "--suite", "transcript", "--limit", "20", "--dry-run"])
+        #expect(e.suite == "transcript" && e.limit == 20 && e.dryRun)
     }
 
     @Test func detectionCasesRunInParallelAndKeepTheirOrder() async {
@@ -176,6 +208,67 @@ extension DataFolderTests {
         #expect(all.filter { $0.suite == "transcript:A" }.count == 1)
         #expect(all.filter { $0.suite == "transcript:B" }.count == 2)
         #expect(all.contains { $0.id == own.id })
+    }
+
+    @Test func reimportKeepsReviewedLabelAndRetainsUnlabeledSnapshot() {
+        useFreshDataDir()
+        var c = EvalCase(kind: .detection, title: "generated")
+        c.suite = "transcript:Example"
+        c.shouldAnswer = true
+        c.utteranceText = "That's the role, okay?"
+        var reviewed = c
+        reviewed.detectionReview = .init(decision: .noAnswer, reason: "A process check")
+        EvalStore.save(reviewed)
+        EvalStore.replace(suite: "transcript:Example", with: [c])
+        #expect(EvalStore.all().first?.expectedAnswer == false)
+        #expect(EvalStore.all().first?.shouldAnswer == true)
+        EvalStore.replace(suite: "transcript:Example", with: [])
+        #expect(EvalStore.all().first?.inSuite("reviewed") == true)
+        #expect(EvalStore.all().first?.inSuite("transcript") == false)
+        EvalStore.replace(suite: "transcript:Example", with: [c])
+        #expect(EvalStore.all().first?.expectedAnswer == false)
+    }
+
+    @Test func changedTurnKeepsReviewAsSeparateSnapshot() {
+        useFreshDataDir()
+        var c = EvalCase(kind: .detection, title: "Short turn")
+        c.suite = "transcript:Example"
+        c.shouldAnswer = true
+        c.utteranceText = "What would you"
+        c.detectionReview = .init(decision: .noAnswer, reason: "Cutoff")
+        EvalStore.save(c)
+        var expanded = c
+        expanded.detectionReview = nil
+        expanded.utteranceText = "What would you do with these results?"
+        EvalStore.replace(suite: "transcript:Example", with: [expanded])
+        let all = EvalStore.all()
+        #expect(all.count == 2)
+        #expect(all.first { $0.id == c.id }?.detectionReview == c.detectionReview)
+        #expect(all.first { $0.inSuite("reviewed") }?.utteranceText == c.utteranceText)
+        let revisedID = TranscriptImport.revisedCaseID(anchor: c.id, text: expanded.utteranceText)
+        #expect(all.first { $0.id == revisedID }?.detectionReview == nil)
+        EvalStore.replace(suite: "transcript:Example", with: [expanded])
+        #expect(Set(EvalStore.all().map(\.id)) == [c.id, revisedID])
+    }
+
+    @Test func correctedLabelsRescorePriorBinaryDecisions() throws {
+        useFreshDataDir()
+        var c = EvalCase(kind: .detection, title: "a case")
+        c.shouldAnswer = true
+        c.detectionReview = .init(decision: .noAnswer, reason: "Acknowledgment")
+        let run = EvalStore.runsDir.appendingPathComponent("20260101-000000-eval", isDirectory: true)
+        try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
+        let prior = EvalRunner.Result(caseID: c.id, kind: .detection, title: "a case", pass: false,
+                                      detail: "expected an answer, got no question", output: "no question")
+        try JSONEncoder().encode([prior]).write(to: run.appendingPathComponent("results.json"))
+        #expect(EvalStore.lastRun(scoring: [c])[c.id] == true)
+        #expect(EvalStore.lastRun()[c.id] == false)
+        let newer = EvalStore.runsDir.appendingPathComponent("20260102-000000-eval", isDirectory: true)
+        try FileManager.default.createDirectory(at: newer, withIntermediateDirectories: true)
+        let failed = EvalRunner.Result(caseID: c.id, kind: .detection, title: "a case", pass: false,
+                                       detail: "unavailable", output: "failed: API error")
+        try JSONEncoder().encode([failed]).write(to: newer.appendingPathComponent("results.json"))
+        #expect(EvalStore.lastRun(scoring: [c])[c.id] == nil)
     }
 
     @Test func importsAFolderFromTheCommandLine() throws {

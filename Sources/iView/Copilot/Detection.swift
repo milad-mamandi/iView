@@ -31,6 +31,14 @@ enum Detection: Equatable, Sendable {
         }
     }
 
+    /// A failed or unrecorded decision supplies no evidence about whether a question needed an answer.
+    var isAvailable: Bool {
+        switch self {
+        case .failed, .unknown: false
+        default: true
+        }
+    }
+
     var text: String {
         switch self {
         case .skipped(let r): "skipped (\(r.rawValue))"

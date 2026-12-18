@@ -8,7 +8,7 @@ struct AnswerJudge {
     so a good script: answers the question that was actually asked (not a nearby one); is specific and credible for this \
     candidate (consistent with their resume and earlier claims); sounds natural spoken in the first person; is the right length \
     to say aloud; and leads with the point. If the candidate said what they needed instead, that requirement outweighs everything else. \
-    Ignore the ⟦ ⟧ and ⟪ ⟫ markers (they only color invented and sourced facts). Be strict and consistent.
+    Use the recent conversation as evidence of what the candidate actually said and the relevant documentary excerpts to check specific claims. Penalize fabricated employment facts, unexplained contradictions, invented personal claims and irrelevant elaboration. Credit a concise, accurate clarification and a conditional technical approach when experience is unknown. For a live coding task, judge the requested deliverable and technical correctness. Ignore the ⟦ ⟧ and ⟪ ⟫ markers (they only color invented and sourced facts). Be strict and consistent.
     """
 
     static let compareInstruction = """
@@ -41,10 +41,12 @@ struct AnswerJudge {
 
     var llm: any LLMClient
 
-    private func context(question: String, interviewer: String, profileBrief: String, wanted: String?) -> String {
+    private func context(question: String, interviewer: String, profileBrief: String, wanted: String?, conversation: String, evidence: String) -> String {
         var s = ""
         if !profileBrief.isEmpty { s += "## CANDIDATE\n\(profileBrief.prefix(8_000))\n\n" }
         s += "## WHAT THE INTERVIEWER SAID\n\(interviewer.isEmpty ? question : interviewer)\n\n## QUESTION THE COPILOT ANSWERED\n\(question)\n\n"
+        if !conversation.isEmpty { s += "## RECENT CONVERSATION (spoken context)\n\(conversation.suffix(AnswerPrompt.conversationChars))\n\n" }
+        if !evidence.isEmpty { s += "## RELEVANT DOCUMENTARY EVIDENCE\n\(evidence.prefix(6_000))\n\n" }
         if let wanted, !wanted.isEmpty { s += "## WHAT THE CANDIDATE SAID THEY NEEDED INSTEAD\n\(wanted)\n\n" }
         return s
     }
@@ -52,10 +54,10 @@ struct AnswerJudge {
     /// Compares two answers. `first`/`second` are shown in random order to avoid position bias;
     /// the result says which of the two you passed in won (`.first`, `.second`, or nil for a tie).
     func compare(question: String, interviewer: String, profileBrief: String, wanted: String?,
-                 first: String, second: String, swap: Bool = Bool.random()) async throws -> (winner: Int?, comparison: Comparison) {
+                 first: String, second: String, conversation: String = "", evidence: String = "", swap: Bool = Bool.random()) async throws -> (winner: Int?, comparison: Comparison) {
         let (a, b) = swap ? (second, first) : (first, second)
         let request = LLMRequest(system: Self.system, messages: [.user("""
-        \(context(question: question, interviewer: interviewer, profileBrief: profileBrief, wanted: wanted))
+        \(context(question: question, interviewer: interviewer, profileBrief: profileBrief, wanted: wanted, conversation: conversation, evidence: evidence))
         ## SCRIPT A
         \(a)
 
@@ -72,9 +74,9 @@ struct AnswerJudge {
         return (winner, c)
     }
 
-    func grade(question: String, interviewer: String, profileBrief: String, wanted: String?, answer: String) async throws -> Grade {
+    func grade(question: String, interviewer: String, profileBrief: String, wanted: String?, answer: String, conversation: String = "", evidence: String = "") async throws -> Grade {
         let request = LLMRequest(system: Self.system, messages: [.user("""
-        \(context(question: question, interviewer: interviewer, profileBrief: profileBrief, wanted: wanted))
+        \(context(question: question, interviewer: interviewer, profileBrief: profileBrief, wanted: wanted, conversation: conversation, evidence: evidence))
         ## SCRIPT
         \(answer)
 
