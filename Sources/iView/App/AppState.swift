@@ -45,6 +45,19 @@ final class AppState {
                     await transcriber.changeLanguage(to: updated)
                 }
             }
+            if settings.syncSystemTimeZone != oldValue.syncSystemTimeZone {
+                if settings.syncSystemTimeZone, isRunning, !isMockSession {
+                    syncSystemTimeZone(to: localFacts, mock: false)
+                } else if !settings.syncSystemTimeZone, timeZoneSync.hasPendingRestore {
+                    let pendingApply = timeZoneTask
+                    timeZoneTask?.cancel()
+                    timeZoneTask = nil
+                    Task {
+                        _ = await pendingApply?.value
+                        await restoreSystemTimeZoneAfterSession()
+                    }
+                }
+            }
         }
     }
 
@@ -126,7 +139,11 @@ final class AppState {
     var projectLoading = false
     /// Place, time zone and today's weather for small talk; refreshed when a session starts.
     @ObservationIgnored var weatherTask: Task<Void, Never>?
+    @ObservationIgnored var timeZoneTask: Task<Void, Never>?
     var localFacts: LocalFacts?
+    let timeZoneSync = SystemTimeZoneSync()
+    var silentTimeZoneHelperInstalled = false
+    var timeZoneHelperBusy = false
     /// The ready-answers panel is open in the overlay.
     var warnedAboutMissingMicWords = false
     private enum ReferenceScope: Hashable { case introduction, facts(InterviewPhase) }
@@ -281,6 +298,22 @@ final class AppState {
             }
         }
         Log.info(.app, "Launched \(BuildInfo.version) (\(BuildInfo.gitCommit))")
+        timeZoneSync.refreshActiveOverride()
+        refreshTimeZoneHelperStatus()
+        if timeZoneSync.hasPendingRestore && !isRunning {
+            Task { [weak self] in
+                guard let self, !self.isRunning else { return }
+                do {
+                    if let restored = try await self.timeZoneSync.restoreIfNeeded() {
+                        Log.info(.app, "Restored Mac time zone to \(restored) from an earlier session")
+                        self.show(.info, "Restored Mac time zone to \(restored) from an earlier session.")
+                    }
+                } catch {
+                    Log.warning(.app, "Couldn't restore Mac time zone on launch: \(error.localizedDescription)")
+                    self.show(.warning, "Couldn't restore your Mac's earlier time zone: \(error.localizedDescription)")
+                }
+            }
+        }
         let recovered = SessionRecovery.run(sessions: sessions)
         if recovered > 0 {
             show(.warning, recovered == 1 ? "Recovered a session. It's in Session History."
