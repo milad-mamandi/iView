@@ -646,6 +646,29 @@ struct CodeBlock: View {
         let body = lines.dropFirst().filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }.joined(separator: "\n")
         if ["diagram", "arch", "architecture"].contains(lang), let diagram = ArchDiagram.parse(body) {
             DiagramBlock(diagram: diagram, selectable: selectable)
+        } else if lang == "prompt" || lang == "codex" {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(OV.accent)
+                    Text("PROMPT")
+                        .font(.system(size: 9, weight: .bold))
+                        .kerning(0.6)
+                        .foregroundStyle(OV.accent)
+                    Spacer()
+                    CopyIconButton(text: body, tip: "Copy prompt")
+                }
+                Text(body)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OV.text)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelectionIf(selectable)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(OV.accent.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(OV.accent.opacity(0.28)))
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -724,6 +747,10 @@ private struct RefineChips: View {
     let answer: CopilotAnswer
 
     static func options(for mode: InterviewMode, kind: CopilotAnswer.Kind) -> (quick: [String], more: [String]) {
+        if kind == .coach {
+            return (["Give prompt", "Next step", "Shorter"],
+                    ["More detail", "Checklist", "What to say"])
+        }
         switch mode {
         case .systemDesign:
             return (["Update diagram", "Deeper dive", "Failure modes", "Shorter"],
@@ -731,6 +758,9 @@ private struct RefineChips: View {
         case .coding, .debugging:
             return (["Optimize", "Dry run", "Edge cases", "Simpler"],
                     ["Shorter", "More detail", "Line by line"])
+        case .aiCoding:
+            return (["Next prompt", "Parallel move", "Diff checks", "Shorter"],
+                    ["Simpler prompt", "Add tests", "Explain aloud", "Switch to code"])
         default:
             if kind == .screen {
                 return (["Optimize", "Update diagram", "Shorter", "More detail"],
@@ -742,7 +772,11 @@ private struct RefineChips: View {
     }
 
     private var screenTasks: [ScreenTask] {
-        answer.mode == .systemDesign ? [.design, .explain, .hint] : [.explain, .debug, .optimize, .design, .hint]
+        switch answer.mode {
+        case .systemDesign: [.design, .explain, .hint]
+        case .aiCoding: [.prompt, .debug, .explain, .hint]
+        default: [.prompt, .explain, .debug, .optimize, .design, .hint]
+        }
     }
 
     var body: some View {
