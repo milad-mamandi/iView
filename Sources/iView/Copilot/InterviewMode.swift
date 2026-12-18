@@ -2,7 +2,7 @@ import Foundation
 
 /// What kind of question is being asked; each mode has its own answer playbook.
 enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Identifiable {
-    case smallTalk, screening, motivation, behavioral, resumeDeepDive, technical, coding, debugging, systemDesign
+    case smallTalk, screening, motivation, behavioral, resumeDeepDive, technical, coding, aiCoding, debugging, systemDesign
     case sqlData, productCase, assessment, salary, culture, aiTools, reverseQuestions, general
 
     var id: String { rawValue }
@@ -16,6 +16,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .resumeDeepDive: "Resume deep-dive"
         case .technical: "Technical"
         case .coding: "Coding"
+        case .aiCoding: "AI coding"
         case .debugging: "Debug / review"
         case .systemDesign: "System design"
         case .sqlData: "SQL / data"
@@ -30,11 +31,11 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
     }
 
     /// The answer tier when routing is automatic (`ModelRouting.defaults`): fast for short replies, deep for
-    /// coding, debugging and system design, balanced for the rest.
+    /// coding, AI coding, debugging and system design, balanced for the rest.
     var defaultTier: AnswerTier {
         switch self {
         case .smallTalk, .screening, .culture, .salary, .reverseQuestions, .general: .fast
-        case .coding, .debugging, .systemDesign: .deep
+        case .coding, .aiCoding, .debugging, .systemDesign: .deep
         case .motivation, .behavioral, .resumeDeepDive, .technical, .sqlData, .productCase, .assessment, .aiTools: .balanced
         }
     }
@@ -44,8 +45,8 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
     var getsInstantLine: Bool { self != .assessment }
 
     /// Whether a finished answer is double-checked against the profile (Double-check answers). Not answers that
-    /// make no claims about me: small talk, code, quiz answers, queries and my questions for them.
-    var isDoubleChecked: Bool { ![.smallTalk, .coding, .debugging, .assessment, .sqlData, .reverseQuestions].contains(self) }
+    /// make no claims about me: small talk, code, AI coding, quiz answers, queries and my questions for them.
+    var isDoubleChecked: Bool { ![.smallTalk, .coding, .aiCoding, .debugging, .assessment, .sqlData, .reverseQuestions].contains(self) }
 
     /// One-line definitions for the classifier.
     var definition: String {
@@ -56,7 +57,8 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .behavioral: "tell me about a time…, conflict, failure, leadership, ambiguity, feedback, prioritization"
         case .resumeDeepDive: "probing a specific project, employer or claim from the candidate's resume or earlier answers"
         case .technical: "conceptual or practical technical questions: how X works, tools/IDEs/build systems (Maven, Gradle, dependency versions), compare A vs B, explain a concept, general best practices"
-        case .coding: "a greenfield coding or algorithm problem to solve or implement from scratch"
+        case .coding: "a greenfield coding or algorithm problem to solve or implement by hand from scratch (when asked to build live using an AI coding tool like Codex, Claude Code or Cursor, use aiCoding)"
+        case .aiCoding: "live coding or building a project hands-on WITH an AI coding assistant/agent (Codex, Claude Code, Cursor, Copilot) where the candidate is prompting the tool and narrating decisions"
         case .debugging: "live debugging of a specific broken code snippet, stack trace, or active production incident/outage, or reviewing/refactoring concrete code (not general tool, IDE, dependency-version, or conceptual questions — those are technical)"
         case .systemDesign: "design a system/service/architecture end to end"
         case .sqlData: "write a SQL query, data modeling, analytics, statistics or ML questions"
@@ -64,7 +66,7 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
         case .assessment: "multiple-choice or short-answer quiz questions, and rapid-fire questions with one short right answer that needs no explanation ('what does ACID stand for?', 'which status code means…?'); 'explain', 'how does' and 'why' questions are technical"
         case .salary: "compensation expectations, current salary, negotiation"
         case .culture: "values, teamwork, how you work, culture add"
-        case .aiTools: "the candidate's own use of AI tools (Copilot, ChatGPT, Claude, Cursor…) in their work, and their stance on working with them; how an AI technology works is technical"
+        case .aiTools: "conceptual questions about the candidate's own use of AI tools (Copilot, ChatGPT, Claude, Cursor…) and their workflow or stance; live hands-on building with an AI tool is aiCoding; how an AI technology works is technical"
         case .reverseQuestions: "the interviewer asks whether the candidate has questions for them"
         case .general: "anything else needing an answer"
         }
@@ -129,6 +131,24 @@ enum InterviewMode: String, Codable, CodingKeyRepresentable, CaseIterable, Ident
             **Complexity**: time and space with a one-line justification.
             **Edge cases & tests**: a few bullet cases, plus a compact step-by-step dry run on one small input.
             **Talk track**: three to six short lines to say while typing.
+            """
+        case .aiCoding:
+            if isFollowUp {
+                return """
+                Follow-up during a live AI-assisted coding session (next slice, stack/auth/architecture decision, or pivot). Do not restart the full plan.
+                Answer the interviewer's specific question or decision first in two or three crisp first-person spoken lines with the key trade-off.
+                Then give **Next prompt** (one tight, ready-to-paste prompt in a fenced ```prompt block for the next slice — omit only if no coding step follows), **Parallel / pace** (one short line if a second thread or faster model saves time right now), and **Diff checks** (one or two concrete checks).
+                """
+            }
+            return """
+            Live AI-assisted coding session (building hands-on with Codex, Claude Code, Cursor, or similar — NOT hand-typing boilerplate). Guide the candidate to drive the AI tool fast and look like a strong senior engineer under a short interview clock. Use these bold sections in order:
+            **Clarify**: one or two quick scoping questions before the first prompt (skip if requirements are already decided).
+            **Plan**: three to five tiny sequential slices (numbered, one line each) showing the thin vertical slice to build first.
+            **Next prompt**: ONE concrete, scoped, fast-running prompt to paste into the AI tool right now, inside a fenced ```prompt block. Keep it tight (one slice, explicit file paths/contracts/tests, no kitchen-sink ask that takes five minutes to run).
+            **Parallel / pace**: one tactical move to stay fast under interview time pressure (e.g. open a second chat/thread for an independent module while a slow prompt runs, switch to a faster model for scaffolding, or skip cosmetic polish like folder renames).
+            **Diff checks**: two or three specific things to inspect when the diff comes back (auth/security boundaries, hardcoded secrets, edge cases, unrequested bloat).
+            **Talk track**: three or four short first-person lines to say aloud explaining why you're prompting this slice and which decisions you own.
+            Never dump full hand-written implementation code when a scoped prompt for the AI tool is what's needed; include a tiny code snippet only for an exact contract or schema if helpful.
             """
         case .debugging:
             if isFollowUp {

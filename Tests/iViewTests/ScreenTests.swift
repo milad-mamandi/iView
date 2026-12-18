@@ -87,5 +87,7 @@ import AppKit
 
     @Test func everyTaskHasInstructions() {
         for t in ScreenTask.allCases { #expect(!t.instruction.isEmpty) }
+        #expect(ScreenTask.analyze.instruction.contains("Codex") && ScreenTask.analyze.instruction.contains("```prompt"))
+        #expect(ScreenTask.prompt.defaultMode == .aiCoding && ScreenTask.prompt.instruction.contains("```prompt"))
     }
 }

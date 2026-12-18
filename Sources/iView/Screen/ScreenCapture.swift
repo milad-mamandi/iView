@@ -171,11 +171,12 @@ enum ScreenCapture {
 
 /// What to do with the captured screen.
 enum ScreenTask: String, CaseIterable, Identifiable {
-    case analyze, solve, explain, debug, optimize, design, hint
+    case analyze, prompt, solve, explain, debug, optimize, design, hint
     var id: String { rawValue }
     var label: String {
         switch self {
         case .analyze: "Analyze"
+        case .prompt: "Next prompt"
         case .solve: "Solve"
         case .explain: "Explain"
         case .debug: "Debug my code"
@@ -187,6 +188,7 @@ enum ScreenTask: String, CaseIterable, Identifiable {
 
     var defaultMode: InterviewMode {
         switch self {
+        case .prompt: .aiCoding
         case .solve, .optimize: .coding
         case .debug: .debugging
         case .design: .systemDesign
@@ -197,6 +199,7 @@ enum ScreenTask: String, CaseIterable, Identifiable {
     var budgetOverride: RequestBudget? {
         switch self {
         case .hint: RequestBudget(effort: .low, maxTokens: 1_500)
+        case .prompt: RequestBudget(effort: .low, maxTokens: 2_000)
         case .design: RequestBudget(effort: .low, maxTokens: 4_000)
         default: nil
         }
@@ -211,11 +214,21 @@ enum ScreenTask: String, CaseIterable, Identifiable {
             return """
             Work out what is on the screen and respond accordingly:
             - a coding problem: follow the Coding playbook (Clarify, Approach, Code, Complexity, Edge cases & tests, Talk track) and preserve any starter signature visible on screen;
+            - an AI coding agent or IDE chat session (Codex, Claude Code, Cursor, Windsurf, Copilot): name what is running or just finished, give **Next prompt** (one tight, copyable prompt inside a fenced ```prompt block for the immediate next slice — never just narrate what you "would" ask), **Parallel / pace** (if a prompt is running slowly or took minutes, suggest opening a second thread/tab for an independent component or switching to a faster model; call out time-wasters like cosmetic refactors), **Diff checks** (2–3 concrete things to verify in the generated code/tests), and **Talk track** (2–3 short first-person lines to say aloud);
             - a multiple-choice or short-answer quiz: correct answer(s) first in bold, then a one-line reason each;
             - code with an error, failing test, or under PR/AI-code review: root cause or issues (correctness/security first), minimal fix as a code block, and what to say;
             - a system design diagram, architecture prompt, or whiteboard: name what is already drawn, list gaps or missing bottlenecks, emit a compact ```diagram block (\(ArchDiagram.promptGrammar)), and give **Draw next** (3–5 short shapes/arrows to sketch next on the whiteboard) plus what to say;
             - anything else: explain it and tell me what to say.
             Start with one line naming what you see, e.g. "**LeetCode 146 · LRU Cache**" or "**Excalidraw · Rate Limiter Diagram**".
+            """
+        case .prompt:
+            return """
+            Look at the AI coding tool, terminal, or editor on screen and guide the immediate next step fast:
+            Start with one line naming the current state (e.g. "**Codex · Auth scaffold done, 28 tests passing**").
+            **Next prompt**: one tight, scoped, ready-to-paste prompt inside a fenced ```prompt block for the next highest-value slice (keep it fast and focused; skip cosmetic cleanups).
+            **Parallel / pace**: one short tactical tip (e.g. start a second chat for another component while a slow prompt runs, or switch to a faster model).
+            **Diff checks**: two quick things to verify on screen before moving on.
+            **Talk track**: two or three short first-person lines to say aloud right now.
             """
         case .solve:
             return "Solve the problem on screen completely using the Coding playbook. If code is already written in the editor, build on it and keep its function signature."

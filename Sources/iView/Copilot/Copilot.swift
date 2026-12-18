@@ -419,7 +419,7 @@ final class Copilot {
         }
         guard case .answered(let question, let mode, let isFollowUp, _) = detection else { return (e.answer, .kept) }
         let effectiveMode = modeLock ?? mode
-        let hasSpoken = a.id == current?.id && (!covered.isEmpty || !readThrough.isEmpty || spokenPhrase != nil)
+        let hasSpoken = hasSpokenAnswer(e.answer)
         let modeChanged = modeLock == nil && effectiveMode != a.mode
         if !hasSpoken && (modeChanged || QuestionDetector.earlyDrift(early: e.question, full: question)) {
             return (startDetectedAnswer(question, mode, isFollowUp, trigger: .auto), .replaced)
@@ -577,6 +577,7 @@ final class Copilot {
         let draft = answers[i].full
         let effectiveMode = modeLock ?? mode
         let modeChanged = modeLock == nil && effectiveMode != answers[i].mode
+        let drifted = splitTurn && !hasSpokenAnswer(id) && (modeChanged || QuestionDetector.earlyDrift(early: answers[i].question, full: question))
         let priorTier = modeChanged ? nil : plan.tier
         var rebuiltPlan = false
         if modeChanged || isFollowUp || splitTurn {
@@ -597,13 +598,17 @@ final class Copilot {
                 answers[i].model = host.llm.model(plan.role).model
             }
         }
-        let opening = draft.isEmpty ? answers[i].instant : draft
+        if drifted {
+            answers[i].instant = ""
+            if answers[i].id == current?.id { resetTracking() }
+        }
+        let opening = drifted ? "" : (draft.isEmpty ? answers[i].instant : draft)
         var fields: [String: TraceValue] = [
             "question": .string(question),
-            "previous": Trace.blob(opening),
+            "previous": opening.isEmpty ? .null : Trace.blob(opening),
             "partial": .bool(draft.isEmpty ? true : answers[i].isActive),
         ]
-        if draft.isEmpty && !opening.isEmpty { fields["fromInstant"] = .bool(true) }
+        if !drifted && draft.isEmpty && !opening.isEmpty { fields["fromInstant"] = .bool(true) }
         if splitTurn { fields["splitTurn"] = .bool(true) }
         if rebuiltPlan {
             fields["planRebuilt"] = .bool(true)
@@ -622,8 +627,12 @@ final class Copilot {
         if opening.isEmpty { request = plan.full }
         else if draft.isEmpty { request = plan.continueFromInstantRequest(instant: opening, question: question) }
         else { request = plan.updateRequest(draft: draft, question: question) }
-        rewrite(id, request: request, purpose: .update, keepingDraft: draft.isEmpty ? nil : draft)
+        rewrite(id, request: request, purpose: .update, keepingDraft: (drifted || draft.isEmpty) ? nil : draft)
         return true
+    }
+
+    private func hasSpokenAnswer(_ id: UUID) -> Bool {
+        id == current?.id && (!covered.isEmpty || !readThrough.isEmpty || spokenPhrase != nil)
     }
 
     /// Streams a new version of an answer's script in place of the old one. With `keepingDraft`, the

@@ -112,7 +112,7 @@ struct ModelRoutingTests {
         let r = ModelRouting()
         #expect(r.tier(for: .smallTalk) == .fast && r.tier(for: .screening) == .fast)
         #expect(r.tier(for: .technical) == .balanced && r.tier(for: .behavioral) == .balanced)
-        #expect(r.tier(for: .coding) == .deep && r.tier(for: .debugging) == .deep && r.tier(for: .systemDesign) == .deep)
+        #expect(r.tier(for: .coding) == .deep && r.tier(for: .aiCoding) == .deep && r.tier(for: .debugging) == .deep && r.tier(for: .systemDesign) == .deep)
         var off = r
         off.auto = false
         #expect(off.tier(for: .screening) == .balanced && off.tier(for: .coding) == .deep && off.tier(for: .debugging) == .deep && off.tier(for: .smallTalk) == .fast)
@@ -210,6 +210,15 @@ struct ModelRoutingTests {
         #expect(!design.user.contains("## 1 · Clarify"))
         #expect(ScreenTask.design.defaultMode == .systemDesign)
         #expect(PromptRegistry.text("screen.design") == ScreenTask.design.instruction)
+
+        let nextPrompt = p.plan(question: "Screen · Next prompt", mode: ScreenTask.prompt.defaultMode, kind: .screen,
+                                isFollowUp: false, previousTier: nil, extra: ScreenTask.prompt.instruction,
+                                images: [LLMImage(data: Data([1]))],
+                                budgetOverride: ScreenTask.prompt.budgetOverride,
+                                includeModePlaybook: ScreenTask.prompt.usesModePlaybook)
+        #expect(nextPrompt.role == .vision && nextPrompt.full.effort == .low && nextPrompt.full.maxTokens == 2_000)
+        #expect(ScreenTask.prompt.defaultMode == .aiCoding)
+        #expect(PromptRegistry.text("screen.prompt") == ScreenTask.prompt.instruction)
 
         var goSettings = AppSettings()
         goSettings.codingLanguage = "Go"

@@ -74,26 +74,86 @@ enum STTKeyterms {
         return accumulator.terms
     }
 
-    /// Common resume headers are "Employer – City, Country" or "Employer | Dates".
-    /// Restrict extraction to short capitalized headings and exclude generic job/section titles.
+    private static let separatorRegex = try? NSRegularExpression(pattern: #"\s+[–—|\-]\s+"#)
+    private static let dateRangeRegex = try? NSRegularExpression(pattern: #"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\b\d{4})\s*[^–—\-]{0,10}[–—\-]\s*(?:Present|\w*\s*\d{4})"#)
+
+    /// Common resume headers are "Employer – City, Country", "Role – Employer | Dates", or
+    /// "● Employer Role Title Oct 2023 – Present". Restrict extraction to short capitalized
+    /// names and exclude generic job/section titles.
     private static func employerNames(in resume: String) -> [String] {
         let generic: Set<String> = [
             "experience", "education", "skills", "summary", "profile", "projects", "professional", "work",
             "software", "engineer", "engineering", "developer", "senior", "junior", "lead", "manager",
             "architect", "analyst", "consultant", "backend", "frontend", "full", "stack", "technical",
             "remote", "hybrid", "present", "employment", "certifications", "university", "bachelor", "master",
+            "principal", "staff", "scientist", "product", "director", "vp", "head", "founder", "cto", "ceo",
         ]
-        return resume.components(separatedBy: .newlines).compactMap { line in
-            let heading = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !heading.hasPrefix("-"), !heading.hasPrefix("•"),
-                  let separator = heading.range(of: #"\s+[–—|\-]\s+"#, options: .regularExpression) else { return nil }
-            let candidate = String(heading[..<separator.lowerBound])
+        let twoWordRoleStarts: Set<String> = [
+            "data scientist", "data engineer", "product manager", "machine learning", "ai engineer",
+        ]
+
+        func isEmployerCandidate(_ raw: String) -> String? {
+            let candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !candidate.isEmpty, candidate.count <= 32,
+                  !candidate.contains(","), !candidate.contains("@"), !candidate.contains("/"),
+                  !candidate.contains(where: \.isNumber),
+                  candidate.first?.isUppercase == true else { return nil }
             let words = candidate.split(whereSeparator: { $0.isWhitespace })
-            guard (1...4).contains(words.count), candidate.count <= 32,
-                  candidate.first?.isUppercase == true,
+            guard (1...4).contains(words.count),
                   !words.contains(where: { generic.contains($0.lowercased()) }),
-                  words.allSatisfy({ $0.first?.isUppercase == true || $0 == "of" || $0 == "and" }) else { return nil }
+                  words.allSatisfy({ $0.first?.isUppercase == true || $0 == "of" || $0 == "and" || $0 == "&" }) else { return nil }
             return candidate
+        }
+
+        func splitSeparators(_ heading: String) -> [String] {
+            guard let regex = separatorRegex else { return [heading] }
+            let ns = heading as NSString
+            let matches = regex.matches(in: heading, range: NSRange(location: 0, length: ns.length))
+            guard !matches.isEmpty else { return [heading] }
+            var parts: [String] = []
+            var start = 0
+            for m in matches {
+                parts.append(ns.substring(with: NSRange(location: start, length: m.range.location - start)))
+                start = m.range.location + m.range.length
+            }
+            parts.append(ns.substring(from: start))
+            return parts
+        }
+
+        return resume.components(separatedBy: .newlines).compactMap { line in
+            var heading = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !heading.isEmpty else { return nil }
+            if ["-", "•", "›", "*", "▪", "▸"].contains(where: { heading.hasPrefix($0) }) { return nil }
+            if heading.hasPrefix("●") || heading.hasPrefix("○") {
+                heading = String(heading.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let segments = splitSeparators(heading)
+            if segments.count >= 2 {
+                if let match = isEmployerCandidate(segments[0]) { return match }
+                // Only inspect later segments when there are 3+ parts ("Role – Employer | Dates")
+                // so 2-part "Role – City" headings don't emit the city name.
+                if segments.count >= 3 {
+                    for seg in segments.dropFirst() {
+                        if let match = isEmployerCandidate(seg) { return match }
+                    }
+                }
+            }
+            if let regex = dateRangeRegex,
+               let match = regex.firstMatch(in: heading, range: NSRange(location: 0, length: (heading as NSString).length)),
+               let range = Range(match.range, in: heading) {
+                let prefix = String(heading[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let words = prefix.split(whereSeparator: { $0.isWhitespace })
+                var companyWords: [Substring] = []
+                for idx in words.indices {
+                    let clean = words[idx].lowercased().trimmingCharacters(in: .punctuationCharacters)
+                    let pair = idx + 1 < words.count
+                        ? "\(clean) \(words[idx + 1].lowercased().trimmingCharacters(in: .punctuationCharacters))" : ""
+                    if generic.contains(clean) || twoWordRoleStarts.contains(pair) { break }
+                    companyWords.append(words[idx])
+                }
+                if let match = isEmployerCandidate(companyWords.joined(separator: " ")) { return match }
+            }
+            return nil
         }
     }
 

@@ -752,5 +752,51 @@ extension DataFolderTests {
         let instant = c.answers.first?.instant ?? ""
         #expect(!instant.isEmpty && instant.count <= 260 && instant.count < longIntro.count)
     }
+
+    @Test func splitTurnDriftRewritesFreshWithFullPlanAndNullPrevious() async throws {
+        let tracer = tempTracer()
+        Trace.current = tracer
+        defer { Trace.current = nil }
+
+        let host = TestHost()
+        let requests = Recorder<[String]>()
+        host.llm = FakeLLM(delay: .zero, responder: { role, req in
+            if req.system == QuestionDetector.systemPrompt {
+                let text = req.messages.last?.text ?? ""
+                if text.contains("which one did you enjoy") {
+                    return #"{"needsAnswer": true, "question": "Out of Atlantis and Profico, which one did you enjoy the most, and why?", "mode": "motivation", "isFollowUp": false, "continuesPreviousQuestion": true}"#
+                }
+                return #"{"needsAnswer": true, "question": "Out of Atlantis and Profico, can you share critical deliveries you handled?", "mode": "resumeDeepDive", "isFollowUp": false, "continuesPreviousQuestion": false}"#
+            }
+            requests.add(req.messages.map(\.text))
+            if role == .fast { return "First opener." }
+            return req.messages.last?.text.contains("which one did you enjoy") == true
+                ? "I enjoyed Yalantis the most."
+                : "On critical deliveries at Profico..."
+        })
+        let c = host.copilot()
+        host.transcript.apply(.final("Out of your experiences at Atlantis and Profico, it was twenty"), from: .interviewer)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { c.answers.count == 1 && c.answers[0].status == .done }
+        let id = c.answers[0].id
+
+        // Second fragment shifts topic/mode before the candidate speaks.
+        host.transcript.apply(.final("it was 2021, which one did you enjoy the most?"), from: .interviewer)
+        host.transcript.apply(.utteranceEnd, from: .interviewer)
+        try await waitUntil { c.answers[0].question.contains("enjoy the most") && c.answers[0].status == .done }
+
+        #expect(c.answers.count == 1 && c.answers[0].id == id)
+        #expect(c.answers[0].mode == .motivation)
+        #expect(c.answers[0].instant.isEmpty)
+        #expect(c.answers[0].full == "I enjoyed Yalantis the most.")
+        // Fresh plan.full used — not updateRequest carrying the wrong first-fragment draft.
+        #expect(!requests.all.contains { $0.count == 3 && $0[1].contains("critical deliveries") })
+
+        tracer.flush()
+        let events = Tracer.parse((try? Data(contentsOf: tracer.dir.appendingPathComponent("trace.jsonl"))) ?? Data())
+        let update = try #require(events.last { $0.type == TraceType.answerUpdate && $0.answerID == id })
+        #expect(update["splitTurn"]?.bool == true)
+        #expect(update["previous"] == .null)
+    }
 }
 }
