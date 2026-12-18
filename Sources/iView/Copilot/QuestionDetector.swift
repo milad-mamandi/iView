@@ -302,6 +302,9 @@ struct QuestionDetector {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = String(trimmed.reversed().drop { "?？؟".contains($0) || $0.isWhitespace }.reversed())
         if body.hasSuffix("...") || body.hasSuffix("…") || trimmed.hasPrefix("[") { return true }
+        // Multi-word bracketed completions like "...remotely. [How has working remotely gone?]" are guesses,
+        // while compact single-token disambiguations like "multi-[tenant/user]" stay valid.
+        if trimmed.range(of: #"\[[^\[\]]*\s+[^\[\]]*\]"#, options: .regularExpression) != nil { return true }
         let words = body.lowercased().split { !$0.isLetter && !$0.isNumber }
         if let last = words.last, TurnJoin.neverLast.contains(String(last)) { return true }
         if body.range(of: #"\b(?:need to make|how do you use|how would you use|how do you implement)$"#,

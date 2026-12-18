@@ -74,26 +74,59 @@ enum STTKeyterms {
         return accumulator.terms
     }
 
-    /// Common resume headers are "Employer – City, Country" or "Employer | Dates".
-    /// Restrict extraction to short capitalized headings and exclude generic job/section titles.
+    /// Common resume headers are "Employer – City, Country", "Role – Employer | Dates", or
+    /// "● Employer Role Title Oct 2023 – Present". Restrict extraction to short capitalized
+    /// names and exclude generic job/section titles.
     private static func employerNames(in resume: String) -> [String] {
         let generic: Set<String> = [
             "experience", "education", "skills", "summary", "profile", "projects", "professional", "work",
             "software", "engineer", "engineering", "developer", "senior", "junior", "lead", "manager",
             "architect", "analyst", "consultant", "backend", "frontend", "full", "stack", "technical",
             "remote", "hybrid", "present", "employment", "certifications", "university", "bachelor", "master",
+            "principal", "staff", "data", "scientist", "product", "director", "vp", "head", "founder",
+            "cto", "ceo", "machine", "learning", "platform", "platforms",
         ]
-        return resume.components(separatedBy: .newlines).compactMap { line in
-            let heading = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !heading.hasPrefix("-"), !heading.hasPrefix("•"),
-                  let separator = heading.range(of: #"\s+[–—|\-]\s+"#, options: .regularExpression) else { return nil }
-            let candidate = String(heading[..<separator.lowerBound])
+        let dateRangePattern = #"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\b\d{4})\s*[^–—\-]{0,10}[–—\-]\s*(?:Present|\w*\s*\d{4})"#
+
+        func isEmployerCandidate(_ raw: String) -> String? {
+            let candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !candidate.isEmpty, candidate.count <= 32,
+                  !candidate.contains(","), !candidate.contains("@"), !candidate.contains("/"),
+                  !candidate.contains(where: \.isNumber),
+                  candidate.first?.isUppercase == true else { return nil }
             let words = candidate.split(whereSeparator: { $0.isWhitespace })
-            guard (1...4).contains(words.count), candidate.count <= 32,
-                  candidate.first?.isUppercase == true,
+            guard (1...4).contains(words.count),
                   !words.contains(where: { generic.contains($0.lowercased()) }),
-                  words.allSatisfy({ $0.first?.isUppercase == true || $0 == "of" || $0 == "and" }) else { return nil }
+                  words.allSatisfy({ $0.first?.isUppercase == true || $0 == "of" || $0 == "and" || $0 == "&" }) else { return nil }
             return candidate
+        }
+
+        return resume.components(separatedBy: .newlines).compactMap { line in
+            var heading = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !heading.isEmpty else { return nil }
+            if ["-", "•", "›", "*", "▪", "▸"].contains(where: { heading.hasPrefix($0) }) { return nil }
+            if heading.hasPrefix("●") || heading.hasPrefix("○") {
+                heading = String(heading.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if heading.range(of: #"\s+[–—|\-]\s+"#, options: .regularExpression) != nil {
+                let segments = heading.replacingOccurrences(of: #"\s+[–—|\-]\s+"#, with: "\u{0000}", options: .regularExpression)
+                    .components(separatedBy: "\u{0000}")
+                for seg in segments {
+                    if let match = isEmployerCandidate(seg) { return match }
+                }
+            }
+            if let dateRange = heading.range(of: dateRangePattern, options: .regularExpression) {
+                let prefix = String(heading[..<dateRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let words = prefix.split(whereSeparator: { $0.isWhitespace })
+                var companyWords: [Substring] = []
+                for w in words {
+                    let clean = w.lowercased().trimmingCharacters(in: .punctuationCharacters)
+                    if generic.contains(clean) { break }
+                    companyWords.append(w)
+                }
+                if let match = isEmployerCandidate(companyWords.joined(separator: " ")) { return match }
+            }
+            return nil
         }
     }
 

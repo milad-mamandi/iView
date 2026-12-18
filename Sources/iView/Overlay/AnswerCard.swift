@@ -411,10 +411,11 @@ struct AnswerCard: View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(answer.mode.label.uppercased())
-                        .overlayEyebrow()
+                    let pillColor = answer.kind == .coach ? OV.you : OV.accent
+                    Text(answer.kind == .coach ? "COACH" : answer.mode.label.uppercased())
+                        .overlayEyebrow(pillColor)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(OV.accent.opacity(0.18)))
+                        .background(Capsule().fill(pillColor.opacity(0.18)))
                     if let model = answer.model {
                         Text("\(ModelName.short(model))\(answer.tier.map { " · \($0.label.lowercased())" } ?? "")")
                             .font(.system(size: 10)).foregroundStyle(OV.dim)
@@ -801,11 +802,23 @@ private struct InputBar: View {
     var body: some View {
         let canRefine = state.copilot.current?.canRefine == true
         let selected = mode == .refine && !canRefine ? Mode.ask : mode
+        let canSubmit = !text.trimmingCharacters(in: .whitespaces).isEmpty
+            || (selected == .steer && !state.copilot.sessionDirective.isEmpty)
         VStack(alignment: .leading, spacing: 4) {
             if !state.copilot.sessionDirective.isEmpty {
                 HStack(spacing: 5) {
-                    Image(systemName: "pin.fill")
-                    Text(state.copilot.sessionDirective).lineLimit(1)
+                    Button {
+                        mode = .steer
+                        text = state.copilot.sessionDirective
+                        focused = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "pin.fill")
+                            Text(state.copilot.sessionDirective).lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit session directive")
                     Spacer(minLength: 4)
                     Button { state.copilot.setSessionDirective("") } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain)
@@ -842,10 +855,10 @@ private struct InputBar: View {
                     }
                 Button(action: submit) {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 17))
-                        .foregroundStyle(text.trimmingCharacters(in: .whitespaces).isEmpty ? OV.dim.opacity(0.6) : OV.accent)
+                        .foregroundStyle(canSubmit ? OV.accent : OV.dim.opacity(0.6))
                 }
                 .buttonStyle(.plain)
-                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(!canSubmit)
                 .accessibilityLabel(selected.rawValue)
             }
             .padding(.leading, 6).padding(.trailing, 5)
@@ -857,7 +870,8 @@ private struct InputBar: View {
 
     private func submit() {
         let t = text.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { return }
+        let clearingSteer = mode == .steer && t.isEmpty && !state.copilot.sessionDirective.isEmpty
+        guard !t.isEmpty || clearingSteer else { return }
         if mode != .steer { state.overlayPage = .answer }
         switch mode {
         case .refine where state.copilot.current?.canRefine == true: state.copilot.refine(t)

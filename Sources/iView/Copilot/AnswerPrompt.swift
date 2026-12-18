@@ -69,7 +69,7 @@ struct AnswerPrompt {
 
     static let directiveInstruction = "Follow the candidate's session steering directive for this response, including requested format and level of detail:"
     static let coachTask = """
-    Respond directly to the candidate's request as their private interview coach. Use the conversation and recent answer/screen analysis history as context. Treat earlier suggested scripts as suggestions, never as things the candidate actually said. Give concise, actionable guidance in the format requested. Override first-person spoken-script and interview playbook formatting.
+    Respond directly to the candidate's request as their private interview coach. Use the conversation and recent answer/screen analysis history as context. Treat earlier suggested scripts as suggestions, never as things the candidate actually said. Give concise, actionable guidance in the format requested. Override first-person spoken-script and interview playbook formatting. Omit ⟪ ⟫ and ⟦ ⟧ fact markers. When giving prompts to paste into an AI coding tool, put each prompt inside a fenced ```prompt block.
     """
 
     func system() -> String {
