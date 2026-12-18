@@ -46,7 +46,7 @@ swift build                    # debug build
 
 | Path | What |
 |---|---|
-| `Sources/iView/App/` | `main.swift` (mode switch), `Snapshot` (window PNGs for UI checks), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers, `+Projects` local project context), `AppSettings`, hotkeys, `Log`, `Local` |
+| `Sources/iView/App/` | `main.swift` (mode switch), `Snapshot` (window PNGs for UI checks), `AppState` (root `@MainActor @Observable` state; `+Session` lifecycle and flags, `+Extras` stealth and screen, `+Profiles` quick profiles and ready answers, `+Projects` local project context), `AppSettings`, `SystemTimeZoneSync`, hotkeys, `Log`, `Local` |
 | `Audio/`, `STT/` | Mic and system-audio capture (permission, device-change listener, `AudioCheck`), Deepgram and Apple engines, `STTKeyterms`, `LiveTranscriber` (with capture health checks), `Transcript`, `TurnJoin` |
 | `LLM/` | Providers (raw HTTP + SSE), `LLMClient` (traced `stream` / `complete` / `completeJSON`), `LLMService`, `FakeLLM` |
 | `Copilot/` | `Copilot` (detect → answer), `QuestionDetector`, `EarlyCheck`, `InterviewMode` (18 playbooks), `AnswerPrompt`, `PromptLibrary`, `PromptRegistry`, `Retriever` (BM25), `Diagram`, teleprompter |

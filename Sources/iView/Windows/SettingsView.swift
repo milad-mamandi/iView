@@ -82,7 +82,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     /// Extra words the sidebar search matches, so settings can be found by name.
     var keywords: String {
         switch self {
-        case .general: "profile language auto answer instant line early verify coding"
+        case .general: "profile language auto answer instant line early verify coding time zone timezone clock resume"
         case .answers: "format length tone star carl behavioral creativity invented custom instructions"
         case .models: "fast main vision routing tier balanced deep claude gpt price prices cost dollars fallback missing key openrouter preset presets custom budget intro cheap deepseek"
         case .providers: "api key anthropic openai gemini xai grok mistral deepseek openrouter deepgram ollama keychain test"
@@ -227,6 +227,35 @@ private struct GeneralSettings: View {
                 }
             }
         }
+        Section("System time zone") {
+            DetailToggle(title: "Match Mac time zone to profile",
+                         detail: "Switches your Mac's time zone to the profile's location when a session starts and restores it when you stop. UTC time is unchanged.",
+                         isOn: $state.settings.syncSystemTimeZone)
+            LabeledContent {
+                if state.silentTimeZoneHelperInstalled {
+                    Button("Remove helper") { state.removeTimeZoneHelper() }
+                        .disabled(state.timeZoneHelperBusy)
+                } else {
+                    Button("Set up silent switching…") { state.installTimeZoneHelper() }
+                        .disabled(state.timeZoneHelperBusy)
+                }
+            } label: {
+                Text("Silent switching")
+                Text(state.silentTimeZoneHelperInstalled
+                     ? "Helper installed — switches without a password prompt."
+                     : "Set up once so starting a session never pops an admin prompt.")
+            }
+            if let override = state.timeZoneSync.activeOverride {
+                LabeledContent {
+                    Button("Restore now") { state.restoreSystemTimeZoneNow() }
+                        .disabled(state.timeZoneHelperBusy)
+                } label: {
+                    Text("Active override: \(override.appliedTimeZone)")
+                    Text("Original: \(override.originalTimeZone)")
+                }
+            }
+        }
+        .task { state.refreshTimeZoneHelperStatus() }
         Section("When the interviewer asks a question") {
             DetailToggle(title: "Answer automatically",
                          detail: "Write a script as soon as a question is detected. Off: press Answer or the hotkey.",

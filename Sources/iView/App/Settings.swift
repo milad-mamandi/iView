@@ -561,6 +561,8 @@ struct AppSettings: Codable, Equatable {
     var routing = ModelRouting()
     /// Look up today's weather for the profile's city at session start (sends only the city name to Open-Meteo).
     var fetchWeather = true
+    /// Switch the Mac's system time zone to match the active profile during a session, and restore it on stop.
+    var syncSystemTimeZone = true
     /// When a role's provider has no API key, call the same model through OpenRouter, or another
     /// provider you've saved a key for (`ModelFallback`). Off: such calls fail instead.
     var useOtherProviders = true
@@ -679,6 +681,7 @@ struct AppSettings: Codable, Equatable {
         autoFlags = (try? c.decode(AutoFlagSettings.self, forKey: .autoFlags)) ?? d.autoFlags
         routing = (try? c.decode(ModelRouting.self, forKey: .routing)) ?? d.routing
         fetchWeather = (try? c.decode(Bool.self, forKey: .fetchWeather)) ?? d.fetchWeather
+        syncSystemTimeZone = (try? c.decode(Bool.self, forKey: .syncSystemTimeZone)) ?? d.syncSystemTimeZone
         useOtherProviders = (try? c.decode(Bool.self, forKey: .useOtherProviders)) ?? d.useOtherProviders
         let prices = (try? c.decode([String: Lossy<ModelPrice>].self, forKey: .priceOverrides)) ?? [:]
         priceOverrides = prices.compactMapValues(\.value)

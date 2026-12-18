@@ -23,6 +23,7 @@ iView/
 ├── settings.json                     AppSettings (no keys)
 ├── secrets.json                      API keys, readable only by you (mode 0600)
 ├── projects.json                     Indexed local project snapshots for walkthroughs (secrets & build dirs excluded)
+├── timezone-restore.json             Temporary original Mac time zone saved while a session is active (deleted on restore)
 ├── profiles/<uuid>.json              Profile: resume text, JD, notes, stories, prep pack
 ├── sessions/<uuid>.json              SessionRecord: transcript, answers, ledger, report, flags, ratings, QA
 ├── traces/<uuid>/

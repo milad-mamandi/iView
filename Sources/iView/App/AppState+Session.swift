@@ -43,9 +43,12 @@ extension AppState {
                 }
             } catch {
                 guard !Task.isCancelled, session?.id == sessionID else { return }
+                let pendingApply = cancelPendingTimeZoneApply()
                 isRunning = false
                 stopping = true
                 await transcriber.stop()
+                _ = await pendingApply?.value
+                await restoreSystemTimeZoneAfterSession()
                 if !Task.isCancelled, session?.id == sessionID {
                     show(.error, error.localizedDescription)
                     endSession(.startFailed(error.localizedDescription))
@@ -66,6 +69,7 @@ extension AppState {
         weatherTask?.cancel()
         languageSwitchTask?.cancel()
         languageSwitchTask = nil
+        let pendingApply = cancelPendingTimeZoneApply()
         stopping = true
         let starting = startupTask
         startupTask = nil
@@ -73,6 +77,8 @@ extension AppState {
         copilot.cancelAll()
         Task {
             await transcriber.stop()
+            _ = await pendingApply?.value
+            await restoreSystemTimeZoneAfterSession()
             endSession(.completed)
             stopping = false
         }
@@ -151,6 +157,7 @@ extension AppState {
         let facts = LocalFacts(profile: p)
         localFacts = facts
         Trace.log(TraceType.contextLocal, ["facts": TraceValue.encoding(facts)])
+        if isRunning { syncSystemTimeZone(to: facts, mock: isMockSession) }
         guard settings.fetchWeather, !facts.city.isEmpty else { return }
         weatherTask = Task {
             do {
@@ -159,9 +166,101 @@ extension AppState {
                 guard !Task.isCancelled, activeProfile?.id == p.id, localFacts == facts else { return }
                 localFacts = updated
                 Trace.log(TraceType.contextLocal, ["facts": TraceValue.encoding(updated)])
+                if isRunning, updated.timeZone != facts.timeZone {
+                    syncSystemTimeZone(to: updated, mock: isMockSession)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 Log.warning(.app, "Weather lookup failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    // MARK: System time zone
+
+    func syncSystemTimeZone(to facts: LocalFacts?, mock: Bool) {
+        guard !mock, effectiveSettings.syncSystemTimeZone, let tz = facts?.zone?.identifier else { return }
+        let previous = timeZoneTask
+        timeZoneTask?.cancel()
+        timeZoneTask = Task { [weak self] in
+            _ = await previous?.value
+            guard let self, !Task.isCancelled, self.isRunning, !self.isMockSession,
+                  self.effectiveSettings.syncSystemTimeZone else { return }
+            do {
+                if let applied = try await self.timeZoneSync.applyForSession(targetTimeZone: tz) {
+                    Log.info(.app, "Switched Mac time zone to \(applied)")
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                Log.warning(.app, "Couldn't switch Mac time zone to \(tz): \(error.localizedDescription)")
+                let hint = self.silentTimeZoneHelperInstalled
+                    ? error.localizedDescription
+                    : "\(error.localizedDescription) Set up silent switching in Settings → General to switch without a prompt."
+                self.show(.warning, "Couldn't switch Mac time zone to \(tz): \(hint)")
+            }
+        }
+    }
+
+    func cancelPendingTimeZoneApply() -> Task<Void, Never>? {
+        let pending = timeZoneTask
+        timeZoneTask?.cancel()
+        timeZoneTask = nil
+        return pending
+    }
+
+    func restoreSystemTimeZoneAfterSession() async {
+        guard timeZoneSync.hasPendingRestore else { return }
+        do {
+            if let restored = try await timeZoneSync.restoreIfNeeded() {
+                Log.info(.app, "Restored Mac time zone to \(restored)")
+            }
+        } catch {
+            Log.warning(.app, "Couldn't restore Mac time zone: \(error.localizedDescription)")
+            show(.warning, "Couldn't restore Mac time zone: \(error.localizedDescription)")
+        }
+    }
+
+    func refreshTimeZoneHelperStatus() {
+        Task { [weak self] in
+            guard let self else { return }
+            self.silentTimeZoneHelperInstalled = await self.timeZoneSync.isSilentHelperInstalled()
+        }
+    }
+
+    func installTimeZoneHelper() {
+        runTimeZoneAction {
+            try await self.timeZoneSync.installSilentHelper()
+            self.silentTimeZoneHelperInstalled = await self.timeZoneSync.isSilentHelperInstalled()
+            self.show(.info, "Silent time zone switching enabled.")
+        }
+    }
+
+    func removeTimeZoneHelper() {
+        runTimeZoneAction {
+            try await self.timeZoneSync.removeSilentHelper()
+            self.silentTimeZoneHelperInstalled = await self.timeZoneSync.isSilentHelperInstalled()
+            self.show(.info, "Silent time zone helper removed.")
+        }
+    }
+
+    func restoreSystemTimeZoneNow() {
+        runTimeZoneAction {
+            if let restored = try await self.timeZoneSync.restoreIfNeeded() {
+                self.show(.info, "Restored Mac time zone to \(restored).")
+            }
+        }
+    }
+
+    private func runTimeZoneAction(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !timeZoneHelperBusy else { return }
+        timeZoneHelperBusy = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.timeZoneHelperBusy = false }
+            do {
+                try await action()
+            } catch {
+                self.show(.warning, error.localizedDescription)
             }
         }
     }
