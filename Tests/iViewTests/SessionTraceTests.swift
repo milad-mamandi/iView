@@ -133,6 +133,20 @@ struct SignalDetectorTests {
         #expect(!b.signals().contains("unansweredQuestion"))
     }
 
+    @Test func routineChecksAndRhetoricalTagsDoNotFlagMissedQuestions() {
+        var b = TraceBuilder()
+        b.utterance(.interviewer, "The team is expanding and has three remote offices. We work asynchronously, right?", from: 1, to: 10)
+        b.utterance(.interviewer, "Can you hear me now?", from: 15, to: 18)
+        b.utterance(.interviewer, "What is your notice period?", from: 25, to: 28)
+        b.utterance(.interviewer, "Any other questions for me?", from: 50, to: 52)
+        #expect(!QuestionDetector.likelyMissedPrompt("We are expanding, right?"))
+        #expect(!QuestionDetector.likelyMissedPrompt("Can you hear me now?"))
+        #expect(QuestionDetector.likelyMissedPrompt("What is your notice period?"))
+        #expect(QuestionDetector.likelyMissedPrompt("Any other questions for me?"))
+        let flags = SignalDetector.flags(in: b.timeline).filter { $0.signal == "unansweredQuestion" }
+        #expect(flags.count == 2)
+    }
+
     @Test func unansweredQuestion() {
         var b = TraceBuilder()
         b.utterance(.interviewer, "Can you walk me through your last project?", from: 1, to: 4)

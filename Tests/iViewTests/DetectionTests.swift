@@ -33,6 +33,28 @@ import Foundation
         #expect(await decide(Self.clear, last: "How did you scale the payments service", candidateResponded: true, reply: Self.reply) == answered)
     }
 
+    @Test func renewedRequestAfterShortReplyIsNotSuppressed() async {
+        let reask = #"{"needsAnswer":true,"question":"Are you available for a full-time role?","mode":"screening","isReask":true}"#
+        let transcript = "INTERVIEWER: Are you available for a full-time role?\nCANDIDATE: Sorry?\nINTERVIEWER: Are you available for a full-time role?"
+        let outcome = await decide("Are you available for a full-time role?", transcript: transcript,
+                                   last: "Are you available for a full-time role?", reply: reask)
+        #expect(outcome.answers)
+    }
+
+    @Test func previousScriptIsNotLabeledAsSpokenAnswer() async throws {
+        let seen = Recorder<String>()
+        let llm = FakeLLM(delay: .zero, responder: { _, request in
+            seen.add(request.messages.last?.text ?? "")
+            return Self.reply
+        })
+        _ = await QuestionDetector(llm: llm).decide(.init(turn: Self.clear, transcript: "INTERVIEWER: " + Self.clear,
+            lastQuestion: Self.clear, candidateRespondedSinceLastAnswer: true), answerNow: false)
+        let prompt = try #require(seen.all.first)
+        #expect(prompt.contains(QuestionDetector.previousQuestionLabel))
+        #expect(prompt.contains(QuestionDetector.candidateRespondedLabel + " yes"))
+        #expect(QuestionDetector.systemPrompt.contains("What is your notice period? How-"))
+    }
+
     @Test func earlyDriftAndCandidateTurnReaskInput() {
         #expect(!QuestionDetector.earlyDrift(
             early: "How would you scale the read path?",
@@ -184,7 +206,7 @@ import Foundation
         #expect(QuestionDetector.heuristicScore("Okay, so tell me about your background") >= 0.5)
         #expect(QuestionDetector.heuristicScore("你能介绍一下你的项目经验吗？") >= 0.6)
         #expect(QuestionDetector.prefilter("你能介绍一下你的项目经验吗？") == nil)
-        for prompt in ["Debug this race condition", "Review this pull request", "Refactor this handler",
+        for prompt in ["Redis?", "Euros?", "Datashift?", "Debug this race condition", "Review this pull request", "Refactor this handler",
                        "Optimize this query", "Think about two threads hitting that map"] {
             #expect(QuestionDetector.heuristicScore(prompt) >= QuestionDetector.questionScore, "\(prompt)")
             #expect(QuestionDetector.prefilter(prompt) == nil, "\(prompt)")

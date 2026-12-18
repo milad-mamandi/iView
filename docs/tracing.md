@@ -124,7 +124,7 @@ jq -c 'select(.type|startswith("detect"))' trace.jsonl
 | `answerNowAfterSkip` | missedQuestion | Answer now within 20 s of an automatic decision that skipped the turn, found no question, or called it a repeat (only with auto-answer on) |
 | `answerNowAfterAuto` | wrongQuestion | Answer now within 20 s of an automatic answer |
 | `answerNowNoDetection` | missedQuestion | Answer now with no detection in the last 20 s |
-| `unansweredQuestion` | missedQuestion | An interviewer turn with heuristic score ≥ 0.6 and no answer started within 30 s |
+| `unansweredQuestion` | missedQuestion | An interviewer turn with heuristic score ≥ 0.6 and a direct candidate-facing prompt and no answer started within 30 s |
 | `supersededQuickly` | wrongQuestion | An automatic answer replaced within 5 s |
 | `slowDetection` | tooSlow | Detection took more than 2.5 s |
 | `slowInstant` | tooSlow | Instant line first token after more than 2 s (adjustable) |
@@ -159,3 +159,5 @@ tail -f ~/Library/Application\ Support/iView/logs/iview-$(date +%F).log
 ```
 
 `BuildInfo.gitCommit` is stamped into `Info.plist` (`IViewGitCommit`) by `bundle.sh`, with a `-dirty` suffix for uncommitted changes. It is recorded at launch and in every trace.
+
+The `unansweredQuestion` signal uses a conservative direct-prompt check in addition to the score. It suppresses routine call checks and declarative/rhetorical turns to reduce noisy inferred labels. An Answer now press and explicit user flags still provide independent evidence.
