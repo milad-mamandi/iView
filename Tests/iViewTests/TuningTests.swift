@@ -69,6 +69,15 @@ struct PromptRegistryTests {
         #expect(p.plan(question: "How do you use AI tools?", mode: .aiTools, isFollowUp: false, previousTier: nil).instant != nil)
         #expect(InterviewMode.aiTools.defaultTier == .balanced && InterviewMode.aiTools.isDoubleChecked)
         #expect(!InterviewMode.assessment.isDoubleChecked && !InterviewMode.assessment.getsInstantLine)
+
+        // Live AI-assisted coding is its own deep mode with initial & follow-up playbooks and prompt blocks.
+        #expect(InterviewMode.from("aiCoding") == .aiCoding && InterviewMode.from("ai_coding") == .aiCoding)
+        #expect(QuestionDetector.systemPrompt.contains("- aiCoding: "))
+        #expect(PromptRegistry.text("mode.aiCoding") != nil && PromptRegistry.text("mode.aiCoding.followUp") != nil)
+        #expect(InterviewMode.aiCoding.defaultTier == .deep && InterviewMode.aiCoding.getsInstantLine && !InterviewMode.aiCoding.isDoubleChecked)
+        let aiCodingPlaybook = InterviewMode.aiCoding.playbook(AnswerSettings(), codingLanguage: "auto")
+        #expect(aiCodingPlaybook.contains("```prompt") && aiCodingPlaybook.contains("**Parallel / pace**"))
+        #expect(AnswerPrompt.coachTask.contains("```prompt"))
     }
 
     @Test func debuggingFollowUpsAndCoachability() {

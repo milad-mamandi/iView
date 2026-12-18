@@ -85,11 +85,11 @@ From top to bottom:
   - as you speak, points you've covered dim and the next one is highlighted (the teleprompter) — across the Answer script (including the optional opener), Introduction paragraphs, and Ready answers;
   - if you pause mid-answer without covering anything new, a **SAY NEXT** line appears below the script with the next point.
 
-  System design and staged screen answers come in stages you step through with ⌃⌥← / ⌃⌥→ (or click **Diagram** in the stage bar to jump straight to the shapes). The teleprompter follows the visible stage. Architecture diagrams render as color-coded whiteboard shapes (`Client`, `LB/Gateway`, `Service`, `Queue`, `Cache`, `Database`) with a **Visual | ASCII** toggle and one-click ASCII copy.
-- **Refine chips:** mode-aware quick rewrites (for example **Optimize / Dry run / Edge cases / Simpler** for coding, **Update diagram / Deeper dive / Failure modes / Shorter** for system design, or **Shorter / More detail / Add an example** for general questions) plus ⋯ and Copy on the right. Screen answers can also be refined and copied, and show quick screen actions (**Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**).
+  System design and staged screen answers come in stages you step through with ⌃⌥← / ⌃⌥→ (or click **Diagram** in the stage bar to jump straight to the shapes). The teleprompter follows the visible stage. Architecture diagrams render as color-coded whiteboard shapes (`Client`, `LB/Gateway`, `Service`, `Queue`, `Cache`, `Database`) with a **Visual | ASCII** toggle and one-click ASCII copy. Copyable AI tool prompts (```` ```prompt ```` blocks) render as wrapped **PROMPT** cards with a one-click Copy button.
+- **Refine chips:** mode-aware quick rewrites (for example **Optimize / Dry run / Edge cases / Simpler** for coding, **Next prompt / Parallel move / Diff checks / Shorter** for AI coding, **Update diagram / Deeper dive / Failure modes / Shorter** for system design, or **Shorter / More detail / Add an example** for general questions) plus ⋯ and Copy on the right. Screen answers can also be refined and copied, and show quick screen actions (**Next prompt**, **Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**).
 - **Action bar:**
   - **Answer now** (filled, the main action), Recap, Follow-ups (likely next questions), Ask them (questions for the interviewer). When the overlay is narrow, Recap, Follow-ups and Ask them fold into ⋯;
-  - **Screen**: click **Screen** to analyze the full display (⌃⌥S), click the crop icon next to it to drag-select a partial area (⌃⌥⇧S), or open the arrow menu for Re-capture Last Area, Analyze Queue Only, task-specific captures (**Solve**, **Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**), **Select Area For…**, and queueing full or partial screenshots;
+  - **Screen**: click **Screen** to analyze the full display (⌃⌥S), click the crop icon next to it to drag-select a partial area (⌃⌥⇧S), or open the arrow menu for Re-capture Last Area, Analyze Queue Only, task-specific captures (**Next prompt**, **Solve**, **Explain**, **Debug my code**, **Optimize**, **Architecture / Draw**, **Next hint**), **Select Area For…**, and queueing full or partial screenshots;
   - a brief "No question detected" when auto-detect decides the interviewer's turn needs no answer;
   - an **Auto** toggle for auto-answer.
 - **Input bar:** choose **Ask** for a typed interview question, **Refine** to revise the current answer, **Coach** for direct guidance (such as “next step?” or “summarize what we agreed”), or **Steer** to set an instruction for the rest of the session. Press Return to submit. The steering chip shows the active instruction and its × clears it.
@@ -125,7 +125,7 @@ When you bind a mouse button, granting **Accessibility** lets iView swallow that
 
 ## Interview types
 
-Each question is classified into one of 17 modes. Each mode has its own answer playbook (details in [copilot.md](copilot.md#interview-modes)):
+Each question is classified into one of 18 modes. Each mode has its own answer playbook (details in [copilot.md](copilot.md#interview-modes)):
 
 - small talk;
 - screening;
@@ -134,6 +134,7 @@ Each question is classified into one of 17 modes. Each mode has its own answer p
 - resume deep-dive;
 - technical concept;
 - coding;
+- AI coding (live building with Codex, Claude Code, or Cursor — scoped copyable prompts, parallel/pacing moves, diff checks);
 - debug / review (debugging, incident triage, PR and AI-code review);
 - system design;
 - SQL / data;

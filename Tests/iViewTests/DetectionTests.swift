@@ -83,6 +83,7 @@ import Foundation
         for stub in [
             "Can you tell me which...",
             "[How has working remotely gone for you?]",
+            "So you've been working, obviously, remotely. [How has working remotely gone for you?]",
             "Finally, have you had a need to make?",
             "We talked about transactions, so how do you use?",
             "How would you manage …",
@@ -95,7 +96,12 @@ import Foundation
             #expect(await decide("Can you tell me which", answerNow: true, reply: json)
                 == .answered(question: stub, mode: .technical, isFollowUp: false))
         }
-        for complete in ["How would you deploy a real-time endpoint?", "Why?", "What else?"] {
+        for complete in [
+            "How would you deploy a real-time endpoint?",
+            "Build a multi-[tenant/user] application.",
+            "Why?",
+            "What else?",
+        ] {
             #expect(!QuestionDetector.isIncompleteStub(complete), "\(complete)")
         }
     }
