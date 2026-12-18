@@ -43,8 +43,8 @@ struct Replayer {
     /// One case per interviewer turn, with the conversation as it was when the turn ended, plus one per
     /// early check made while a turn was still going (unlabeled; they show how early answers start).
     /// Turns that arrived while auto-answer was off are left out: detection never ran on them.
-    static func detectionCases(_ s: RecordedSession) -> [DetectionCase] {
-        (turnEndCases(s) + earlyCheckCases(s)).sorted { $0.at < $1.at }
+    static func detectionCases(_ s: RecordedSession, reviews: [UUID: EvalCase] = [:]) -> [DetectionCase] {
+        (turnEndCases(s, reviews: reviews) + earlyCheckCases(s)).sorted { $0.at < $1.at }
     }
 
     /// Detection uses the question as it stood at that moment. A later in-place
@@ -78,7 +78,7 @@ struct Replayer {
         }
     }
 
-    static func turnEndCases(_ s: RecordedSession) -> [DetectionCase] {
+    static func turnEndCases(_ s: RecordedSession, reviews: [UUID: EvalCase] = [:]) -> [DetectionCase] {
         let tl = s.timeline, utterances = s.utterances, flags = s.flags
         let language = s.settings?.language ?? s.record.language
         let turnEnds = tl.events.filter { $0.type == TraceType.sttTurnEnd && $0["speaker"]?.string == "interviewer" && $0["manual"]?.bool != true }
@@ -115,6 +115,11 @@ struct Replayer {
             let input = QuestionDetector.input(turn: u, conversation: s.utterances(asOf: moment),
                                                answers: priorAnswer(s, before: moment, excluding: early),
                                                language: language, candidateInterim: call?["candidateInterim"]?.string ?? "")
+            if let reviewed = reviews[u.id], reviewed.sessionID == s.id, reviewed.utteranceText == u.text,
+               let review = reviewed.detectionReview {
+                return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
+                                     expected: reviewed.expectedAnswer, labelReason: "reviewed: " + review.reason)
+            }
             return DetectionCase(sessionID: tl.sessionID, utterance: u, at: at, input: input, original: original,
                                  expected: expected[u.id]?.0, labelReason: expected[u.id]?.1)
         }
@@ -291,7 +296,7 @@ struct Replayer {
                 let new = try await llm.complete(c.plan.role, c.request, purpose: c.update == nil ? .full : .update)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
-                                                            first: c.baseline ?? c.answer.full, second: new)
+                                                            first: c.baseline ?? c.answer.full, second: new, conversation: c.prompt.conversation)
                 out.append(AnswerResult(c: c, newAnswer: new, winner: winner, reason: cmp.reason))
             } catch {
                 out.append(AnswerResult(c: c, newAnswer: "", winner: nil, reason: "", error: error.localizedDescription))

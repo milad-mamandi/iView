@@ -431,7 +431,7 @@ private struct DebriefInspector: View {
             state.show(.warning, "This turn has no trace data, so it can't become a test case.")
             return
         }
-        EvalStore.save(.detection(c, shouldAnswer: shouldAnswer, record: model.session))
+        EvalStore.saveReviewedDetection(c, shouldAnswer: shouldAnswer, record: model.session)
         state.show(.info, "Saved as a detection test case. Run scripts/eval.sh to check it.")
     }
 

@@ -25,9 +25,9 @@ struct PromptRegistryTests {
         #expect(p.system().contains(AnswerPrompt.questionRules) && PromptRegistry.text("copilot.questionRules") == AnswerPrompt.questionRules)
         #expect(AnswerPrompt.preamble.contains("\"the profile\""))
         #expect(PromptLibrary.factRules.contains("Never mention \"the profile\""))
-        #expect(QuestionDetector.systemPrompt.contains("agenda or permission checks"))
-        #expect(QuestionDetector.systemPrompt.contains("company background"))
-        #expect(QuestionDetector.systemPrompt.contains("PREVIOUS QUESTION ALREADY ANSWERED"))
+        #expect(QuestionDetector.systemPrompt.contains("agenda checks"))
+        #expect(QuestionDetector.systemPrompt.contains("explanations of the company/process"))
+        #expect(QuestionDetector.systemPrompt.contains("A previous script does not prove a spoken answer was given"))
         let salaryPlaybook = InterviewMode.salary.playbook(AnswerSettings(), codingLanguage: "auto")
         #expect(salaryPlaybook.contains("without asking for them again"))
         let user = p.user(question: "Why us?", mode: .motivation, isFollowUp: true)
@@ -102,7 +102,7 @@ struct PromptRegistryTests {
         let debugFollowUp = p.user(question: "What if two threads hit that map?", mode: .debugging, isFollowUp: true)
         #expect(debugInitial.contains("**Hypotheses**:") && !debugFollowUp.contains("**Hypotheses**:") && debugFollowUp.contains(AnswerPrompt.followUpHint))
 
-        #expect(AnswerPrompt.questionRules.contains("pushes back") && QuestionDetector.systemPrompt.contains("constraint changes"))
+        #expect(AnswerPrompt.questionRules.contains("pushes back") && QuestionDetector.systemPrompt.contains("A new task constraint"))
         #expect(InterviewMode.aiTools.playbook(AnswerSettings(), codingLanguage: "auto").contains("AI diffs"))
     }
 
@@ -274,6 +274,18 @@ struct ReplayerTests {
         #expect(cases[1].expected == nil)
     }
 
+    @Test func reviewedTurnOverridesInferredFlagAndKeepsRecordedDecision() {
+        let (b, r, u) = missedQuestionSession()
+        let recorded = RecordedSession(record: r, timeline: b.timeline)
+        let raw = Replayer.detectionCases(recorded)[0]
+        var reviewed = EvalCase.detection(raw, shouldAnswer: true, record: r)
+        reviewed.detectionReview = .init(decision: .noAnswer, reason: "The turn was commentary")
+        let replay = Replayer.detectionCases(recorded, reviews: [u: reviewed])[0]
+        #expect(replay.expected == false && replay.original == raw.original && replay.input == raw.input)
+        reviewed.detectionReview = .init(decision: .uncertain, reason: "Ambiguous")
+        #expect(Replayer.detectionCases(recorded, reviews: [u: reviewed])[0].expected == nil)
+    }
+
     @Test func verdicts() {
         let yes = Detection.answered(question: "q", mode: .technical, isFollowUp: false)
         #expect(Replayer.verdict(original: .noQuestion, new: yes, expected: true) == .fixed)
@@ -323,6 +335,20 @@ struct ReplayerTests {
         #expect(results[0].newAnswer == "New answer")
         #expect(results[0].winner != nil) // B wins; which side that is depends on the random order
         #expect(Replayer.answerCases(RecordedSession(record: RecordedSession(record: nil, timeline: b.timeline).record, timeline: b.timeline), flaggedOnly: true).isEmpty)
+    }
+
+    @Test func judgeReceivesSpokenContextForFactualGrounding() async throws {
+        let prompts = Recorder<String>()
+        let llm = FakeLLM(delay: .zero, responder: { _, request in
+            prompts.add(request.messages.last?.text ?? "")
+            return #"{"winner":"A","scoreA":9,"scoreB":3,"reason":"Consistent with the candidate"}"#
+        })
+        _ = try await AnswerJudge(llm: llm).compare(question: "What tool?", interviewer: "Which tool?",
+            profileBrief: "", wanted: nil, first: "Redis.", second: "Postgres.",
+            conversation: "CANDIDATE: I used Redis.", swap: false)
+        #expect(prompts.all.first?.contains("CANDIDATE: I used Redis.") == true)
+        #expect(AnswerPrompt.questionRules.contains("Apply this at every creativity level"))
+        #expect(AnswerJudge.system.contains("what the candidate actually said"))
     }
 
     @Test func judgeOrderIsUndone() async throws {
@@ -421,6 +447,20 @@ struct CLIParseTests {
 extension DataFolderTests {
 @MainActor
 @Suite struct EvalStoreTests {
+    @Test func explicitDebriefLabelUpdatesExistingPromotedCase() {
+        useFreshDataDir()
+        var b = TraceBuilder()
+        let u = UUID()
+        b.utterance(.interviewer, "That is how the role works, right?", from: 1, to: 4, id: u)
+        let r = RecordedSession(record: nil, timeline: b.timeline).record
+        let c = Replayer.turnEndCases(RecordedSession(record: r, timeline: b.timeline))[0]
+        EvalStore.save(.detection(c, shouldAnswer: true, record: r))
+        EvalStore.saveReviewedDetection(c, shouldAnswer: false, record: r)
+        #expect(EvalStore.all().count == 1)
+        #expect(EvalStore.all().first?.expectedAnswer == false)
+        #expect(EvalStore.all().first?.shouldAnswer == true)
+    }
+
     @Test func promotesLabeledMomentsOnce() {
         useFreshDataDir()
         // A traced session on disk with a missed question and a 👎 answer.

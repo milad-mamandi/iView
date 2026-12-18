@@ -19,9 +19,25 @@ enum EvalStore {
     /// Replaces every case of a suite with these (a re-import), returning how many were removed.
     @discardableResult
     static func replace(suite: String, with cases: [EvalCase]) -> Int {
-        let old = all().filter { $0.suite == suite }
-        for c in old { delete(c.id) }
-        for c in cases { save(c) }
+        let existing = all()
+        let old = existing.filter { $0.suite == suite }
+        let previous = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let currentIDs = Set(cases.map(\.id))
+        for var c in cases {
+            if let saved = previous[c.id], saved.utteranceText == c.utteranceText {
+                c.detectionReview = c.detectionReview ?? saved.detectionReview
+            }
+            save(c)
+        }
+        for var c in old where !currentIDs.contains(c.id) {
+            if c.detectionReview != nil {
+                // A revised import may no longer label this turn. Keep the reviewed snapshot.
+                c.suite = "reviewed"
+                save(c)
+            } else {
+                delete(c.id)
+            }
+        }
         return old.count
     }
 
@@ -55,16 +71,43 @@ enum EvalStore {
         return added
     }
 
+    /// Saving an explicit debrief label updates a promoted case in place.
+    static func saveReviewedDetection(_ detection: Replayer.DetectionCase, shouldAnswer: Bool, record: SessionRecord) {
+        var c = all().last {
+            $0.kind == .detection && $0.sessionID == record.id && $0.sourceID == detection.utterance.id
+                && $0.utteranceText == detection.utterance.text
+        } ?? .detection(detection, shouldAnswer: shouldAnswer, record: record)
+        c.detectionReview = .init(decision: shouldAnswer ? .answer : .noAnswer, reason: "Explicit debrief label")
+        save(c)
+    }
+
+    /// Reviewed recorded-session turns, keyed by their source utterance. Later reviews win.
+    static func reviewedTurns() -> [UUID: EvalCase] {
+        Dictionary(all().filter { $0.kind == .detection && $0.detectionReview != nil }
+            .compactMap { c in c.sourceID.map { ($0, c) } }, uniquingKeysWith: { _, newer in newer })
+    }
+
     /// Pass/fail of each case the last time it ran, for showing what changed. Runs cover different
     /// suites and limits, so each case's result comes from the newest run that included it.
-    static func lastRun() -> [UUID: Bool] {
+    /// Re-score a prior binary decision against the current reviewed expectation, so correcting
+    /// a label never counts as a model fix or regression.
+    static func lastRun(scoring cases: [EvalCase] = []) -> [UUID: Bool] {
         let runs = ((try? FileManager.default.contentsOfDirectory(at: runsDir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.lastPathComponent.hasSuffix("-eval") }.sorted { $0.lastPathComponent > $1.lastPathComponent }
         var last: [UUID: Bool] = [:]
+        let current = Dictionary(cases.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for run in runs {
             guard let data = try? Data(contentsOf: run.appendingPathComponent("results.json")),
                   let results = try? JSONDecoder().decode([EvalRunner.Result].self, from: data) else { continue }
-            for r in results where last[r.caseID] == nil { last[r.caseID] = r.pass }
+            for r in results where last[r.caseID] == nil {
+                if let c = current[r.caseID], c.kind == .detection,
+                   c.expectedMode == nil, c.expectedQuestion == nil,
+                   let expected = c.expectedAnswer {
+                    if let answered = r.detectedAnswer { last[r.caseID] = answered == expected }
+                } else {
+                    last[r.caseID] = r.pass
+                }
+            }
         }
         return last
     }

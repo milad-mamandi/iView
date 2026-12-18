@@ -159,10 +159,21 @@ struct CompatibilityTests {
         #expect(qa.findings.map(\.title) == ["Latency"])
     }
 
+    @Test func reviewedDetectionCasesDecodeAndKeepInferredLabels() throws {
+        let old = try decode(EvalCase.self, #"{"kind":"detection","shouldAnswer":true}"#)
+        #expect(old.detectionReview == nil && old.expectedAnswer == true)
+        let reviewed = try decode(EvalCase.self, #"{"kind":"detection","shouldAnswer":true,"detectionReview":{"decision":"noAnswer","reason":"Commentary"}}"#)
+        #expect(reviewed.shouldAnswer == true && reviewed.expectedAnswer == false)
+        let roundTrip = try Store.decoder.decode(EvalCase.self, from: Store.encoder.encode(reviewed))
+        #expect(roundTrip.detectionReview == reviewed.detectionReview && roundTrip.expectedAnswer == false)
+        let uncertain = try decode(EvalCase.self, #"{"kind":"detection","shouldAnswer":true,"detectionReview":{"decision":"future"}}"#)
+        #expect(!uncertain.isScorable)
+    }
+
     @Test func olderEvalResultsRemainComparable() throws {
         let result = try decode(EvalRunner.Result.self,
             #"{"caseID":"00000000-0000-0000-0000-000000000001","kind":"detection","title":"Example","pass":false,"detail":"old","output":"no question"}"#)
-        #expect(result.detectionFailure == nil && !result.pass)
+        #expect(result.detectionFailure == nil && !result.pass && result.detectedAnswer == false)
     }
 
     @Test func invalidModelTextStaysOutOfDiagnostics() {

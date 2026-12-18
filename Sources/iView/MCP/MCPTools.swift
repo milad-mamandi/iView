@@ -668,7 +668,7 @@ final class MCPTools {
         let labeledOnly = try strictBool(a, "labeled_only")
         let recorded = RecordedSession.load(s)
         guard recorded.hasTrace else { throw MCPToolError("This session has no trace (recorded before tracing).") }
-        var cases = Replayer.detectionCases(recorded)
+        var cases = Replayer.detectionCases(recorded, reviews: EvalStore.reviewedTurns())
         if labeledOnly { cases = cases.filter { $0.expected != nil } }
         cases = Array(cases.prefix(60))
         guard !cases.isEmpty else { return "Nothing to replay." }
