@@ -279,6 +279,13 @@ struct CompatibilityTests {
         #expect(try decode(AppSettings.self, #"{"scriptFontSize":16.5}"#).scriptFontSize == 16.5)
         let defaults = try decode(AppSettings.self, "{}")
         #expect(defaults.hotkeys[.toggleFocusMode] == AppSettings.defaultHotkeys[.toggleFocusMode])
+        #expect(defaults.syncSystemTimeZone)
+        let noSync = try decode(AppSettings.self, #"{"syncSystemTimeZone":false}"#)
+        #expect(!noSync.syncSystemTimeZone)
+
+        let savedTZ = try decode(SavedTimeZone.self, #"{"originalTimeZone":"America/New_York","autoTimeZoneWasActive":true,"appliedTimeZone":"Europe/Bucharest"}"#)
+        #expect(savedTZ.originalTimeZone == "America/New_York" && savedTZ.autoTimeZoneWasActive && savedTZ.appliedTimeZone == "Europe/Bucharest")
+        #expect(try decode(SavedTimeZone.self, "{}").originalTimeZone == "")
 
         let legacyEval = try decode(EvalCase.self, #"{"kind":"detection","utteranceText":"Why?"}"#)
         #expect(!legacyEval.candidateRespondedSinceLastAnswer && legacyEval.language == "en")

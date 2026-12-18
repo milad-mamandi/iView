@@ -263,6 +263,7 @@ Settings has a sidebar like System Settings: click a section to open it, or type
 | General | Profile | — | The profile for the next interview; locked while a session runs |
 | General | Interview language | en-US | 29 languages; answers are written in this language too |
 | General | Coding language | Auto | |
+| General | Match Mac time zone to profile | On | Switches your Mac's time zone (UTC clock unchanged) to the active profile's location when a real session starts and restores it on stop or relaunch; use **Set up silent switching…** once to avoid admin prompts |
 | General | Answer automatically | On | Answers when the interviewer asks something |
 | General | Instant line first | On | A first line in about a second from the fast model |
 | General | Start on long questions early | On | When the interviewer talks for a while, the answer starts before they finish; if the question then grows, the answer is rewritten in place, keeping its opening |

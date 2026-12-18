@@ -272,5 +272,90 @@ extension DataFolderTests {
             $0.type == TraceType.uiAction && $0["action"]?.string == "modelPreset" && $0["preset"]?.string == "custom"
         })
     }
+
+    @Test func sessionStartSwitchesSystemTimeZoneToProfileAndStopRestoresIt() async throws {
+        useFreshDataDir()
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.transcriber.audioEnabled = false
+        app.settings.fetchWeather = false
+        let backend = TestTimeZoneBackend(current: "America/New_York", autoActive: true)
+        app.timeZoneSync.backend = backend
+
+        var p = Profile()
+        p.name = "Bucharest Role"
+        p.city = "Bucharest"
+        p.country = "Romania"
+        _ = app.profiles.add(p)
+        app.settings.activeProfileID = p.id
+
+        // Mock sessions do not switch the Mac's timezone.
+        app.startSession(mock: true)
+        try await waitUntil { app.transcriber.running }
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(backend.currentTimeZone() == "America/New_York" && backend.applied.isEmpty)
+        app.endSession(.completed)
+        app.isRunning = false
+
+        // Real session switches to the profile's timezone and restores on stop.
+        app.startSession()
+        try await waitUntil { app.transcriber.running && backend.currentTimeZone() == "Europe/Bucharest" }
+        #expect(!backend.isAutoTimeZoneActive())
+        #expect(app.timeZoneSync.activeOverride?.originalTimeZone == "America/New_York")
+
+        app.stopSession()
+        try await waitUntil { app.currentSessionID == nil && !app.stopping }
+        #expect(backend.currentTimeZone() == "America/New_York" && backend.isAutoTimeZoneActive())
+        #expect(!app.timeZoneSync.hasPendingRestore)
+    }
+
+    @Test func didLaunchRestoresPendingSystemTimeZoneAfterCrash() async throws {
+        useFreshDataDir()
+        let pending = SavedTimeZone(originalTimeZone: "America/Los_Angeles", autoTimeZoneWasActive: true,
+                                  appliedTimeZone: "Europe/Bucharest", savedAt: Date())
+        Store.save(pending, to: SystemTimeZoneSync.restoreFileURL)
+
+        let app = AppState()
+        app.llmOverride = FakeLLM(delay: .milliseconds(1))
+        app.transcriber.audioEnabled = false
+        let backend = TestTimeZoneBackend(current: "Europe/Bucharest", autoActive: false)
+        app.timeZoneSync.backend = backend
+
+        app.didLaunch()
+        try await waitUntil { !app.timeZoneSync.hasPendingRestore }
+        #expect(backend.currentTimeZone() == "America/Los_Angeles" && backend.isAutoTimeZoneActive())
+    }
 }
+}
+
+private final class TestTimeZoneBackend: SystemTimeZoneBackend, @unchecked Sendable {
+    private let lock = NSLock()
+    let isLiveHostAllowed = true
+    var current: String
+    var autoActive: Bool
+    var applied: [String] = []
+
+    init(current: String, autoActive: Bool) {
+        self.current = current
+        self.autoActive = autoActive
+    }
+
+    func currentTimeZone() -> String { lock.withLock { current } }
+    func isAutoTimeZoneActive() -> Bool { lock.withLock { autoActive } }
+    func isSilentHelperInstalled() async -> Bool { true }
+    func apply(timeZone: String) async throws {
+        lock.withLock {
+            current = timeZone
+            autoActive = false
+            applied.append(timeZone)
+        }
+    }
+    func restore(timeZone: String, enableAuto: Bool) async throws {
+        lock.withLock {
+            current = timeZone
+            autoActive = enableAuto
+        }
+    }
+    func installSilentHelper() async throws {}
+    func removeSilentHelper() async throws {}
 }

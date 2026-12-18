@@ -23,7 +23,7 @@ All modes read and write the same data folder ([data-and-privacy.md](data-and-pr
 
 | Folder | Responsibility | Key types |
 |---|---|---|
-| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState` (core in `AppState.swift`, session lifecycle in `AppState+Session.swift`, stealth and screen analysis in `AppState+Extras.swift`, background profile work in `AppState+Profiles.swift`, attached project folders in `AppState+Projects.swift`), `AppSettings`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
+| `App/` | Entry point, root state, settings, hotkeys, logging | `main.swift`, `AppDelegate` + `WindowManager`, `AppState` (core in `AppState.swift`, session lifecycle in `AppState+Session.swift`, stealth and screen analysis in `AppState+Extras.swift`, background profile work in `AppState+Profiles.swift`, attached project folders in `AppState+Projects.swift`), `AppSettings`, `SystemTimeZoneSync`, `HotkeyManager`, `Log`, `BuildInfo`, `Local` |
 | `Audio/` | Mic and system-audio capture, resampling, optional recording | `MicCapture`, `SystemAudioTap`, `AudioResampler`, `SessionAudioRecorder` |
 | `STT/` | Speech-to-text engines and the transcript | `STTEngine`, `DeepgramEngine`, `AppleSpeechEngine`, `LiveTranscriber`, `Transcript`, `Utterance` |
 | `LLM/` | Model providers and the traced client | `LLMProvider`, `AnthropicProvider`, `OpenAIProvider` (+ `Flavor` for xAI, Mistral, DeepSeek, OpenRouter, Ollama), `GeminiProvider`, `LLMClient`, `LLMService`, `FakeLLM`, `LLMUsage` |
