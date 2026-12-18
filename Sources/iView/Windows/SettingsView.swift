@@ -75,7 +75,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shortcuts: "System-wide keyboard and mouse shortcuts that work while the call or editor has focus."
         case .privacy: "What iView keeps on this Mac, and what it sends."
         case .flags: "When iView marks a moment in a session as worth reviewing."
-        case .connectors: "Let Claude and other MCP clients research, prep and review with iView."
+        case .connectors: "Let Claude, ChatGPT, Antigravity and other MCP clients research, prep and review with iView."
         }
     }
 
@@ -91,7 +91,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shortcuts: "hotkeys keyboard keys mouse button click side back forward"
         case .privacy: "data audio record weather delete folder"
         case .flags: "slow silent channel debrief threshold"
-        case .connectors: "mcp claude desktop code antigravity cursor json project"
+        case .connectors: "mcp claude desktop code chatgpt gpt codex antigravity cursor json toml project"
         }
     }
 
@@ -1254,7 +1254,7 @@ private struct FlagSettings: View {
 // MARK: Connectors
 
 private struct ConnectorSettings: View {
-    @Local private var status = ConnectorInstaller.claudeDesktopStatus()
+    @Local private var statuses: [ConnectorInstaller.Client: ConnectorInstaller.Status] = Self.loadStatuses()
     @Local private var message: String?
     @Local private var copied: String?
 
@@ -1267,30 +1267,36 @@ private struct ConnectorSettings: View {
             }
         }
         Section {
-            LabeledContent {
-                HStack {
-                    if status != .notInstalled {
-                        Button("Remove") { run { try ConnectorInstaller.uninstallFromClaudeDesktop() } }
+            ForEach(ConnectorInstaller.Client.allCases) { client in
+                let status = statuses[client] ?? .notInstalled
+                let installed = client.isInstalled
+                LabeledContent {
+                    HStack {
+                        if status != .notInstalled {
+                            Button("Remove") {
+                                run(for: client) { try ConnectorInstaller.uninstall(from: client) }
+                            }
+                        }
+                        Button(status == .current ? "Re-add" : client.addButtonTitle) {
+                            run(for: client) { try ConnectorInstaller.install(in: client) }
+                        }
+                        .disabled(!installed)
                     }
-                    Button(status == .current ? "Re-add" : "Add to Claude Desktop") {
-                        run { try ConnectorInstaller.installInClaudeDesktop() }
+                } label: {
+                    Text(client.displayName)
+                    switch status {
+                    case .current: StatusLine(kind: .ok, text: "Connected")
+                    case .outdated: StatusLine(kind: .warning, text: "Points to an old copy of iView")
+                    case .notInstalled:
+                        StatusLine(kind: .neutral, text: installed ? "Not added" : "Not installed")
                     }
-                    .disabled(!ConnectorInstaller.claudeDesktopInstalled)
-                }
-            } label: {
-                Text("Claude Desktop")
-                switch status {
-                case .current: StatusLine(kind: .ok, text: "Connected")
-                case .outdated: StatusLine(kind: .warning, text: "Points to an old copy of iView")
-                case .notInstalled:
-                    StatusLine(kind: .neutral, text: ConnectorInstaller.claudeDesktopInstalled ? "Not added" : "Not installed")
                 }
             }
             if let message { Text(message).font(.callout).foregroundStyle(.secondary) }
         } header: {
             Text("One click")
         } footer: {
-            Text("Adds an “iview” entry to claude_desktop_config.json; other entries are kept and a .bak copy is saved. Restart Claude Desktop afterwards.")
+            Text("Merges an “iview” entry into each app’s config (claude_desktop_config.json, ~/.codex/config.toml, or ~/.gemini/config/mcp_config.json); other entries are kept and a .bak copy is saved. Restart the app afterwards.")
         }
 
         Section {
@@ -1298,7 +1304,7 @@ private struct ConnectorSettings: View {
             copyRow("JSON config (mcpServers)", ConnectorInstaller.jsonSnippet)
             copyRow("Server command", "\(ConnectorInstaller.executablePath) --mcp")
         } header: {
-            Text("Claude Code, Antigravity, Cursor, VS Code and other clients")
+            Text("Claude Code, Cursor, VS Code and other clients")
         } footer: {
             Text("Then, in your assistant, run “prepare_interview” or “prepare_project”, or paste the prompt below.")
         }
@@ -1308,9 +1314,9 @@ private struct ConnectorSettings: View {
         } header: {
             Text("Ready-to-paste prompts")
         } footer: {
-            Text("Uses your Claude / Antigravity subscription to read a local repo and save a concise brief, stories, and Q&As into iView without spending live API tokens.")
+            Text("Uses your Claude / ChatGPT / Antigravity subscription to read a local repo and save a concise brief, stories, and Q&As into iView without spending live API tokens.")
         }
-        .onAppear { status = ConnectorInstaller.claudeDesktopStatus() }
+        .onAppear { statuses = Self.loadStatuses() }
     }
 
     private func copyRow(_ label: String, _ value: String) -> some View {
@@ -1333,11 +1339,15 @@ private struct ConnectorSettings: View {
         }
     }
 
-    private func run(_ action: () throws -> Void) {
+    private static func loadStatuses() -> [ConnectorInstaller.Client: ConnectorInstaller.Status] {
+        Dictionary(uniqueKeysWithValues: ConnectorInstaller.Client.allCases.map { ($0, ConnectorInstaller.status(for: $0)) })
+    }
+
+    private func run(for client: ConnectorInstaller.Client, _ action: () throws -> Void) {
         do {
             try action()
-            status = ConnectorInstaller.claudeDesktopStatus()
-            message = "Done. Restart Claude Desktop to load the change."
+            statuses = Self.loadStatuses()
+            message = client.restartNotice
         } catch {
             message = error.localizedDescription
         }
