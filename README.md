@@ -57,7 +57,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
 ## What's in it
 
 - **Live copilot**:
-  - Auto-detects questions and sorts them into 17 interview modes: screening, behavioral, technical, coding, debugging/review, system design, SQL, product case, salary, AI tools, reverse questions and more.
+  - Auto-detects questions and sorts them into 18 interview modes: screening, behavioral, technical, coding, AI coding, debugging/review, system design, SQL, product case, salary, AI tools, reverse questions and more.
   - Each mode has its own answer playbook.
   - Shows a fast "say first" line, then the full script.
   - Points dim as you say them.
@@ -68,7 +68,7 @@ Requires macOS 26 or later and the Xcode Command Line Tools. Full Xcode isn't ne
   - A Story Ledger keeps invented details consistent for the whole interview.
   - An optional verifier pass checks answers for contradictions.
 - **Control**: refine any answer ("shorter", "add metrics"), type questions, lock the mode, pick the model per question type (speed-first, from Anthropic, OpenAI, Gemini, xAI, Mistral, DeepSeek, OpenRouter or Ollama), and choose format, length, tone, STAR and creativity.
-- **Screen analysis**: Solve, Explain, Debug, Optimize, Architecture / Draw (renders color-coded whiteboard shapes with a Visual / ASCII toggle), and Hint for LeetCode, HackerRank, CoderPad, and whiteboard sessions — with stealth partial-area capture and adaptive sRGB JPEG compression.
+- **Screen analysis**: Next prompt, Solve, Explain, Debug, Optimize, Architecture / Draw (renders color-coded whiteboard shapes with a Visual / ASCII toggle), and Hint for Codex/Claude Code/Cursor, LeetCode, HackerRank, CoderPad, and whiteboard sessions — with stealth partial-area capture and adaptive sRGB JPEG compression.
 - **Stealth**:
   - Windows are excluded from screen capture, with no Dock icon and no bot in the call.
   - A self-test confirms invisibility with a real capture and turns the badge red if the overlay is visible.

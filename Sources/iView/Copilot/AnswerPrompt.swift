@@ -282,7 +282,7 @@ struct AnswerPrompt {
     """
 }
 
-/// Explicit effort and token cap override for fast-response tasks such as `ScreenTask.design` and `.hint`.
+/// Explicit effort and token cap override for fast-response tasks such as `ScreenTask.prompt`, `.design`, and `.hint`.
 struct RequestBudget: Equatable, Sendable {
     var effort: LLMEffort
     var maxTokens: Int

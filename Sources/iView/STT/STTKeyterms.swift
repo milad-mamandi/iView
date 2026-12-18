@@ -74,6 +74,9 @@ enum STTKeyterms {
         return accumulator.terms
     }
 
+    private static let separatorRegex = try? NSRegularExpression(pattern: #"\s+[–—|\-]\s+"#)
+    private static let dateRangeRegex = try? NSRegularExpression(pattern: #"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\b\d{4})\s*[^–—\-]{0,10}[–—\-]\s*(?:Present|\w*\s*\d{4})"#)
+
     /// Common resume headers are "Employer – City, Country", "Role – Employer | Dates", or
     /// "● Employer Role Title Oct 2023 – Present". Restrict extraction to short capitalized
     /// names and exclude generic job/section titles.
@@ -83,10 +86,11 @@ enum STTKeyterms {
             "software", "engineer", "engineering", "developer", "senior", "junior", "lead", "manager",
             "architect", "analyst", "consultant", "backend", "frontend", "full", "stack", "technical",
             "remote", "hybrid", "present", "employment", "certifications", "university", "bachelor", "master",
-            "principal", "staff", "data", "scientist", "product", "director", "vp", "head", "founder",
-            "cto", "ceo", "machine", "learning", "platform", "platforms",
+            "principal", "staff", "scientist", "product", "director", "vp", "head", "founder", "cto", "ceo",
         ]
-        let dateRangePattern = #"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|\b\d{4})\s*[^–—\-]{0,10}[–—\-]\s*(?:Present|\w*\s*\d{4})"#
+        let twoWordRoleStarts: Set<String> = [
+            "data scientist", "data engineer", "product manager", "machine learning", "ai engineer",
+        ]
 
         func isEmployerCandidate(_ raw: String) -> String? {
             let candidate = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -101,6 +105,21 @@ enum STTKeyterms {
             return candidate
         }
 
+        func splitSeparators(_ heading: String) -> [String] {
+            guard let regex = separatorRegex else { return [heading] }
+            let ns = heading as NSString
+            let matches = regex.matches(in: heading, range: NSRange(location: 0, length: ns.length))
+            guard !matches.isEmpty else { return [heading] }
+            var parts: [String] = []
+            var start = 0
+            for m in matches {
+                parts.append(ns.substring(with: NSRange(location: start, length: m.range.location - start)))
+                start = m.range.location + m.range.length
+            }
+            parts.append(ns.substring(from: start))
+            return parts
+        }
+
         return resume.components(separatedBy: .newlines).compactMap { line in
             var heading = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !heading.isEmpty else { return nil }
@@ -108,21 +127,29 @@ enum STTKeyterms {
             if heading.hasPrefix("●") || heading.hasPrefix("○") {
                 heading = String(heading.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            if heading.range(of: #"\s+[–—|\-]\s+"#, options: .regularExpression) != nil {
-                let segments = heading.replacingOccurrences(of: #"\s+[–—|\-]\s+"#, with: "\u{0000}", options: .regularExpression)
-                    .components(separatedBy: "\u{0000}")
-                for seg in segments {
-                    if let match = isEmployerCandidate(seg) { return match }
+            let segments = splitSeparators(heading)
+            if segments.count >= 2 {
+                if let match = isEmployerCandidate(segments[0]) { return match }
+                // Only inspect later segments when there are 3+ parts ("Role – Employer | Dates")
+                // so 2-part "Role – City" headings don't emit the city name.
+                if segments.count >= 3 {
+                    for seg in segments.dropFirst() {
+                        if let match = isEmployerCandidate(seg) { return match }
+                    }
                 }
             }
-            if let dateRange = heading.range(of: dateRangePattern, options: .regularExpression) {
-                let prefix = String(heading[..<dateRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let regex = dateRangeRegex,
+               let match = regex.firstMatch(in: heading, range: NSRange(location: 0, length: (heading as NSString).length)),
+               let range = Range(match.range, in: heading) {
+                let prefix = String(heading[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                 let words = prefix.split(whereSeparator: { $0.isWhitespace })
                 var companyWords: [Substring] = []
-                for w in words {
-                    let clean = w.lowercased().trimmingCharacters(in: .punctuationCharacters)
-                    if generic.contains(clean) { break }
-                    companyWords.append(w)
+                for idx in words.indices {
+                    let clean = words[idx].lowercased().trimmingCharacters(in: .punctuationCharacters)
+                    let pair = idx + 1 < words.count
+                        ? "\(clean) \(words[idx + 1].lowercased().trimmingCharacters(in: .punctuationCharacters))" : ""
+                    if generic.contains(clean) || twoWordRoleStarts.contains(pair) { break }
+                    companyWords.append(words[idx])
                 }
                 if let match = isEmployerCandidate(companyWords.joined(separator: " ")) { return match }
             }

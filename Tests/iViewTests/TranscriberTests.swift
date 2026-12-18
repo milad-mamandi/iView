@@ -264,17 +264,19 @@ extension DataFolderTests {
         Fabrikam – Seattle, WA
         Contoso – Vancouver, Canada
         Senior Software Engineer – Remote
+        Senior Software Engineer – London
         ● Asterion AI Systems Principal Software Engineer, AI Platforms Oct 2023 – Present
         › LLM platform architecture — Designed multi-tenant RAG services
         ○ Northbridge Cloud Technologies Staff Software Engineer May 2020 – Aug 2023
+        ● Acme Data Systems Data Scientist Jan 2022 – Apr 2023
         Senior AI Engineer – Yalantis | 2024 – Present
         """
         p.jobDescription = "FastAPI, Supabase, Pydantic, LangGraph, LangChain, Codex, Claude, Anthropic, DeepSeek, OpenAI, Gemini, JWT, MCP, RAG, pgvector, Ruff, Terraform, ECS, Fargate"
         let terms = Set(STTKeyterms.extract(profile: p))
-        for term in ["Northwind365", "Fabrikam", "Contoso", "Asterion AI Systems", "Northbridge Cloud Technologies", "Yalantis", "FastAPI", "Supabase", "Pydantic", "LangGraph", "LangChain", "Codex", "Claude", "Anthropic", "DeepSeek", "OpenAI", "Gemini", "JWT", "MCP", "RAG", "pgvector", "Ruff", "Terraform", "ECS", "Fargate"] {
+        for term in ["Northwind365", "Fabrikam", "Contoso", "Asterion AI Systems", "Northbridge Cloud Technologies", "Acme Data Systems", "Yalantis", "FastAPI", "Supabase", "Pydantic", "LangGraph", "LangChain", "Codex", "Claude", "Anthropic", "DeepSeek", "OpenAI", "Gemini", "JWT", "MCP", "RAG", "pgvector", "Ruff", "Terraform", "ECS", "Fargate"] {
             #expect(terms.contains(term), "\(term)")
         }
-        #expect(!terms.contains("Senior Software Engineer") && !terms.contains("Remote") && !terms.contains("Senior AI Engineer"))
+        #expect(!terms.contains("Senior Software Engineer") && !terms.contains("Remote") && !terms.contains("London") && !terms.contains("Senior AI Engineer"))
         #expect(!terms.contains("LLM platform architecture"))
         #expect(STTKeyterms.extract(profile: p, limit: 3).count == 3)
     }

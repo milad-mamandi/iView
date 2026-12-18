@@ -646,16 +646,14 @@ struct CodeBlock: View {
         let body = lines.dropFirst().filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("```") }.joined(separator: "\n")
         if ["diagram", "arch", "architecture"].contains(lang), let diagram = ArchDiagram.parse(body) {
             DiagramBlock(diagram: diagram, selectable: selectable)
-        } else if lang == "prompt" || lang == "codex" {
+        } else if lang == "prompt" {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(OV.accent)
                     Text("PROMPT")
-                        .font(.system(size: 9, weight: .bold))
-                        .kerning(0.6)
-                        .foregroundStyle(OV.accent)
+                        .overlayEyebrow(OV.accent)
                     Spacer()
                     CopyIconButton(text: body, tip: "Copy prompt")
                 }
