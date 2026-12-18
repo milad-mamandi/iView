@@ -392,6 +392,223 @@ extension DataFolderTests {
         #expect((cfgAttrs[.posixPermissions] as? Int) == 0o600)
         #expect((bakAttrs[.posixPermissions] as? Int) == 0o600)
     }
+
+    @Test func antigravityEmptyFileInstallsAndUninstalls() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agy-mcp-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let configURL = dir.appendingPathComponent("mcp_config.json")
+        try Data().write(to: configURL) // 0-byte initial file
+        #expect(ConnectorInstaller.status(for: .antigravity, configURL: configURL, executable: "/A/iView") == .notInstalled)
+
+        try ConnectorInstaller.install(in: .antigravity, configURL: configURL, executable: "/A/iView")
+        #expect(ConnectorInstaller.status(for: .antigravity, configURL: configURL, executable: "/A/iView") == .current)
+        #expect(ConnectorInstaller.status(for: .antigravity, configURL: configURL, executable: "/B/iView") == .outdated("/A/iView"))
+
+        let cfgAttrs = try FileManager.default.attributesOfItem(atPath: configURL.path)
+        #expect((cfgAttrs[.posixPermissions] as? Int) == 0o600)
+        #expect(!FileManager.default.fileExists(atPath: configURL.appendingPathExtension("bak").path))
+
+        // Add a sibling server and re-install; backup is written and sibling preserved.
+        let withSibling = #"{"mcpServers":{"iview":{"command":"/A/iView","args":["--mcp"]},"sqlite":{"command":"sqlite-mcp"}}}"#
+        try Data(withSibling.utf8).write(to: configURL)
+        try ConnectorInstaller.install(in: .antigravity, configURL: configURL, executable: "/B/iView")
+        #expect(FileManager.default.fileExists(atPath: configURL.appendingPathExtension("bak").path))
+        #expect(ConnectorInstaller.status(for: .antigravity, configURL: configURL, executable: "/B/iView") == .current)
+
+        try ConnectorInstaller.uninstall(from: .antigravity, configURL: configURL)
+        #expect(ConnectorInstaller.status(for: .antigravity, configURL: configURL, executable: "/B/iView") == .notInstalled)
+        let root = try JSONSerialization.jsonObject(with: Data(contentsOf: configURL)) as? [String: Any]
+        let servers = root?["mcpServers"] as? [String: Any]
+        #expect((servers?["sqlite"] as? [String: Any])?["command"] as? String == "sqlite-mcp")
+    }
+
+    @Test func chatGPTPreservesRealisticTOMLAndBacksUp() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("codex-mcp-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let configURL = dir.appendingPathComponent("config.toml")
+        let initial = """
+        # User settings
+        model = "gpt-5"
+
+        [projects."/Users/test/My Project"]
+        trust_level = "trusted"
+
+        [plugins."docs@openai"]
+        enabled = true
+
+        [mcp_servers.node_repl]
+        args = []
+        command = "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl"
+
+        [mcp_servers.node_repl.env]
+        SKY_AUDIO_MODEL_ALLOWLIST = '["gpt-6.3-astra"]'
+        NOTES = "contains # hash and [brackets]"
+        """ + "\n"
+        try Data(initial.utf8).write(to: configURL)
+
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: configURL, executable: "/A/iView") == .notInstalled)
+        try ConnectorInstaller.install(in: .chatGPT, configURL: configURL, executable: "/A/iView")
+
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: configURL, executable: "/A/iView") == .current)
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: configURL, executable: "/B/iView") == .outdated("/A/iView"))
+
+        let updated = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(updated.hasPrefix(initial))
+        #expect(updated.contains("[mcp_servers.iview]\ncommand = \"/A/iView\"\nargs = [\"--mcp\"]\n"))
+
+        let bakPath = configURL.appendingPathExtension("bak").path
+        #expect(try String(contentsOfFile: bakPath, encoding: .utf8) == initial)
+        let cfgAttrs = try FileManager.default.attributesOfItem(atPath: configURL.path)
+        let bakAttrs = try FileManager.default.attributesOfItem(atPath: bakPath)
+        #expect((cfgAttrs[.posixPermissions] as? Int) == 0o600)
+        #expect((bakAttrs[.posixPermissions] as? Int) == 0o600)
+    }
+
+    @Test func chatGPTMissingAndBlankFilesCreateCleanTOML() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("codex-missing-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let missing = dir.appendingPathComponent("sub/config.toml")
+        try ConnectorInstaller.install(in: .chatGPT, configURL: missing, executable: "/A/iView")
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: missing, executable: "/A/iView") == .current)
+        #expect(!FileManager.default.fileExists(atPath: missing.appendingPathExtension("bak").path))
+        #expect(try String(contentsOf: missing, encoding: .utf8) == "[mcp_servers.iview]\ncommand = \"/A/iView\"\nargs = [\"--mcp\"]\n")
+
+        let blank = dir.appendingPathComponent("blank.toml")
+        try Data("   \n\n".utf8).write(to: blank)
+        try ConnectorInstaller.install(in: .chatGPT, configURL: blank, executable: "/A/iView")
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: blank, executable: "/A/iView") == .current)
+        #expect(!FileManager.default.fileExists(atPath: blank.appendingPathExtension("bak").path))
+    }
+
+    @Test func chatGPTUpdatesInPlacePreservesSiblingsAndUninstallsSubtables() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("codex-update-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let configURL = dir.appendingPathComponent("config.toml")
+        let initial = """
+        [mcp_servers."iview"]
+        # keep comment
+        startup_timeout_sec = 30
+        command = "/old/iView"
+        args = [
+          "--old", # inline comment
+        ]
+        enabled = true
+
+        [mcp_servers.iview.env]
+        IVIEW_FLAG = "1"
+
+        [mcp_servers.other]
+        command = "/bin/other"
+        args = []
+        """ + "\n"
+        try Data(initial.utf8).write(to: configURL)
+
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: configURL, executable: "/old/iView") == .outdated("/old/iView --old"))
+        try ConnectorInstaller.install(in: .chatGPT, configURL: configURL, executable: "/new/iView")
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: configURL, executable: "/new/iView") == .current)
+
+        let updated = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(updated.contains("startup_timeout_sec = 30"))
+        #expect(updated.contains("# keep comment"))
+        #expect(updated.contains("enabled = true"))
+        #expect(updated.contains("IVIEW_FLAG = \"1\""))
+        #expect(!updated.contains("--old"))
+
+        try ConnectorInstaller.uninstall(from: .chatGPT, configURL: configURL)
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: configURL, executable: "/new/iView") == .notInstalled)
+        let afterUninstall = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(!afterUninstall.contains("iview"))
+        #expect(afterUninstall.contains("[mcp_servers.other]"))
+        #expect(afterUninstall.contains("command = \"/bin/other\""))
+
+        // Uninstalling when absent is a no-op and does not overwrite .bak.
+        let bakURL = configURL.appendingPathExtension("bak")
+        try? FileManager.default.removeItem(at: bakURL)
+        try ConnectorInstaller.uninstall(from: .chatGPT, configURL: configURL)
+        #expect(!FileManager.default.fileExists(atPath: bakURL.path))
+    }
+
+    @Test func chatGPTRefusesInvalidTOMLAndEscapesSpecialPaths() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("codex-err-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        for (index, badContent) in [
+            "[1,2,3]",
+            #"{"mcpServers":{}}"#,
+            "a = \"\"\"unclosed",
+            "a = [\n  \"x\"",
+            "key =",
+            #"command = "/A/iView" garbage"#,
+        ].enumerated() {
+            let bad = dir.appendingPathComponent("bad-\(index).toml")
+            try Data(badContent.utf8).write(to: bad)
+            #expect(throws: (any Error).self) {
+                try ConnectorInstaller.install(in: .chatGPT, configURL: bad, executable: "/A/iView")
+            }
+            #expect(try String(contentsOf: bad, encoding: .utf8) == badContent)
+        }
+
+        let trickyPath = #"/tmp/My "App"\v1/iView"#
+        let escapedURL = dir.appendingPathComponent("escaped.toml")
+        try ConnectorInstaller.install(in: .chatGPT, configURL: escapedURL, executable: trickyPath)
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: escapedURL, executable: trickyPath) == .current)
+    }
+
+    @Test func chatGPTHandlesMultilineStringsExtraCommasAndInlineConflicts() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("codex-edge-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Multiline basic string with `#` and blank lines stays intact; multiline command is read accurately.
+        let multilineURL = dir.appendingPathComponent("multiline.toml")
+        let multilineTOML = """
+        [other]
+        note = \"\"\"
+        line one # keep hash
+
+        line after blank\"\"\"
+
+        [mcp_servers.iview]
+        command = \"\"\"
+        /A/iView\"\"\"
+        args = ["--mcp"]
+        """ + "\n"
+        try Data(multilineTOML.utf8).write(to: multilineURL)
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: multilineURL, executable: "/A/iView") == .current)
+
+        try ConnectorInstaller.uninstall(from: .chatGPT, configURL: multilineURL)
+        let afterUninstall = try String(contentsOf: multilineURL, encoding: .utf8)
+        #expect(afterUninstall.contains("line one # keep hash\n\nline after blank\"\"\""))
+
+        // Malformed comma-only array is rejected as outdated (not parsed as empty).
+        let commaURL = dir.appendingPathComponent("comma.toml")
+        try Data("[mcp_servers.iview]\ncommand = \"/A/iView\"\nargs = [,]\n".utf8).write(to: commaURL)
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: commaURL, executable: "/A/iView") == .outdated("/A/iView"))
+
+        // 4-quote multiline closer parses cleanly without false syntax failure.
+        let quadQuoteURL = dir.appendingPathComponent("quad.toml")
+        try Data("desc = \"\"\"hi\"\"\"\"\n".utf8).write(to: quadQuoteURL)
+        try ConnectorInstaller.install(in: .chatGPT, configURL: quadQuoteURL, executable: "/A/iView")
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: quadQuoteURL, executable: "/A/iView") == .current)
+
+        // Existing inline table under [mcp_servers] is refused instead of writing a duplicate [mcp_servers.iview].
+        let inlineURL = dir.appendingPathComponent("inline.toml")
+        let inlineTOML = "[mcp_servers]\niview = { command = \"/A/iView\", args = [\"--mcp\"] }\n"
+        try Data(inlineTOML.utf8).write(to: inlineURL)
+        #expect(throws: (any Error).self) {
+            try ConnectorInstaller.install(in: .chatGPT, configURL: inlineURL, executable: "/B/iView")
+        }
+        #expect(try String(contentsOf: inlineURL, encoding: .utf8) == inlineTOML)
+    }
 }
 
 @Suite struct DataWatcherTests {

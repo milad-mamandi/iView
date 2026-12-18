@@ -121,12 +121,12 @@ Every session is saved while it runs, so a crash loses at most a few seconds. On
   - Warnings and errors are also written to `logs/iview-YYYY-MM-DD.log` in the data folder and kept for 14 days.
   - Logs never contain transcript or prompt text; that stays in the local trace.
 
-## MCP connector (Claude Desktop, Claude Code, Cursor, VS Code)
+## MCP connector (Claude Desktop, ChatGPT / Codex, Antigravity, Claude Code, Cursor, VS Code)
 
 Running `iView.app/Contents/MacOS/iView --mcp` starts a Model Context Protocol server over stdio. It works on the same local data as the app, and the running app picks up changes immediately.
 
 Setup is in **Settings → Connectors**:
-- **Add to Claude Desktop** edits `claude_desktop_config.json`. Your other entries are kept and a `.bak` copy is saved.
+- **Add to Claude Desktop**, **Add to ChatGPT**, and **Add to Antigravity** update `claude_desktop_config.json`, `~/.codex/config.toml`, and `~/.gemini/config/mcp_config.json`. Your other entries are kept and a `.bak` copy is saved.
 - For Claude Code and other clients, it shows a copyable command and a JSON config.
 
 Move iView.app to `/Applications` first, so the path the client launches doesn't change when you rebuild.
@@ -138,7 +138,7 @@ Move iView.app to `/Applications` first, so the path the client launches doesn't
 | Resources | `iview://profiles/<id>`, `iview://sessions/<id>` (Markdown) |
 | Prompts | `prepare_interview` (research the company and load notes, stories and answers), `review_last_interview`, `improve_copilot` (find failures in real sessions, fix the source, prove it) |
 
-ChatGPT connectors need a public HTTPS server, so they can't reach this local server.
+Web ChatGPT connectors need a public HTTPS server, so they can't reach this local server; use the macOS ChatGPT / Codex desktop integration (`~/.codex/config.toml`) instead.
 
 ## Development
 
