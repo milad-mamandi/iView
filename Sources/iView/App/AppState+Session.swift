@@ -43,9 +43,7 @@ extension AppState {
                 }
             } catch {
                 guard !Task.isCancelled, session?.id == sessionID else { return }
-                let pendingApply = timeZoneTask
-                timeZoneTask?.cancel()
-                timeZoneTask = nil
+                let pendingApply = cancelPendingTimeZoneApply()
                 isRunning = false
                 stopping = true
                 await transcriber.stop()
@@ -71,9 +69,7 @@ extension AppState {
         weatherTask?.cancel()
         languageSwitchTask?.cancel()
         languageSwitchTask = nil
-        let pendingApply = timeZoneTask
-        timeZoneTask?.cancel()
-        timeZoneTask = nil
+        let pendingApply = cancelPendingTimeZoneApply()
         stopping = true
         let starting = startupTask
         startupTask = nil
@@ -205,6 +201,13 @@ extension AppState {
         }
     }
 
+    func cancelPendingTimeZoneApply() -> Task<Void, Never>? {
+        let pending = timeZoneTask
+        timeZoneTask?.cancel()
+        timeZoneTask = nil
+        return pending
+    }
+
     func restoreSystemTimeZoneAfterSession() async {
         guard timeZoneSync.hasPendingRestore else { return }
         do {
@@ -220,54 +223,44 @@ extension AppState {
     func refreshTimeZoneHelperStatus() {
         Task { [weak self] in
             guard let self else { return }
-            self.silentTimeZoneHelperInstalled = await self.timeZoneSync.backend.isSilentHelperInstalled()
+            self.silentTimeZoneHelperInstalled = await self.timeZoneSync.isSilentHelperInstalled()
         }
     }
 
     func installTimeZoneHelper() {
-        guard !timeZoneHelperBusy else { return }
-        timeZoneHelperBusy = true
-        Task { [weak self] in
-            guard let self else { return }
-            defer { self.timeZoneHelperBusy = false }
-            do {
-                try await self.timeZoneSync.installSilentHelper()
-                self.silentTimeZoneHelperInstalled = await self.timeZoneSync.backend.isSilentHelperInstalled()
-                self.show(.info, "Silent time zone switching enabled.")
-            } catch {
-                self.show(.warning, error.localizedDescription)
-            }
+        runTimeZoneAction {
+            try await self.timeZoneSync.installSilentHelper()
+            self.silentTimeZoneHelperInstalled = await self.timeZoneSync.isSilentHelperInstalled()
+            self.show(.info, "Silent time zone switching enabled.")
         }
     }
 
     func removeTimeZoneHelper() {
-        guard !timeZoneHelperBusy else { return }
-        timeZoneHelperBusy = true
-        Task { [weak self] in
-            guard let self else { return }
-            defer { self.timeZoneHelperBusy = false }
-            do {
-                try await self.timeZoneSync.removeSilentHelper()
-                self.silentTimeZoneHelperInstalled = await self.timeZoneSync.backend.isSilentHelperInstalled()
-                self.show(.info, "Silent time zone helper removed.")
-            } catch {
-                self.show(.warning, error.localizedDescription)
-            }
+        runTimeZoneAction {
+            try await self.timeZoneSync.removeSilentHelper()
+            self.silentTimeZoneHelperInstalled = await self.timeZoneSync.isSilentHelperInstalled()
+            self.show(.info, "Silent time zone helper removed.")
         }
     }
 
     func restoreSystemTimeZoneNow() {
+        runTimeZoneAction {
+            if let restored = try await self.timeZoneSync.restoreIfNeeded() {
+                self.show(.info, "Restored Mac time zone to \(restored).")
+            }
+        }
+    }
+
+    private func runTimeZoneAction(_ action: @escaping @MainActor () async throws -> Void) {
         guard !timeZoneHelperBusy else { return }
         timeZoneHelperBusy = true
         Task { [weak self] in
             guard let self else { return }
             defer { self.timeZoneHelperBusy = false }
             do {
-                if let restored = try await self.timeZoneSync.restoreIfNeeded() {
-                    self.show(.info, "Restored Mac time zone to \(restored).")
-                }
+                try await action()
             } catch {
-                self.show(.warning, "Couldn't restore Mac time zone: \(error.localizedDescription)")
+                self.show(.warning, error.localizedDescription)
             }
         }
     }

@@ -313,11 +313,19 @@ final class SystemTimeZoneSync {
     @discardableResult
     func restoreIfNeeded() async throws -> String? {
         guard backend.isLiveHostAllowed, let saved = savedState else { return nil }
-        let target = Self.validateTimeZone(saved.originalTimeZone) ?? saved.originalTimeZone
+        guard let target = Self.validateTimeZone(saved.originalTimeZone) else {
+            Store.delete(Self.restoreFileURL)
+            activeOverride = nil
+            return nil
+        }
         try await backend.restore(timeZone: target, enableAuto: saved.autoTimeZoneWasActive)
         Store.delete(Self.restoreFileURL)
         activeOverride = nil
         return target
+    }
+
+    func isSilentHelperInstalled() async -> Bool {
+        await backend.isSilentHelperInstalled()
     }
 
     func installSilentHelper() async throws {

@@ -127,5 +127,16 @@ extension DataFolderTests {
         #expect(sync.activeOverride == nil)
         #expect(!FileManager.default.fileExists(atPath: SystemTimeZoneSync.restoreFileURL.path))
     }
+
+    @Test func corruptRestoreFileIsCleanedUpWithoutCallingBackend() async throws {
+        useFreshDataDir()
+        try Data("{}".utf8).write(to: SystemTimeZoneSync.restoreFileURL)
+        let backend = FakeTimeZoneBackend(current: "America/New_York", autoActive: true)
+        let sync = SystemTimeZoneSync(backend: backend)
+        #expect(sync.hasPendingRestore)
+        #expect(try await sync.restoreIfNeeded() == nil)
+        #expect(backend.restored.isEmpty && !sync.hasPendingRestore && sync.activeOverride == nil)
+        #expect(!FileManager.default.fileExists(atPath: SystemTimeZoneSync.restoreFileURL.path))
+    }
 }
 }

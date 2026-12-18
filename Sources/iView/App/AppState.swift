@@ -49,9 +49,7 @@ final class AppState {
                 if settings.syncSystemTimeZone, isRunning, !isMockSession {
                     syncSystemTimeZone(to: localFacts, mock: false)
                 } else if !settings.syncSystemTimeZone, timeZoneSync.hasPendingRestore {
-                    let pendingApply = timeZoneTask
-                    timeZoneTask?.cancel()
-                    timeZoneTask = nil
+                    let pendingApply = cancelPendingTimeZoneApply()
                     Task {
                         _ = await pendingApply?.value
                         await restoreSystemTimeZoneAfterSession()

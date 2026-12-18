@@ -76,6 +76,7 @@ There are over 300 swift-testing tests in `Tests/iViewTests/`:
 | `TranscriptImportTests` | Transcript formats, candidate choice, live turn splitting and timing, labels, early-check counts, stable case IDs, suites, the import CLI, comparing with earlier eval runs |
 | `TraceTests`, `SessionTraceTests` | Tracer durability, timeline rebuild, signal rules, recovery, record compatibility, debrief model, audio recorder |
 | `AppFlowTests` | A whole session through the real `AppState` with `FakeLLM` and no audio |
+| `SystemTimeZoneSyncTests` | Time zone identifier validation, apply/refine/restore persistence, rollback, and crash recovery |
 | `DetectionTests` | Every `Detection` outcome of `QuestionDetector.decide` (asking for more is never a repeat; what counts as asking for more; question parts), its input rules, trace round-trips (old traces too), and live/replay parity |
 | `ProvidersRoutingTests` (`AnswerPlanTests`) | `AnswerPrompt.plan`: tiers, the instant-line rule, refine on the answer's own model, replayed follow-up tiers |
 | `InterviewSessionTests` | A session's single ending: saved once with its flags, or deleted after a failed start |
