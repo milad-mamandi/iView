@@ -15,18 +15,23 @@ Move `iView.app` to `/Applications` first. Clients launch the path you register,
 
 **Settings → Connectors** has:
 
-- **Claude Desktop:** **Add to Claude Desktop** merges an `iview` entry into `~/Library/Application Support/Claude/claude_desktop_config.json`. It keeps every other key and writes a `.bak` backup first. Restart Claude Desktop afterwards. The tab shows whether the entry is current or points to an old path, and **Remove** deletes only the `iview` entry.
+- **One-click installers:**
+  - **Claude Desktop:** **Add to Claude Desktop** merges an `iview` entry into `~/Library/Application Support/Claude/claude_desktop_config.json`.
+  - **ChatGPT / Codex:** **Add to ChatGPT** merges an `[mcp_servers.iview]` entry into `~/.codex/config.toml`.
+  - **Antigravity:** **Add to Antigravity** merges an `iview` entry into `~/.gemini/config/mcp_config.json`.
+
+  Each installer keeps every other setting and writes a `.bak` backup first, shows whether the entry is current or points to an old path, and provides **Remove** to delete only the `iview` entry. Restart the target app afterwards.
 - **Claude Code:** a command to copy:
   ```bash
   claude mcp add --scope user iview -- /Applications/iView.app/Contents/MacOS/iView --mcp
   ```
-- **Antigravity, Cursor, VS Code and other clients:** a JSON block to copy:
+- **Cursor, VS Code and other clients:** a JSON block to copy:
   ```json
   {"mcpServers": {"iview": {"command": "/Applications/iView.app/Contents/MacOS/iView", "args": ["--mcp"]}}}
   ```
-- **Ready-to-paste prompts:** Settings → Connectors also includes a one-click copy prompt for preparing a local project via MCP on your Claude or Antigravity subscription.
+- **Ready-to-paste prompts:** Settings → Connectors also includes a one-click copy prompt for preparing a local project via MCP on your Claude, ChatGPT, or Antigravity subscription.
 
-ChatGPT connectors need a public HTTPS server, so they can't use this local server.
+Web ChatGPT connectors need a public HTTPS server, so they can't use this local stdio server; use the macOS ChatGPT / Codex desktop integration (`~/.codex/config.toml`) instead.
 
 ## Protocol
 
