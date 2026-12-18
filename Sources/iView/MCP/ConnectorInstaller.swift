@@ -6,6 +6,8 @@ enum ConnectorInstaller {
 
     enum Status: Equatable, Sendable { case notInstalled, current, outdated(String) }
 
+    fileprivate enum ConfigFormat { case json, toml }
+
     enum Client: String, CaseIterable, Identifiable, Sendable {
         case claudeDesktop
         case chatGPT
@@ -72,6 +74,13 @@ enum ConnectorInstaller {
         var restartNotice: String {
             "Done. Restart \(displayName) to load the change."
         }
+
+        fileprivate var format: ConfigFormat {
+            switch self {
+            case .claudeDesktop, .antigravity: .json
+            case .chatGPT: .toml
+            }
+        }
     }
 
     /// The executable inside the running app bundle (what clients should launch).
@@ -116,44 +125,32 @@ enum ConnectorInstaller {
 
     static func status(for client: Client, configURL: URL? = nil, executable: String = executablePath) -> Status {
         let url = configURL ?? client.configURL
-        switch client {
-        case .claudeDesktop, .antigravity:
-            return jsonStatus(configURL: url, executable: executable)
-        case .chatGPT:
-            return tomlStatus(configURL: url, executable: executable)
+        switch client.format {
+        case .json: return jsonStatus(configURL: url, executable: executable)
+        case .toml: return tomlStatus(configURL: url, executable: executable)
         }
     }
 
     static func install(in client: Client, configURL: URL? = nil, executable: String = executablePath) throws {
         let url = configURL ?? client.configURL
-        switch client {
-        case .claudeDesktop, .antigravity:
-            try installInJSONConfig(configURL: url, executable: executable, clientName: client.displayName)
-        case .chatGPT:
-            try installInTOMLConfig(configURL: url, executable: executable, clientName: client.displayName)
+        switch client.format {
+        case .json: try installInJSONConfig(configURL: url, executable: executable, clientName: client.displayName)
+        case .toml: try installInTOMLConfig(configURL: url, executable: executable, clientName: client.displayName)
         }
     }
 
     static func uninstall(from client: Client, configURL: URL? = nil) throws {
         let url = configURL ?? client.configURL
-        switch client {
-        case .claudeDesktop, .antigravity:
-            try uninstallFromJSONConfig(configURL: url, clientName: client.displayName)
-        case .chatGPT:
-            try uninstallFromTOMLConfig(configURL: url, clientName: client.displayName)
+        switch client.format {
+        case .json: try uninstallFromJSONConfig(configURL: url, clientName: client.displayName)
+        case .toml: try uninstallFromTOMLConfig(configURL: url, clientName: client.displayName)
         }
     }
 
-    // MARK: - Client conveniences
+    // MARK: - Legacy Claude Desktop conveniences
 
     static var claudeDesktopConfigURL: URL { Client.claudeDesktop.configURL }
     static var claudeDesktopInstalled: Bool { Client.claudeDesktop.isInstalled }
-
-    static var chatGPTConfigURL: URL { Client.chatGPT.configURL }
-    static var chatGPTInstalled: Bool { Client.chatGPT.isInstalled }
-
-    static var antigravityConfigURL: URL { Client.antigravity.configURL }
-    static var antigravityInstalled: Bool { Client.antigravity.isInstalled }
 
     static func claudeDesktopStatus(configURL: URL = claudeDesktopConfigURL, executable: String = executablePath) -> Status {
         status(for: .claudeDesktop, configURL: configURL, executable: executable)
@@ -178,6 +175,17 @@ enum ConnectorInstaller {
         String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private static func prepareTargetAndLoadExisting(at configURL: URL) throws -> (target: URL, existingData: Data?) {
+        let fm = FileManager.default
+        let target = configURL.resolvingSymlinksInPath()
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard fm.fileExists(atPath: target.path) else {
+            return (target, nil)
+        }
+        let data = try Data(contentsOf: target)
+        return (target, isBlank(data) ? nil : data)
+    }
+
     private static func evaluateStatus(command: String, args: [String], executable: String) -> Status {
         guard command == executable else { return .outdated(command) }
         guard args == ["--mcp"] else { return .outdated(([command] + args).joined(separator: " ")) }
@@ -199,20 +207,13 @@ enum ConnectorInstaller {
 
     /// Adds or updates the iView entry in a `mcpServers` JSON config, preserving all other keys and writing `.bak` first.
     private static func installInJSONConfig(configURL: URL, executable: String, clientName: String) throws {
-        let fm = FileManager.default
-        let target = configURL.resolvingSymlinksInPath()
-        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let (target, existingData) = try prepareTargetAndLoadExisting(at: configURL)
         var root: [String: Any] = [:]
-        var existingData: Data?
-        if fm.fileExists(atPath: target.path) {
-            let data = try Data(contentsOf: target)
-            if !isBlank(data) {
-                guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    throw MCPToolError("\(clientName)'s config file isn't a JSON object; leaving it untouched.")
-                }
-                root = obj
-                existingData = data
+        if let existingData {
+            guard let obj = try JSONSerialization.jsonObject(with: existingData) as? [String: Any] else {
+                throw MCPToolError("\(clientName)'s config file isn't a JSON object; leaving it untouched.")
             }
+            root = obj
         }
         var servers: [String: Any] = [:]
         if let rawServers = root["mcpServers"] {
@@ -272,7 +273,6 @@ enum ConnectorInstaller {
 
     private struct TOMLDocument {
         let lines: [String]
-        let trailingNewline: Bool
         let sections: [TOMLSection]
     }
 
@@ -293,25 +293,13 @@ enum ConnectorInstaller {
     }
 
     private static func installInTOMLConfig(configURL: URL, executable: String, clientName: String) throws {
-        let fm = FileManager.default
-        let target = configURL.resolvingSymlinksInPath()
-        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-        var existingData: Data?
-        var doc = TOMLDocument(lines: [], trailingNewline: true, sections: [])
-        if fm.fileExists(atPath: target.path) {
-            let data = try Data(contentsOf: target)
-            if !isBlank(data) {
-                guard let text = String(data: data, encoding: .utf8) else {
-                    throw MCPToolError("\(clientName)'s config file isn't valid UTF-8 TOML; leaving it untouched.")
-                }
-                doc = try parseTOML(text, clientName: clientName)
-                existingData = data
-            }
-        }
-
+        let (target, existingData) = try prepareTargetAndLoadExisting(at: configURL)
+        var doc = TOMLDocument(lines: [], sections: [])
         if let existingData {
-            try writeBackup(data: existingData, alongside: target)
+            guard let text = String(data: existingData, encoding: .utf8) else {
+                throw MCPToolError("\(clientName)'s config file isn't valid UTF-8 TOML; leaving it untouched.")
+            }
+            doc = try parseTOML(text, clientName: clientName)
         }
 
         let commandLine = "command = \(tomlBasicString(executable))"
@@ -319,6 +307,9 @@ enum ConnectorInstaller {
         var lines = doc.lines
 
         if let section = doc.sections.first(where: { !$0.isArrayOfTables && $0.path == ["mcp_servers", serverName] }) {
+            if let existingData {
+                try writeBackup(data: existingData, alongside: target)
+            }
             let statements = parseTOMLStatements(in: lines, range: (section.headerLine + 1)..<section.endLine)
             let cmdStmt = statements.last(where: { $0.key == "command" })
             let argsStmt = statements.last(where: { $0.key == "args" })
@@ -347,6 +338,12 @@ enum ConnectorInstaller {
                 lines.insert(contentsOf: missing, at: section.headerLine + 1)
             }
         } else {
+            if hasInlineOrDottedServerEntry(in: doc, serverName: serverName) {
+                throw MCPToolError("\(clientName)'s config defines mcp_servers.\(serverName) as an inline table or dotted key; convert or remove it before using one-click install.")
+            }
+            if let existingData {
+                try writeBackup(data: existingData, alongside: target)
+            }
             while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
                 lines.removeLast()
             }
@@ -380,23 +377,19 @@ enum ConnectorInstaller {
         var lines = doc.lines
         for section in matching.sorted(by: { $0.headerLine > $1.headerLine }) {
             lines.removeSubrange(section.headerLine..<section.endLine)
-        }
-
-        // Collapse consecutive blank lines created by removing sections.
-        var cleaned: [String] = []
-        cleaned.reserveCapacity(lines.count)
-        for line in lines {
-            let blank = line.trimmingCharacters(in: .whitespaces).isEmpty
-            if blank && (cleaned.isEmpty || cleaned.last?.trimmingCharacters(in: .whitespaces).isEmpty == true) {
-                continue
+            // Collapse redundant blank lines only at the splice boundary so multiline strings elsewhere stay untouched.
+            let splice = section.headerLine
+            while splice < lines.count,
+                  lines[splice].trimmingCharacters(in: .whitespaces).isEmpty,
+                  (splice == 0 || lines[splice - 1].trimmingCharacters(in: .whitespaces).isEmpty) {
+                lines.remove(at: splice)
             }
-            cleaned.append(line)
         }
-        while let last = cleaned.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
-            cleaned.removeLast()
+        while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
+            lines.removeLast()
         }
 
-        let rendered = cleaned.isEmpty ? "" : cleaned.joined(separator: "\n") + "\n"
+        let rendered = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
         try Store.writePrivateAtomic(Data(rendered.utf8), to: target)
     }
 
@@ -408,18 +401,53 @@ enum ConnectorInstaller {
         case multilineLiteral
     }
 
-    private static func splitLines(_ text: String) -> (lines: [String], trailingNewline: Bool) {
+    private static func splitLines(_ text: String) -> [String] {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
-        let trailingNewline = normalized.hasSuffix("\n")
         var lines = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        if trailingNewline, lines.last == "" {
+        if normalized.hasSuffix("\n"), lines.last == "" {
             lines.removeLast()
         }
-        return (lines, trailingNewline)
+        return lines
+    }
+
+    private static func hasInlineOrDottedServerEntry(in doc: TOMLDocument, serverName: String) -> Bool {
+        let rootEnd = doc.sections.first?.headerLine ?? doc.lines.count
+        if rangeContainsDottedKey(lines: doc.lines, range: 0..<rootEnd, prefix: ["mcp_servers", serverName]) {
+            return true
+        }
+        for section in doc.sections where !section.isArrayOfTables && section.path == ["mcp_servers"] {
+            if rangeContainsDottedKey(lines: doc.lines, range: (section.headerLine + 1)..<section.endLine, prefix: [serverName]) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func rangeContainsDottedKey(lines: [String], range: Range<Int>, prefix: [String]) -> Bool {
+        var state: TOMLScanState = .normal
+        var bracketDepth = 0
+        var braceDepth = 0
+        for index in range {
+            let line = lines[index]
+            if state == .normal && bracketDepth == 0 && braceDepth == 0 {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
+                guard let eqIdx = findAssignmentEquals(in: line) else { continue }
+                let rawKey = String(line[..<eqIdx]).trimmingCharacters(in: .whitespaces)
+                if let keyParts = parseTOMLDottedKey(rawKey), keyParts.starts(with: prefix) {
+                    return true
+                }
+                let rhs = String(line[line.index(after: eqIdx)...])
+                _ = scanTOMLValueFragment(rhs, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth)
+            } else {
+                _ = scanTOMLValueFragment(line, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth)
+            }
+        }
+        return false
     }
 
     private static func parseTOML(_ text: String, clientName: String) throws -> TOMLDocument {
-        let (lines, trailingNewline) = splitLines(text)
+        let lines = splitLines(text)
         var state: TOMLScanState = .normal
         var bracketDepth = 0
         var braceDepth = 0
@@ -448,11 +476,11 @@ enum ConnectorInstaller {
                     throw MCPToolError("\(clientName)'s config file isn't valid TOML (invalid key at line \(index + 1)); leaving it untouched.")
                 }
                 let rhs = String(line[line.index(after: eqIdx)...])
-                guard scanTOMLValueFragment(rhs, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth) else {
-                    throw MCPToolError("\(clientName)'s config file isn't valid TOML (unclosed string or delimiter at line \(index + 1)); leaving it untouched.")
+                guard scanTOMLValueFragment(rhs, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth, isAssignmentRHS: true) else {
+                    throw MCPToolError("\(clientName)'s config file isn't valid TOML (invalid value at line \(index + 1)); leaving it untouched.")
                 }
             } else {
-                guard scanTOMLValueFragment(line, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth) else {
+                guard scanTOMLValueFragment(line, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth, isAssignmentRHS: false) else {
                     throw MCPToolError("\(clientName)'s config file isn't valid TOML (unclosed string or delimiter at line \(index + 1)); leaving it untouched.")
                 }
             }
@@ -473,7 +501,7 @@ enum ConnectorInstaller {
                 endLine: end
             ))
         }
-        return TOMLDocument(lines: lines, trailingNewline: trailingNewline, sections: sections)
+        return TOMLDocument(lines: lines, sections: sections)
     }
 
     private static func parseTOMLStatements(in lines: [String], range: Range<Int>) -> [TOMLStatement] {
@@ -494,27 +522,26 @@ enum ConnectorInstaller {
                 }
                 guard let eqIdx = findAssignmentEquals(in: line) else { continue }
                 let rawKey = String(line[..<eqIdx]).trimmingCharacters(in: .whitespaces)
+                let rhs = String(line[line.index(after: eqIdx)...])
+                let commentFree = stripTOMLComment(rhs, initialState: .normal)
+                _ = scanTOMLValueFragment(rhs, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth)
+
                 guard let keyParts = parseTOMLDottedKey(rawKey), keyParts.count == 1 else {
-                    // Track multi-line scan even for dotted keys we don't overwrite.
-                    let rhs = String(line[line.index(after: eqIdx)...])
-                    _ = scanTOMLValueFragment(rhs, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth)
                     continue
                 }
-                let rhs = String(line[line.index(after: eqIdx)...])
-                _ = scanTOMLValueFragment(rhs, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth)
                 if state == .normal && bracketDepth == 0 && braceDepth == 0 {
-                    let cleanValue = stripTOMLComment(rhs).trimmingCharacters(in: .whitespaces)
+                    let cleanValue = commentFree.trimmingCharacters(in: .whitespaces)
                     result.append(TOMLStatement(key: keyParts[0], rawValue: cleanValue, startLine: index, endLine: index + 1))
                 } else {
                     activeKey = keyParts[0]
                     activeStart = index
-                    activeFragments = [stripTOMLComment(rhs)]
+                    activeFragments = [commentFree]
                 }
             } else {
-                let wasLiteral = state == .multilineLiteral
+                let commentFree = stripTOMLComment(line, initialState: state)
                 _ = scanTOMLValueFragment(line, state: &state, bracketDepth: &bracketDepth, braceDepth: &braceDepth)
                 if activeKey != nil {
-                    activeFragments.append(wasLiteral ? line : stripTOMLComment(line))
+                    activeFragments.append(commentFree)
                 }
                 if state == .normal && bracketDepth == 0 && braceDepth == 0, let key = activeKey {
                     let joined = activeFragments.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -528,50 +555,23 @@ enum ConnectorInstaller {
     }
 
     private static func findAssignmentEquals(in line: String) -> String.Index? {
-        var inBasic = false
-        var inLiteral = false
-        var escaped = false
-        var i = line.startIndex
-        while i < line.endIndex {
-            let ch = line[i]
-            if inBasic {
-                if escaped {
-                    escaped = false
-                } else if ch == "\\" {
-                    escaped = true
-                } else if ch == "\"" {
-                    inBasic = false
-                }
-            } else if inLiteral {
-                if ch == "'" {
-                    inLiteral = false
-                }
-            } else {
-                if ch == "#" { return nil }
-                if ch == "\"" { inBasic = true }
-                else if ch == "'" { inLiteral = true }
-                else if ch == "=" { return i }
-            }
-            i = line.index(after: i)
-        }
-        return nil
+        scanSingleLineOutsideStrings(line) { $0 == "=" }
     }
 
-    /// Scans one line (or RHS fragment) updating multiline string and bracket/brace state.
-    /// Returns `false` if a single-line string is left unclosed on this line.
-    private static func scanTOMLValueFragment(
-        _ text: String,
-        state: inout TOMLScanState,
-        bracketDepth: inout Int,
-        braceDepth: inout Int
-    ) -> Bool {
+    private static func stripTOMLComment(_ text: String, initialState: TOMLScanState) -> String {
+        if initialState == .normal {
+            guard let hash = scanSingleLineOutsideStrings(text, stopAt: { $0 == "#" }) else { return text }
+            return String(text[..<hash])
+        }
+        // Inside a multiline string: `#` is literal content until the closing delimiter appears.
+        var state = initialState
         var i = text.startIndex
         while i < text.endIndex {
             switch state {
             case .multilineBasic:
                 if text[i...].hasPrefix("\"\"\"") {
+                    i = advancePastMultilineQuotes(text, from: i, quote: "\"")
                     state = .normal
-                    i = text.index(i, offsetBy: 3)
                 } else if text[i] == "\\" {
                     i = text.index(after: i)
                     if i < text.endIndex { i = text.index(after: i) }
@@ -580,16 +580,109 @@ enum ConnectorInstaller {
                 }
             case .multilineLiteral:
                 if text[i...].hasPrefix("'''") {
+                    i = advancePastMultilineQuotes(text, from: i, quote: "'")
                     state = .normal
-                    i = text.index(i, offsetBy: 3)
+                } else {
+                    i = text.index(after: i)
+                }
+            case .normal:
+                let tail = String(text[i...])
+                if let hash = scanSingleLineOutsideStrings(tail, stopAt: { $0 == "#" }) {
+                    let offset = tail.distance(from: tail.startIndex, to: hash)
+                    return String(text[..<text.index(i, offsetBy: offset)])
+                }
+                return text
+            }
+        }
+        return text
+    }
+
+    /// Scans a single-line TOML fragment outside `"..."`/`'...'` strings and `#` comments until `stopAt` matches.
+    private static func scanSingleLineOutsideStrings(_ text: String, stopAt: (Character) -> Bool) -> String.Index? {
+        var inBasic = false
+        var inLiteral = false
+        var escaped = false
+        var i = text.startIndex
+        while i < text.endIndex {
+            let ch = text[i]
+            if inBasic {
+                if escaped { escaped = false }
+                else if ch == "\\" { escaped = true }
+                else if ch == "\"" { inBasic = false }
+            } else if inLiteral {
+                if ch == "'" { inLiteral = false }
+            } else {
+                if stopAt(ch) { return i }
+                if ch == "#" { return nil }
+                if ch == "\"" { inBasic = true }
+                else if ch == "'" { inLiteral = true }
+            }
+            i = text.index(after: i)
+        }
+        return nil
+    }
+
+    /// Consumes a closing `"""` or `'''` delimiter plus up to two extra trailing quotes allowed by TOML.
+    private static func advancePastMultilineQuotes(_ text: String, from start: String.Index, quote: Character) -> String.Index {
+        var i = text.index(start, offsetBy: 3)
+        var extra = 0
+        while i < text.endIndex, text[i] == quote, extra < 2 {
+            i = text.index(after: i)
+            extra += 1
+        }
+        return i
+    }
+
+    /// Scans one line (or RHS fragment) updating multiline string and bracket/brace state.
+    /// When `isAssignmentRHS` is true, rejects empty values and trailing tokens after a completed top-level value.
+    private static func scanTOMLValueFragment(
+        _ text: String,
+        state: inout TOMLScanState,
+        bracketDepth: inout Int,
+        braceDepth: inout Int,
+        isAssignmentRHS: Bool = false
+    ) -> Bool {
+        var i = text.startIndex
+        var sawValue = false
+        var requireEndOfTopLevelValue = false
+
+        while i < text.endIndex {
+            switch state {
+            case .multilineBasic:
+                sawValue = true
+                if text[i...].hasPrefix("\"\"\"") {
+                    i = advancePastMultilineQuotes(text, from: i, quote: "\"")
+                    state = .normal
+                    if bracketDepth == 0 && braceDepth == 0 { requireEndOfTopLevelValue = true }
+                } else if text[i] == "\\" {
+                    i = text.index(after: i)
+                    if i < text.endIndex { i = text.index(after: i) }
+                } else {
+                    i = text.index(after: i)
+                }
+            case .multilineLiteral:
+                sawValue = true
+                if text[i...].hasPrefix("'''") {
+                    i = advancePastMultilineQuotes(text, from: i, quote: "'")
+                    state = .normal
+                    if bracketDepth == 0 && braceDepth == 0 { requireEndOfTopLevelValue = true }
                 } else {
                     i = text.index(after: i)
                 }
             case .normal:
                 let ch = text[i]
                 if ch == "#" {
-                    return true
-                } else if text[i...].hasPrefix("\"\"\"") {
+                    return !isAssignmentRHS || sawValue
+                }
+                if ch == " " || ch == "\t" {
+                    i = text.index(after: i)
+                    continue
+                }
+                if isAssignmentRHS && requireEndOfTopLevelValue && bracketDepth == 0 && braceDepth == 0 {
+                    return false
+                }
+                sawValue = true
+                if text[i...].hasPrefix("\"\"\"") {
                     state = .multilineBasic
                     i = text.index(i, offsetBy: 3)
                 } else if text[i...].hasPrefix("'''") {
@@ -612,6 +705,7 @@ enum ConnectorInstaller {
                         }
                     }
                     if !closed { return false }
+                    if bracketDepth == 0 && braceDepth == 0 { requireEndOfTopLevelValue = true }
                 } else if ch == "'" {
                     i = text.index(after: i)
                     var closed = false
@@ -624,44 +718,26 @@ enum ConnectorInstaller {
                         }
                     }
                     if !closed { return false }
+                    if bracketDepth == 0 && braceDepth == 0 { requireEndOfTopLevelValue = true }
                 } else {
-                    if ch == "[" { bracketDepth += 1 }
-                    else if ch == "]" {
+                    if ch == "[" {
+                        bracketDepth += 1
+                    } else if ch == "]" {
                         bracketDepth -= 1
                         if bracketDepth < 0 { return false }
-                    } else if ch == "{" { braceDepth += 1 }
-                    else if ch == "}" {
+                        if bracketDepth == 0 && braceDepth == 0 { requireEndOfTopLevelValue = true }
+                    } else if ch == "{" {
+                        braceDepth += 1
+                    } else if ch == "}" {
                         braceDepth -= 1
                         if braceDepth < 0 { return false }
+                        if bracketDepth == 0 && braceDepth == 0 { requireEndOfTopLevelValue = true }
                     }
                     i = text.index(after: i)
                 }
             }
         }
-        return true
-    }
-
-    private static func stripTOMLComment(_ text: String) -> String {
-        var inBasic = false
-        var inLiteral = false
-        var escaped = false
-        var i = text.startIndex
-        while i < text.endIndex {
-            let ch = text[i]
-            if inBasic {
-                if escaped { escaped = false }
-                else if ch == "\\" { escaped = true }
-                else if ch == "\"" { inBasic = false }
-            } else if inLiteral {
-                if ch == "'" { inLiteral = false }
-            } else {
-                if ch == "#" { return String(text[..<i]) }
-                else if ch == "\"" { inBasic = true }
-                else if ch == "'" { inLiteral = true }
-            }
-            i = text.index(after: i)
-        }
-        return text
+        return !isAssignmentRHS || sawValue
     }
 
     private static func parseTOMLTableHeader(_ trimmedLine: String) -> (path: [String], isArrayOfTables: Bool)? {
@@ -769,16 +845,16 @@ enum ConnectorInstaller {
 
     private static func parseTOMLString(_ raw: String) -> String? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let first = s.first else { return nil }
-        if first == "\"" {
-            guard let (val, end) = readTOMLBasicString(s, from: s.startIndex), end == s.endIndex else { return nil }
+        if s.hasPrefix("\"\"\"") {
+            guard let (val, end) = readTOMLMultilineBasicString(s, from: s.startIndex), end == s.endIndex else { return nil }
             return val
         }
-        if first == "'" {
-            guard let (val, end) = readTOMLLiteralString(s, from: s.startIndex), end == s.endIndex else { return nil }
+        if s.hasPrefix("'''") {
+            guard let (val, end) = readTOMLMultilineLiteralString(s, from: s.startIndex), end == s.endIndex else { return nil }
             return val
         }
-        return nil
+        guard let (val, end) = readTOMLAnyString(s, from: s.startIndex), end == s.endIndex else { return nil }
+        return val
     }
 
     private static func parseTOMLStringArray(_ raw: String) -> [String]? {
@@ -788,34 +864,34 @@ enum ConnectorInstaller {
         let limit = s.index(before: s.endIndex)
         var items: [String] = []
 
-        func skipWSAndCommas() {
-            while i < limit, s[i].isWhitespace || s[i] == "," {
+        func skipWS() {
+            while i < limit, s[i].isWhitespace {
                 i = s.index(after: i)
             }
         }
 
-        skipWSAndCommas()
+        skipWS()
         while i < limit {
-            let ch = s[i]
-            if ch == "\"" {
-                guard let (val, next) = readTOMLBasicString(s, from: i) else { return nil }
-                items.append(val)
-                i = next
-            } else if ch == "'" {
-                guard let (val, next) = readTOMLLiteralString(s, from: i) else { return nil }
-                items.append(val)
-                i = next
-            } else {
-                return nil
-            }
-            while i < limit, s[i].isWhitespace { i = s.index(after: i) }
+            guard let (val, next) = readTOMLAnyString(s, from: i) else { return nil }
+            items.append(val)
+            i = next
+            skipWS()
             if i < limit {
                 guard s[i] == "," else { return nil }
                 i = s.index(after: i)
-                skipWSAndCommas()
+                skipWS()
             }
         }
         return items
+    }
+
+    private static func readTOMLAnyString(_ text: String, from start: String.Index) -> (String, String.Index)? {
+        guard start < text.endIndex else { return nil }
+        if text[start...].hasPrefix("\"\"\"") { return readTOMLMultilineBasicString(text, from: start) }
+        if text[start...].hasPrefix("'''") { return readTOMLMultilineLiteralString(text, from: start) }
+        if text[start] == "\"" { return readTOMLBasicString(text, from: start) }
+        if text[start] == "'" { return readTOMLLiteralString(text, from: start) }
+        return nil
     }
 
     private static func readTOMLBasicString(_ text: String, from start: String.Index) -> (String, String.Index)? {
@@ -829,33 +905,78 @@ enum ConnectorInstaller {
             }
             if ch == "\\" {
                 i = text.index(after: i)
-                guard i < text.endIndex else { return nil }
-                let esc = text[i]
-                i = text.index(after: i)
-                switch esc {
-                case "b": out.append("\u{08}")
-                case "t": out.append("\t")
-                case "n": out.append("\n")
-                case "f": out.append("\u{0C}")
-                case "r": out.append("\r")
-                case "\"": out.append("\"")
-                case "\\": out.append("\\")
-                case "u", "U":
-                    let count = esc == "u" ? 4 : 8
-                    guard let endHex = text.index(i, offsetBy: count, limitedBy: text.endIndex),
-                          let code = UInt32(text[i..<endHex], radix: 16),
-                          let scalar = UnicodeScalar(code) else { return nil }
-                    out.append(Character(scalar))
-                    i = endHex
-                default:
-                    return nil
-                }
+                guard let next = appendTOMLEscape(from: text, at: i, into: &out) else { return nil }
+                i = next
             } else {
                 out.append(ch)
                 i = text.index(after: i)
             }
         }
         return nil
+    }
+
+    private static func readTOMLMultilineBasicString(_ text: String, from start: String.Index) -> (String, String.Index)? {
+        guard text[start...].hasPrefix("\"\"\"") else { return nil }
+        var i = text.index(start, offsetBy: 3)
+        if i < text.endIndex, text[i] == "\n" {
+            i = text.index(after: i)
+        }
+        var out = ""
+        while i < text.endIndex {
+            if text[i...].hasPrefix("\"\"\"") {
+                let end = advancePastMultilineQuotes(text, from: i, quote: "\"")
+                let extraCount = text.distance(from: text.index(i, offsetBy: 3), to: end)
+                if extraCount > 0 { out.append(String(repeating: "\"", count: extraCount)) }
+                return (out, end)
+            }
+            let ch = text[i]
+            if ch == "\\" {
+                let afterSlash = text.index(after: i)
+                // Line-ending backslash trims newline and leading whitespace on the next line.
+                var scan = afterSlash
+                while scan < text.endIndex, text[scan] == " " || text[scan] == "\t" {
+                    scan = text.index(after: scan)
+                }
+                if scan < text.endIndex, text[scan] == "\n" {
+                    i = text.index(after: scan)
+                    while i < text.endIndex, text[i] == " " || text[i] == "\t" || text[i] == "\n" {
+                        i = text.index(after: i)
+                    }
+                    continue
+                }
+                guard let next = appendTOMLEscape(from: text, at: afterSlash, into: &out) else { return nil }
+                i = next
+            } else {
+                out.append(ch)
+                i = text.index(after: i)
+            }
+        }
+        return nil
+    }
+
+    private static func appendTOMLEscape(from text: String, at index: String.Index, into out: inout String) -> String.Index? {
+        guard index < text.endIndex else { return nil }
+        let esc = text[index]
+        var i = text.index(after: index)
+        switch esc {
+        case "b": out.append("\u{08}")
+        case "t": out.append("\t")
+        case "n": out.append("\n")
+        case "f": out.append("\u{0C}")
+        case "r": out.append("\r")
+        case "\"": out.append("\"")
+        case "\\": out.append("\\")
+        case "u", "U":
+            let count = esc == "u" ? 4 : 8
+            guard let endHex = text.index(i, offsetBy: count, limitedBy: text.endIndex),
+                  let code = UInt32(text[i..<endHex], radix: 16),
+                  let scalar = UnicodeScalar(code) else { return nil }
+            out.append(Character(scalar))
+            i = endHex
+        default:
+            return nil
+        }
+        return i
     }
 
     private static func readTOMLLiteralString(_ text: String, from start: String.Index) -> (String, String.Index)? {
@@ -865,6 +986,25 @@ enum ConnectorInstaller {
         while i < text.endIndex {
             if text[i] == "'" {
                 return (String(text[contentStart..<i]), text.index(after: i))
+            }
+            i = text.index(after: i)
+        }
+        return nil
+    }
+
+    private static func readTOMLMultilineLiteralString(_ text: String, from start: String.Index) -> (String, String.Index)? {
+        guard text[start...].hasPrefix("'''") else { return nil }
+        var i = text.index(start, offsetBy: 3)
+        if i < text.endIndex, text[i] == "\n" {
+            i = text.index(after: i)
+        }
+        let contentStart = i
+        while i < text.endIndex {
+            if text[i...].hasPrefix("'''") {
+                let end = advancePastMultilineQuotes(text, from: i, quote: "'")
+                let extraCount = text.distance(from: text.index(i, offsetBy: 3), to: end)
+                let body = String(text[contentStart..<i]) + (extraCount > 0 ? String(repeating: "'", count: extraCount) : "")
+                return (body, end)
             }
             i = text.index(after: i)
         }

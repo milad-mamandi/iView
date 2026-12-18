@@ -541,7 +541,14 @@ extension DataFolderTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        for (index, badContent) in ["[1,2,3]", #"{"mcpServers":{}}"#, "a = \"\"\"unclosed", "a = [\n  \"x\""].enumerated() {
+        for (index, badContent) in [
+            "[1,2,3]",
+            #"{"mcpServers":{}}"#,
+            "a = \"\"\"unclosed",
+            "a = [\n  \"x\"",
+            "key =",
+            #"command = "/A/iView" garbage"#,
+        ].enumerated() {
             let bad = dir.appendingPathComponent("bad-\(index).toml")
             try Data(badContent.utf8).write(to: bad)
             #expect(throws: (any Error).self) {
@@ -554,6 +561,53 @@ extension DataFolderTests {
         let escapedURL = dir.appendingPathComponent("escaped.toml")
         try ConnectorInstaller.install(in: .chatGPT, configURL: escapedURL, executable: trickyPath)
         #expect(ConnectorInstaller.status(for: .chatGPT, configURL: escapedURL, executable: trickyPath) == .current)
+    }
+
+    @Test func chatGPTHandlesMultilineStringsExtraCommasAndInlineConflicts() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("codex-edge-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Multiline basic string with `#` and blank lines stays intact; multiline command is read accurately.
+        let multilineURL = dir.appendingPathComponent("multiline.toml")
+        let multilineTOML = """
+        [other]
+        note = \"\"\"
+        line one # keep hash
+
+        line after blank\"\"\"
+
+        [mcp_servers.iview]
+        command = \"\"\"
+        /A/iView\"\"\"
+        args = ["--mcp"]
+        """ + "\n"
+        try Data(multilineTOML.utf8).write(to: multilineURL)
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: multilineURL, executable: "/A/iView") == .current)
+
+        try ConnectorInstaller.uninstall(from: .chatGPT, configURL: multilineURL)
+        let afterUninstall = try String(contentsOf: multilineURL, encoding: .utf8)
+        #expect(afterUninstall.contains("line one # keep hash\n\nline after blank\"\"\""))
+
+        // Malformed comma-only array is rejected as outdated (not parsed as empty).
+        let commaURL = dir.appendingPathComponent("comma.toml")
+        try Data("[mcp_servers.iview]\ncommand = \"/A/iView\"\nargs = [,]\n".utf8).write(to: commaURL)
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: commaURL, executable: "/A/iView") == .outdated("/A/iView"))
+
+        // 4-quote multiline closer parses cleanly without false syntax failure.
+        let quadQuoteURL = dir.appendingPathComponent("quad.toml")
+        try Data("desc = \"\"\"hi\"\"\"\"\n".utf8).write(to: quadQuoteURL)
+        try ConnectorInstaller.install(in: .chatGPT, configURL: quadQuoteURL, executable: "/A/iView")
+        #expect(ConnectorInstaller.status(for: .chatGPT, configURL: quadQuoteURL, executable: "/A/iView") == .current)
+
+        // Existing inline table under [mcp_servers] is refused instead of writing a duplicate [mcp_servers.iview].
+        let inlineURL = dir.appendingPathComponent("inline.toml")
+        let inlineTOML = "[mcp_servers]\niview = { command = \"/A/iView\", args = [\"--mcp\"] }\n"
+        try Data(inlineTOML.utf8).write(to: inlineURL)
+        #expect(throws: (any Error).self) {
+            try ConnectorInstaller.install(in: .chatGPT, configURL: inlineURL, executable: "/B/iView")
+        }
+        #expect(try String(contentsOf: inlineURL, encoding: .utf8) == inlineTOML)
     }
 }
 

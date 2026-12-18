@@ -1,6 +1,6 @@
 # MCP connector
 
-`iView --mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. MCP clients such as Claude Desktop, Claude Code, Antigravity, Cursor and VS Code can then:
+`iView --mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. MCP clients such as Claude Desktop, ChatGPT / Codex, Antigravity, Claude Code, Cursor and VS Code can then:
 
 - research a company or read a local project folder using your subscription, and load concise briefs, notes, stories and prepared answers into your profile;
 - attach or remove local project folders (`projects.json`);

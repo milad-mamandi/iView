@@ -1254,7 +1254,12 @@ private struct FlagSettings: View {
 // MARK: Connectors
 
 private struct ConnectorSettings: View {
-    @Local private var statuses: [ConnectorInstaller.Client: ConnectorInstaller.Status] = Self.loadStatuses()
+    private struct ClientState {
+        let status: ConnectorInstaller.Status
+        let installed: Bool
+    }
+
+    @Local private var states: [ConnectorInstaller.Client: ClientState] = Self.loadStates()
     @Local private var message: String?
     @Local private var copied: String?
 
@@ -1268,27 +1273,26 @@ private struct ConnectorSettings: View {
         }
         Section {
             ForEach(ConnectorInstaller.Client.allCases) { client in
-                let status = statuses[client] ?? .notInstalled
-                let installed = client.isInstalled
+                let clientState = states[client] ?? ClientState(status: .notInstalled, installed: false)
                 LabeledContent {
                     HStack {
-                        if status != .notInstalled {
+                        if clientState.status != .notInstalled {
                             Button("Remove") {
                                 run(for: client) { try ConnectorInstaller.uninstall(from: client) }
                             }
                         }
-                        Button(status == .current ? "Re-add" : client.addButtonTitle) {
+                        Button(clientState.status == .current ? "Re-add" : client.addButtonTitle) {
                             run(for: client) { try ConnectorInstaller.install(in: client) }
                         }
-                        .disabled(!installed)
+                        .disabled(!clientState.installed)
                     }
                 } label: {
                     Text(client.displayName)
-                    switch status {
+                    switch clientState.status {
                     case .current: StatusLine(kind: .ok, text: "Connected")
                     case .outdated: StatusLine(kind: .warning, text: "Points to an old copy of iView")
                     case .notInstalled:
-                        StatusLine(kind: .neutral, text: installed ? "Not added" : "Not installed")
+                        StatusLine(kind: .neutral, text: clientState.installed ? "Not added" : "Not installed")
                     }
                 }
             }
@@ -1316,7 +1320,7 @@ private struct ConnectorSettings: View {
         } footer: {
             Text("Uses your Claude / ChatGPT / Antigravity subscription to read a local repo and save a concise brief, stories, and Q&As into iView without spending live API tokens.")
         }
-        .onAppear { statuses = Self.loadStatuses() }
+        .onAppear { states = Self.loadStates() }
     }
 
     private func copyRow(_ label: String, _ value: String) -> some View {
@@ -1339,14 +1343,16 @@ private struct ConnectorSettings: View {
         }
     }
 
-    private static func loadStatuses() -> [ConnectorInstaller.Client: ConnectorInstaller.Status] {
-        Dictionary(uniqueKeysWithValues: ConnectorInstaller.Client.allCases.map { ($0, ConnectorInstaller.status(for: $0)) })
+    private static func loadStates() -> [ConnectorInstaller.Client: ClientState] {
+        Dictionary(uniqueKeysWithValues: ConnectorInstaller.Client.allCases.map {
+            ($0, ClientState(status: ConnectorInstaller.status(for: $0), installed: $0.isInstalled))
+        })
     }
 
     private func run(for client: ConnectorInstaller.Client, _ action: () throws -> Void) {
         do {
             try action()
-            statuses = Self.loadStatuses()
+            states = Self.loadStates()
             message = client.restartNotice
         } catch {
             message = error.localizedDescription
