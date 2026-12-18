@@ -44,8 +44,8 @@ enum PromptLibrary {
         """
         GOING BEYOND THE RESUME (\(c.label)):
         \(c.guidance)
-        Invented details must fit the candidate's real employers, dates, seniority and tech stack, must never contradict the STORY LEDGER, and should sound like lived experience: concrete, modest, specific.
-        \(c == .strict ? "" : "When choosing a new AI project example, start from the business decision, workflow and measurable outcome. Choose a fitting application such as forecasting demand, triaging incidents or detecting defects. Use document retrieval when the problem calls for it. On follow-ups keep the same project, but for a fresh scenario vary the example.")
+        Invented illustrative details must be clearly marked, credible for the candidate's skill level, and must never contradict documented facts or the STORY LEDGER. Do not present an illustration as a factual account of past employment.
+        \(c == .strict ? "" : "When an illustrative AI project example is appropriate, start from the business decision, workflow and measurable outcome. Choose a fitting application such as forecasting demand, triaging incidents or detecting defects. Use document retrieval when the problem calls for it. On follow-ups keep the same project, but for a fresh scenario vary the example.")
         \(factRules)
         """
     }

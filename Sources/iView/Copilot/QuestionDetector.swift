@@ -76,6 +76,23 @@ struct QuestionDetector {
         return trimmed.split(whereSeparator: { $0.isWhitespace }).count
     }
 
+    private static let discourseMarkers = #"^(?:(?:so|okay|ok|alright|great|cool|and|now|well|right|yeah|uh|um|mm),?\s+)+"#
+
+    private static func normalizedClause(_ text: String) -> String {
+        text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+            .replacingOccurrences(of: discourseMarkers, with: "", options: .regularExpression)
+    }
+
+    /// Short contextual constraints can be complete even without a verb or question mark.
+    static func isShortConstraint(_ text: String) -> Bool {
+        let clause = normalizedClause(text)
+        let words = clause.split(whereSeparator: \.isWhitespace)
+        guard (2...8).contains(words.count), let last = words.last,
+              !TurnJoin.neverLast.contains(String(last)) else { return false }
+        return clause.range(of: #"^(?:without\s+|with\s+(?:zero|no|minimal|strict|limited)\s+|under\s+(?:a\s+)?(?:strict|tight|fixed)\s+)"#,
+                            options: .regularExpression) != nil
+    }
+
     /// 0…1: how likely this text is a prompt the candidate must respond to. Detection uses it through
     /// `prefilter` and the fallback; it's also shown in the debrief and drives the `unansweredQuestion` signal.
     static func heuristicScore(_ raw: String) -> Double {
@@ -85,11 +102,8 @@ struct QuestionDetector {
         var score = 0.0
         if hasQuestionMark(text) { score += 0.6 }
         // Starters at the beginning of any sentence, e.g. "Great. So, tell me about…".
-        let sentences = text.split(whereSeparator: { ".!?。！？؟".contains($0) }).map {
-            $0.trimmingCharacters(in: CharacterSet.whitespaces.union(.punctuationCharacters))
-                .replacingOccurrences(of: "^(?:(?:so|okay|ok|alright|great|cool|and|now|well|right),?\\s+)+", with: "", options: .regularExpression)
-        }
-        if sentences.contains(where: { s in starters.contains { s == $0 || s.hasPrefix($0 + " ") } }) { score += 0.5 }
+        let sentences = text.split(whereSeparator: { ".!?。！？؟".contains($0) }).map { normalizedClause(String($0)) }
+        if sentences.contains(where: { s in starters.contains { s == $0 || s.hasPrefix($0 + " ") } }) || isShortConstraint(text) { score += 0.5 }
         if ["tell me about", "walk me through", "how would you", "what would you", "can you explain", "a time when", "a time you",
             "what if", "what about", "how about", "big o", "time complexity", "space complexity", "edge case"]
             .contains(where: text.contains) { score += 0.3 }
@@ -100,21 +114,28 @@ struct QuestionDetector {
     /// High-confidence signal for a possibly missed prompt. This is intentionally more
     /// conservative than the classifier prefilter: a question mark in a company's monologue,
     /// permission check, or call-setup exchange is not enough to label a miss.
-    static func likelyMissedPrompt(_ text: String) -> Bool {
+    static func likelyMissedPrompt(_ text: String, language: String = "en") -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sentences = trimmed.lowercased().split(whereSeparator: { ".?!。！？؟".contains($0) })
-        guard let last = sentences.last else { return false }
-        let clause = last.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-            .replacingOccurrences(of: #"^(?:(?:so|okay|ok|alright|great|cool|and|now|well|right|yeah|uh|um|mm),?\s+)+"#,
-                                  with: "", options: .regularExpression)
-        if clause.range(of: #"^(?:(?:can|could|do|did|are) you (?:hear|see|share|turn on|turn off|rejoin|mute|unmute)|(?:does|did) that (?:make sense|sound good)|(?:is|was) that (?:okay|clear)|do you mind if i|how about i)\b"#,
-                        options: .regularExpression) != nil { return false }
-        if ["what else", "anything else", "any questions", "any other questions", "why", "how", "when", "where", "which", "who"].contains(clause) {
+        if (!language.isEmpty && !language.lowercased().hasPrefix("en")) || hasNonLatinScript(trimmed) {
             return hasQuestionMark(trimmed)
         }
+        let sentences = trimmed.split(whereSeparator: { ".?!。！？؟".contains($0) }).map { normalizedClause(String($0)) }
+        guard let last = sentences.last, !last.isEmpty else { return false }
+        let callCheck = #"^(?:(?:can|could|do|did|are) you (?:hear (?:me|us)|see (?:my|your|the) (?:screen|cursor|camera)|share (?:your|the) screen|turn (?:on|off) (?:your|the) (?:camera|mic|microphone)|rejoin|mute|unmute)|(?:does|did) that (?:make sense|sound good)|(?:is|was) that (?:okay|clear)|do you mind if i|how about i)\b"#
+        if last.range(of: callCheck, options: .regularExpression) != nil { return false }
+        if ["what else", "anything else", "any questions", "any other questions", "why", "how", "when", "where", "which", "who"].contains(last) {
+            return hasQuestionMark(trimmed)
+        }
+        if last.range(of: #"\b(?:if you have (?:any|some) (?:other )?questions.*(?:ask|shoot)|feel free to ask|do you have (?:any|some) questions|any other questions for me)\b"#,
+                      options: .regularExpression) != nil { return true }
         let direct = starters.filter { !["if you", "suppose", "imagine", "let's say", "lets say", "say you", "consider"].contains($0) }
-        return direct.contains { clause.hasPrefix($0 + " ") }
-            || clause.range(of: #"^any (?:other )?questions\b"#, options: .regularExpression) != nil
+        if direct.contains(where: { last.hasPrefix($0 + " ") }) || isShortConstraint(trimmed) { return true }
+        // A short question may be a contextual continuation without a question starter.
+        guard let end = trimmed.last, "?？؟".contains(end) else { return false }
+        if last.range(of: #"\b(?:right|okay|ok|yeah|yes|isn't it|doesn't it)\s*$"#, options: .regularExpression) != nil {
+            return last.hasPrefix("you ") || last.hasPrefix("your ")
+        }
+        return last.split(whereSeparator: \.isWhitespace).count >= 2 || isOneWordQuestion(trimmed)
     }
 
     private static let acknowledgments: Set<String> = [
@@ -199,20 +220,22 @@ struct QuestionDetector {
         You monitor a live job interview. INTERVIEWER is call audio; CANDIDATE is the person you help. Speech-to-text may contain mistakes, pauses and cutoffs. Decide if the explicitly labeled LATEST INTERVIEWER TURN contains something the candidate could use a response to right now. Use earlier turns to resolve references and join fragments of the same question.
 
         Answer genuine questions and requests, including when they are short, indirect, unpolished or embedded in a long explanation:
-        - Any substantive question about experience, skills, facts, availability, salary, location or preferences, including factual confirmations ("You worked there for four years?", "Euros?", "You're comfortable with B2B?") and a polite greeting ("How are you?").
-        - A request to introduce oneself, explain, demonstrate, design, code, debug, review, or continue an interview task. A new task constraint, correction, hint or technical challenge ("React Memo?", "Without downtime?", "Look at the type definitions") needs a response when it moves the candidate's solution forward. Set isFollowUp true for these probes.
+        - Any substantive question about experience, skills, facts, availability, salary, location or preferences, including factual confirmations ("You worked there for four years?", "Euros? Okay.", "USD? The client pays in euros.", "You're comfortable with B2B?") and questions about ordinary interests or greetings ("How are you?", "Are you waiting for the next release?").
+        - A request to introduce oneself, explain, demonstrate, design, code, debug, review, or continue an interview task. A new task constraint, correction, hint or technical challenge ("React Memo?", "Without downtime", "Look at the type definitions", "Assume the list is given; only implement deletion") needs a response when it moves the candidate's solution forward. Technical hints that narrow a problem should still be answered if phrased as a statement or softened by "okay?". Set isFollowUp true for these probes.
         - A real invitation to ask the interviewer questions ("Any other questions for me?", "Feel free to ask about the team"), including at the end of a company description or the interview. Use mode "reverseQuestions" when appropriate.
-        - A clarification or renewed request after the candidate has attempted a reply, even if they only said a few words, gave an incomplete answer or asked to hear the question again. If the interviewer asks to clarify a specific name, number or tool, preserve the candidate's exact reference. Set isReask true only when the transcript supports an actual renewed request after a reply or misunderstanding.
+        - A clarification or renewed request after the candidate has attempted a reply, even if they only said a few words, gave an incomplete answer or asked to hear the question again. A request to repeat a specific substantive candidate statement can need a concise script; a generic interjection without such a clear target does not. If the interviewer asks to clarify a specific name, number or tool, preserve the candidate's exact reference. Set isReask true only when the transcript supports an actual renewed request after a reply or misunderstanding.
         - If a turn already contains a complete question followed by the beginning of another ("What is your notice period? How-"), answer the complete part and leave the unfinished part for later. Accept an intelligible question with an unambiguous ending or reference restored from the immediately preceding words ("How big was the data"). Do not require perfect grammar or punctuation.
 
-        Return needsAnswer false when the turn offers no useful interview response:
+        Apply the following exclusions even if the turn contains a question mark or the candidate may say a few words back:
+        - Pure call mechanics and administration: "Can you hear me?", "Are you alright there?" during a call issue, "What is happening with the whiteboard?", "Can you send the solution/CV/link to me?", "Does that sound good?", "Was the process clear?". These do not need a script. If the same turn also assigns a real interview task ("Design a notification service. Can you hear me?"), keep only the task.
+        - A recruiter describing next steps, giving feedback, inviting contact at a future time, or answering the candidate's question does not need a new script. "If you have questions later, email me" is different from giving the candidate the floor now. Do not turn the interviewer's answer or rhetorical check into a request for the candidate to respond.
         - Mere acknowledgments and reassurances ("okay", "great", "makes sense"), rhetorical tags ("That's common, right?"), rhetorical echoes, or permission to continue an existing task ("whatever you're most familiar with").
         - Routine call mechanics (audio, camera, cursor or screen visibility; joining the call; permission to record; copying a provided link), agenda checks, explanations of the company/process and ordinary closing logistics. A meaningful question about actual job terms or an invitation to ask questions within such a turn still needs an answer.
         - A question quoted as part of a story or the interviewer's own thinking, a question directed to someone else, or a monologue with no actual request addressed to the candidate. Never turn background information into an invented question.
         - An unfinished fragment when its actual question is not yet knowable ("Can you tell me which…", "If AI can write code for you, …"). Never extrapolate, invent a completion, or graft the topic of an unrelated earlier question onto it.
         - Mere repetition of a question for which the copilot already produced a script, with no meaningful change or sign that the candidate needs a new response. A previous script does not prove a spoken answer was given. A genuine re-ask, new constraint, request for more ("What else?") or separate follow-up needs a response.
 
-        If needsAnswer is true, restate the complete request as one clean question. Preserve every complete part in order, and all technical details, numbers and constraints exactly. Correct obvious transcription errors using the surrounding context ("ID" to "IDE", "parts" to "pods"). If the latest turn continues the same unfinished question, before the candidate has answered, merge its new information and set continuesPreviousQuestion true. Set it false for a fresh question, including independent follow-ups about the same subject. For requests for more, focus on what remains beyond what the candidate already said.
+        If needsAnswer is true, restate only the actual complete request as one clean question. Never write a meta-question about whether the candidate wants to respond or whether the interviewer is asking something. Do not reframe an operational instruction as a candidate question back to the interviewer. Preserve every complete part in order, and all technical details, numbers and constraints exactly. Correct obvious transcription errors using the surrounding context ("ID" to "IDE", "parts" to "pods"). If the latest turn continues the same unfinished question, before the candidate has answered, merge its new information and set continuesPreviousQuestion true. Set it false for a fresh question, including independent follow-ups about the same subject. For requests for more, focus on what remains beyond what the candidate already said.
 
         Modes:
         \(modes)
@@ -301,7 +324,7 @@ struct QuestionDetector {
 
     /// The free check before any model call: why the turn is skipped, or nil when it's worth classifying.
     static func prefilter(_ text: String, language: String = "en") -> Detection.SkipReason? {
-        if isShortQuestion(text) { return nil } // short, but a question: classify it
+        if isShortQuestion(text) || isShortConstraint(text) { return nil } // contextual questions and constraints earn classification
         let isEnglish = language.isEmpty || language.lowercased().hasPrefix("en")
         if !isEnglish, hasQuestionMark(text),
            !text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).isEmpty {

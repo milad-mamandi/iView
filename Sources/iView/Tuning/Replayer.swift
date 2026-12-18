@@ -25,7 +25,7 @@ struct Replayer {
     }
 
     enum Verdict: String, Codable {
-        case fixed, regressed, stillWrong, stillRight, changed, same
+        case fixed, regressed, stillWrong, stillRight, changed, same, unavailable
         var isProblem: Bool { self == .regressed || self == .stillWrong }
     }
 
@@ -131,11 +131,11 @@ struct Replayer {
     }
 
     static func verdict(original: Detection, new: Detection, expected: Bool?) -> Verdict {
+        guard original.isAvailable && new.isAvailable else { return .unavailable }
         if let expected {
             let was = original.answers == expected, now = new.answers == expected
             return was == now ? (now ? .stillRight : .stillWrong) : (now ? .fixed : .regressed)
         }
-        if case .unknown = original { return .changed }
         return original.answers == new.answers ? .same : .changed
     }
 
@@ -296,7 +296,8 @@ struct Replayer {
                 let new = try await llm.complete(c.plan.role, c.request, purpose: c.update == nil ? .full : .update)
                 let (winner, cmp) = try await judge.compare(question: c.answer.question, interviewer: c.interviewer,
                                                             profileBrief: c.profileBrief, wanted: c.wanted,
-                                                            first: c.baseline ?? c.answer.full, second: new, conversation: c.prompt.conversation)
+                                                            first: c.baseline ?? c.answer.full, second: new, conversation: c.prompt.conversation,
+                                                            evidence: c.prompt.judgingEvidence(for: c.answer.question))
                 out.append(AnswerResult(c: c, newAnswer: new, winner: winner, reason: cmp.reason))
             } catch {
                 out.append(AnswerResult(c: c, newAnswer: "", winner: nil, reason: "", error: error.localizedDescription))
@@ -322,6 +323,7 @@ struct Replayer {
                 let labeled = detection.filter { $0.c.expected != nil }.count
                 md += "## Detection (\(detection.count) interviewer turns, \(labeled) labeled)\n\n"
                 md += "- Fixed: \(count(.fixed)) · Regressed: \(count(.regressed)) · Still wrong: \(count(.stillWrong)) · Still right: \(count(.stillRight))\n"
+                md += "- Unavailable original or new decisions: \(count(.unavailable))\n"
                 md += "- Unlabeled turns whose decision changed: \(count(.changed)) (review these)\n\n"
                 for r in detection where r.verdict != .same && r.verdict != .stillRight {
                     md += "### \(r.verdict.rawValue)\(r.c.earlyCheck ? " (early check)" : ""): “\(r.c.utterance.text.prefix(160))”\n\n"

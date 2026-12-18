@@ -22,11 +22,16 @@ enum EvalStore {
         let existing = all()
         let old = existing.filter { $0.suite == suite }
         let previous = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let currentIDs = Set(cases.map(\.id))
+        var currentIDs: Set<UUID> = []
         for var c in cases {
+            if let saved = previous[c.id], saved.detectionReview != nil, saved.utteranceText != c.utteranceText {
+                // Preserve both the old reviewed text and its original evaluation identity.
+                c.id = TranscriptImport.revisedCaseID(anchor: saved.id, text: c.utteranceText)
+            }
             if let saved = previous[c.id], saved.utteranceText == c.utteranceText {
                 c.detectionReview = c.detectionReview ?? saved.detectionReview
             }
+            currentIDs.insert(c.id)
             save(c)
         }
         for var c in old where !currentIDs.contains(c.id) {
@@ -95,11 +100,12 @@ enum EvalStore {
         let runs = ((try? FileManager.default.contentsOfDirectory(at: runsDir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.lastPathComponent.hasSuffix("-eval") }.sorted { $0.lastPathComponent > $1.lastPathComponent }
         var last: [UUID: Bool] = [:]
+        var seen: Set<UUID> = []
         let current = Dictionary(cases.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for run in runs {
             guard let data = try? Data(contentsOf: run.appendingPathComponent("results.json")),
-                  let results = try? JSONDecoder().decode([EvalRunner.Result].self, from: data) else { continue }
-            for r in results where last[r.caseID] == nil {
+                  let results = try? JSONDecoder().decode([Lossy<EvalRunner.Result>].self, from: data) else { continue }
+            for r in results.compactMap(\.value) where seen.insert(r.caseID).inserted {
                 if let c = current[r.caseID], c.kind == .detection,
                    c.expectedMode == nil, c.expectedQuestion == nil,
                    let expected = c.expectedAnswer {

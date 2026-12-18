@@ -18,6 +18,10 @@ struct EvalRunner {
         var expectedAnswer: Bool?
         var reviewed: Bool?
 
+        fileprivate enum CodingKeys: String, CodingKey {
+            case caseID, kind, title, pass, detail, score, output, detectionFailure, answered, expectedAnswer, reviewed
+        }
+
         /// Legacy reports contain the binary result in Detection.text.
         var detectedAnswer: Bool? {
             guard kind == .detection else { return nil }
@@ -59,11 +63,7 @@ struct EvalRunner {
                               detail: "No definite detection label", score: nil, output: "")
             }
             let d = await QuestionDetector(llm: llm).decide(c.detectionInput, answerNow: false)
-            let available: Bool
-            switch d {
-            case .failed, .unknown: available = false
-            default: available = true
-            }
+            let available = d.isAvailable
             var pass = available && d.answers == expected
             var why = "expected \(expected == false ? "no answer" : "an answer"), got \(d.text)"
             if pass, case .answered(let q, let m, _, _) = d {
@@ -96,7 +96,8 @@ struct EvalRunner {
                 let banned = c.mustAvoid.filter { plain.contains($0.lowercased()) }
                 let g = try await AnswerJudge(llm: llm).grade(question: c.question, interviewer: c.interviewer,
                                                                profileBrief: c.profile?.brief(maxResumeChars: 6_000, maxJDChars: 3_000) ?? "",
-                                                               wanted: c.wanted, answer: answer, conversation: c.conversation)
+                                                               wanted: c.wanted, answer: answer, conversation: c.conversation,
+                                                               evidence: c.answerPrompt.judgingEvidence(for: c.question))
                 var detail = "judge \(g.score)/10: \(g.reason)"
                 if !missing.isEmpty { detail += " · missing: \(missing.joined(separator: ", "))" }
                 if !banned.isEmpty { detail += " · contains: \(banned.joined(separator: ", "))" }
@@ -130,5 +131,23 @@ struct EvalRunner {
             if r.kind == .answer, !r.output.isEmpty { md += "```\n\(r.output)\n```\n\n" }
         }
         return md
+    }
+}
+
+
+extension EvalRunner.Result {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        caseID = try c.decode(UUID.self, forKey: .caseID)
+        kind = try c.decode(EvalCase.Kind.self, forKey: .kind)
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        pass = (try? c.decode(Bool.self, forKey: .pass)) ?? false
+        detail = (try? c.decode(String.self, forKey: .detail)) ?? ""
+        score = try? c.decode(Int.self, forKey: .score)
+        output = (try? c.decode(String.self, forKey: .output)) ?? ""
+        detectionFailure = try? c.decode(String.self, forKey: .detectionFailure)
+        answered = try? c.decode(Bool.self, forKey: .answered)
+        expectedAnswer = try? c.decode(Bool.self, forKey: .expectedAnswer)
+        reviewed = try? c.decode(Bool.self, forKey: .reviewed)
     }
 }

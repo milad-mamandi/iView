@@ -174,6 +174,8 @@ struct CompatibilityTests {
         let result = try decode(EvalRunner.Result.self,
             #"{"caseID":"00000000-0000-0000-0000-000000000001","kind":"detection","title":"Example","pass":false,"detail":"old","output":"no question"}"#)
         #expect(result.detectionFailure == nil && !result.pass && result.detectedAnswer == false)
+        let damaged = try decode(EvalRunner.Result.self, #"{"caseID":"00000000-0000-0000-0000-000000000001","kind":"detection","answered":"bad","expectedAnswer":12}"#)
+        #expect(damaged.answered == nil && damaged.expectedAnswer == nil)
     }
 
     @Test func invalidModelTextStaysOutOfDiagnostics() {

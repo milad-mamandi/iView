@@ -200,6 +200,18 @@ import Foundation
         #expect(Detection(event: TraceEvent(t: Date(), ms: 0, type: TraceType.answerStart, answerID: nil, data: [:])) == nil)
     }
 
+    @Test func shortContextualConstraintsReachTheClassifier() async {
+        let reply = #"{"needsAnswer":true,"question":"How would you deploy a new version of the model without downtime?","mode":"technical","isFollowUp":true}"#
+        #expect(QuestionDetector.prefilter("Without the downtime,") == nil)
+        #expect(QuestionDetector.prefilter("Without the") != nil)
+        #expect(await decide("Without the downtime,", transcript: "INTERVIEWER: How would you deploy the new version?\nINTERVIEWER: Without the downtime,", reply: reply).answers)
+        #expect(QuestionDetector.likelyMissedPrompt("Can you share your experience with AWS?"))
+        #expect(QuestionDetector.likelyMissedPrompt("deployment types would be the best for which use case?"))
+        #expect(QuestionDetector.likelyMissedPrompt("Can you automate training?"))
+        #expect(QuestionDetector.likelyMissedPrompt("¿Cómo diseñarías el sistema?", language: "es"))
+        #expect(!QuestionDetector.likelyMissedPrompt("Can you share your screen?"))
+    }
+
     @Test func wordBoundaryStartersAndUnicodeQuestions() {
         #expect(QuestionDetector.heuristicScore("However, we decided to wait.") == 0)
         #expect(QuestionDetector.heuristicScore("Building systems is fun.") == 0)

@@ -278,7 +278,7 @@ enum CLI {
         let dir = try report.write(to: o.out)
         let v = report.detection.map(\.verdict)
         if !detection.isEmpty {
-            print("Detection: \(v.filter { $0 == .fixed }.count) fixed, \(v.filter { $0 == .regressed }.count) regressed, \(v.filter { $0 == .stillWrong }.count) still wrong, \(v.filter { $0 == .stillRight }.count) still right, \(v.filter { $0 == .changed }.count) changed (unlabeled)")
+            print("Detection: \(v.filter { $0 == .fixed }.count) fixed, \(v.filter { $0 == .regressed }.count) regressed, \(v.filter { $0 == .stillWrong }.count) still wrong, \(v.filter { $0 == .stillRight }.count) still right, \(v.filter { $0 == .changed }.count) changed (unlabeled), \(v.filter { $0 == .unavailable }.count) unavailable")
         }
         if !answers.isEmpty {
             let w = report.answers.map(\.winner)

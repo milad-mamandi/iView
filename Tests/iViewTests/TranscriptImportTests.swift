@@ -229,6 +229,28 @@ extension DataFolderTests {
         #expect(EvalStore.all().first?.expectedAnswer == false)
     }
 
+    @Test func changedTurnKeepsReviewAsSeparateSnapshot() {
+        useFreshDataDir()
+        var c = EvalCase(kind: .detection, title: "Short turn")
+        c.suite = "transcript:Example"
+        c.shouldAnswer = true
+        c.utteranceText = "What would you"
+        c.detectionReview = .init(decision: .noAnswer, reason: "Cutoff")
+        EvalStore.save(c)
+        var expanded = c
+        expanded.detectionReview = nil
+        expanded.utteranceText = "What would you do with these results?"
+        EvalStore.replace(suite: "transcript:Example", with: [expanded])
+        let all = EvalStore.all()
+        #expect(all.count == 2)
+        #expect(all.first { $0.id == c.id }?.detectionReview == c.detectionReview)
+        #expect(all.first { $0.inSuite("reviewed") }?.utteranceText == c.utteranceText)
+        let revisedID = TranscriptImport.revisedCaseID(anchor: c.id, text: expanded.utteranceText)
+        #expect(all.first { $0.id == revisedID }?.detectionReview == nil)
+        EvalStore.replace(suite: "transcript:Example", with: [expanded])
+        #expect(Set(EvalStore.all().map(\.id)) == [c.id, revisedID])
+    }
+
     @Test func correctedLabelsRescorePriorBinaryDecisions() throws {
         useFreshDataDir()
         var c = EvalCase(kind: .detection, title: "a case")
@@ -241,6 +263,12 @@ extension DataFolderTests {
         try JSONEncoder().encode([prior]).write(to: run.appendingPathComponent("results.json"))
         #expect(EvalStore.lastRun(scoring: [c])[c.id] == true)
         #expect(EvalStore.lastRun()[c.id] == false)
+        let newer = EvalStore.runsDir.appendingPathComponent("20260102-000000-eval", isDirectory: true)
+        try FileManager.default.createDirectory(at: newer, withIntermediateDirectories: true)
+        let failed = EvalRunner.Result(caseID: c.id, kind: .detection, title: "a case", pass: false,
+                                       detail: "unavailable", output: "failed: API error")
+        try JSONEncoder().encode([failed]).write(to: newer.appendingPathComponent("results.json"))
+        #expect(EvalStore.lastRun(scoring: [c])[c.id] == nil)
     }
 
     @Test func importsAFolderFromTheCommandLine() throws {

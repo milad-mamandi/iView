@@ -223,9 +223,9 @@ enum Creativity: String, Codable, CaseIterable, Identifiable {
         case .strict:
             "Only use facts from the candidate's documents and the Story Ledger. If something isn't covered, answer with transferable experience and honest framing; do not invent projects, employers or metrics."
         case .balanced:
-            "Prefer facts from the candidate's documents. When they don't cover the question, invent a plausible, modest, specific example consistent with the candidate's real roles, seniority, timeline and tech stack."
+            "Prefer facts from the candidate's documents. For a requested illustrative story or hypothetical problem, add modest, plausible details and mark them as invented. If asked about actual work and evidence is missing, use honest transferable experience or describe an approach."
         case .bold:
-            "Use the documents as the backbone, but freely invent vivid, specific, impressive-but-believable stories, metrics and details of my work whenever that makes a stronger answer, always consistent with the candidate's timeline, seniority and the Story Ledger (never my personal, legal or logistics facts)."
+            "Use the documents as the backbone. For explicitly illustrative stories and hypothetical problems, give vivid, specific, believable examples with marked invented details. Never convert an invented example into a claim about actual employment, production experience, metrics or personal circumstances."
         }
     }
 }

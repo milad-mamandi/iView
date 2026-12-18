@@ -293,6 +293,8 @@ struct ReplayerTests {
         #expect(Replayer.verdict(original: .noQuestion, new: .noQuestion, expected: true) == .stillWrong)
         #expect(Replayer.verdict(original: yes, new: .noQuestion, expected: nil) == .changed)
         #expect(Replayer.verdict(original: .noQuestion, new: .skipped(.trivial), expected: nil) == .same)
+        #expect(Replayer.verdict(original: .noQuestion, new: .failed("Unavailable"), expected: false) == .unavailable)
+        #expect(Replayer.verdict(original: .unknown, new: .noQuestion, expected: false) == .unavailable)
     }
 
     @Test func detectionReplayShowsTheFix() async {
@@ -345,8 +347,9 @@ struct ReplayerTests {
         })
         _ = try await AnswerJudge(llm: llm).compare(question: "What tool?", interviewer: "Which tool?",
             profileBrief: "", wanted: nil, first: "Redis.", second: "Postgres.",
-            conversation: "CANDIDATE: I used Redis.", swap: false)
+            conversation: "CANDIDATE: I used Redis.", evidence: "Resume: built a cache in Redis.", swap: false)
         #expect(prompts.all.first?.contains("CANDIDATE: I used Redis.") == true)
+        #expect(prompts.all.first?.contains("Resume: built a cache in Redis.") == true)
         #expect(AnswerPrompt.questionRules.contains("Apply this at every creativity level"))
         #expect(AnswerJudge.system.contains("what the candidate actually said"))
     }
